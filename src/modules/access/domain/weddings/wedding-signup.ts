@@ -79,6 +79,8 @@ export const RESERVED_SLUG_LIST = [
   'login',
   'perfis',
   'sessao-expirada',
+  // Link do e-mail da chave Pix, fora da área do cerimonialista (PAYOUT_DATA_PATH).
+  'dados-para-receber',
   // Marca e técnicos do bundle.
   'kore',
   'www',
