@@ -34,6 +34,11 @@ export class ReferredWeddingResponse {
    */
   @ApiProperty({ type: ReferredWeddingCommissionResponse, nullable: true })
   commission: ReferredWeddingCommissionResponse | null;
+  /**
+   * Pix da publicação pendente: o app mostra Aguardando pagamento, como em Meus
+   * casamentos (decisão 364(2)). Só o booleano, sem valores.
+   */
+  @ApiProperty() awaitingPayment: boolean;
   /** Ela colabora no casamento: a linha abre o detalhe em Meus casamentos (RN05). */
   @ApiProperty() clickable: boolean;
 }

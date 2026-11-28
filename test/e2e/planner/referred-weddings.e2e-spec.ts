@@ -100,6 +100,7 @@ describe('Link de indicação: os casais do link (banco real; RN03 a RN05)', () 
         createdAt: '2026-11-10T00:00:00.000Z',
         clickable: false,
         commission: null,
+        awaitingPayment: false,
       },
       {
         weddingId: newer,
@@ -109,6 +110,7 @@ describe('Link de indicação: os casais do link (banco real; RN03 a RN05)', () 
         clickable: true,
         // Comissões RN08: sem pagamento, "—".
         commission: null,
+        awaitingPayment: false,
       },
       {
         weddingId: null,
@@ -117,6 +119,7 @@ describe('Link de indicação: os casais do link (banco real; RN03 a RN05)', () 
         createdAt: '2026-10-01T00:00:00.000Z',
         clickable: false,
         commission: null,
+        awaitingPayment: false,
       },
     ]);
     // Nada além de nomes e status sai: sem endereço, data, cidade nem contato.
