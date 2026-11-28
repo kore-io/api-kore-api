@@ -256,6 +256,14 @@ export class PrismaPayoutLedger implements PayoutLedger {
       ON CONFLICT (type, entity_type, entity_id) WHERE status = 'open' DO NOTHING`;
   }
 
+  async hasOpenFailedAlert({ payoutId }: { payoutId: string }): Promise<boolean> {
+    const alert = await this.db().alert.findFirst({
+      where: { type: 'payout_failed', entityType: 'payout', entityId: payoutId, status: 'open' },
+      select: { id: true },
+    });
+    return alert !== null;
+  }
+
   async processingPayoutIds({ payoutId }: { payoutId?: string }): Promise<string[]> {
     const rows = await this.db().payout.findMany({
       where: { status: 'processing', ...(payoutId ? { id: payoutId } : {}) },

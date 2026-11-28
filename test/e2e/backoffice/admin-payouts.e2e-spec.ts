@@ -215,10 +215,65 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
     expect((await post(admin.cookie, `/${payoutId}/pay`).expect(409)).body.error).toBe(
       'PAYOUT_NOT_REQUESTED',
     );
-    // Tentar de novo consulta o gateway: o Pix existe, então nada muda.
-    expect((await post(admin.cookie, `/${payoutId}/retry`).expect(200)).body.status).toEqual(
-      expect.any(String),
+    // RN09 e decisão 355(1): sem o alerta payout_failed, o Tentar de novo recusa
+    // (um repasse que não falhou pode pagar duas vezes), sem consultar nem logar.
+    expect((await post(admin.cookie, `/${payoutId}/retry`).expect(409)).body).toEqual({
+      statusCode: 409,
+      error: 'PAYOUT_NOT_FAILED',
+      message: expect.any(String),
+    });
+    expect(await db.payout.findUniqueOrThrow({ where: { id: payoutId } })).toMatchObject({
+      status: 'processing',
+    });
+    expect(
+      await db.applicationLog.count({ where: { action: 'payout.retried', entityId: payoutId } }),
+    ).toBe(0);
+  });
+
+  it('RN09 e decisão 355(1) - com o alerta payout_failed, o Tentar de novo consulta o gateway; fora do ar, 503 sem mudar nada', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const { payoutId } = await fabiana();
+    expect(
+      (await post(admin.cookie, `/${payoutId}/pay`, {}, randomUUID()).expect(200)).body,
+    ).toEqual({ status: 'processing' });
+    const { externalRef } = await db.payout.findUniqueOrThrow({ where: { id: payoutId } });
+    await until(
+      () => app.get(LocalGatewayStore).transferByReference({ externalReference: externalRef }),
+      (value) => value !== null,
     );
+    // O alerta que a conciliação abre no Pix sem resposta (B7-2).
+    await db.alert.create({
+      data: {
+        id: uuidV7(),
+        type: 'payout_failed',
+        entityType: 'payout',
+        entityId: payoutId,
+        data: { reason: 'transfer_not_found' },
+      },
+    });
+    const before = await db.payout.findUniqueOrThrow({ where: { id: payoutId } });
+
+    // O gateway fora do ar na consulta: 503, e o repasse fica como estava.
+    await app.get(LocalGatewayStore).failNextCalls({ count: 1, scope: externalRef });
+    expect((await post(admin.cookie, `/${payoutId}/retry`).expect(503)).body).toEqual({
+      statusCode: 503,
+      error: 'GATEWAY_UNAVAILABLE',
+      message: expect.any(String),
+    });
+    expect(await db.payout.findUniqueOrThrow({ where: { id: payoutId } })).toEqual(before);
+    expect(
+      await db.alert.count({
+        where: { type: 'payout_failed', entityId: payoutId, status: 'open' },
+      }),
+    ).toBe(1);
+    expect(
+      await db.applicationLog.count({ where: { action: 'payout.retried', entityId: payoutId } }),
+    ).toBe(0);
+
+    // Com o gateway de volta: consulta, o Pix existe e segue pendente.
+    expect((await post(admin.cookie, `/${payoutId}/retry`).expect(200)).body).toEqual({
+      status: 'pending',
+    });
     // O Tentar de novo fica no log com quem pediu e o que a consulta achou (RN01).
     expect(
       await db.applicationLog.findFirstOrThrow({
@@ -226,10 +281,7 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
       }),
     ).toMatchObject({
       actorUserId: admin.userId,
-      data: expect.objectContaining({
-        gatewayStatus: expect.any(String),
-        result: expect.any(String),
-      }),
+      data: expect.objectContaining({ gatewayStatus: 'processing', result: 'pending' }),
     });
   });
 

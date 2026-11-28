@@ -46,6 +46,7 @@ import {
   PayoutAmountMismatchError,
   PayoutBelowMinimumError,
   PayoutHasHeldCommissionError,
+  PayoutNotFailedError,
   PayoutNotFoundError,
   PayoutPaymentsDisabledError,
   PayoutPixKeyChangePendingError,
@@ -53,6 +54,7 @@ import {
   PayoutStatusConflictError,
   PayoutStillHeldError,
 } from '@/modules/billing/domain/payout.errors';
+import { GatewayUnavailableError } from '@/modules/billing/application/ports/payment-gateway.port';
 import { toHttpError as toBillingHttpError } from '@/modules/billing/presentation/errors/billing-http-errors';
 
 /** Erros do Backoffice para HTTP. */
@@ -220,6 +222,22 @@ export function toHttpError(error: unknown): unknown {
           message: 'The payout is no longer requested.',
           status: error.status,
         });
+  if (error instanceof PayoutNotFailedError)
+    return new ConflictException({
+      statusCode: 409,
+      error: 'PAYOUT_NOT_FAILED',
+      message: 'The payout has no open failure alert. Retry only a failed payout.',
+    });
+  // A consulta ao gateway do Tentar de novo (decisão 355(1)): nada muda no repasse.
+  if (error instanceof GatewayUnavailableError)
+    return new HttpException(
+      {
+        statusCode: 503,
+        error: 'GATEWAY_UNAVAILABLE',
+        message: 'The payment gateway did not answer. Nothing changed; try again later.',
+      },
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
   if (error instanceof PayoutStatusConflictError)
     return new ConflictException({
       statusCode: 409,

@@ -41,8 +41,10 @@ import {
 } from '@/modules/backoffice/presentation/dto/admin-payouts.dto';
 import {
   PayoutAmountMismatchErrorBody,
+  PayoutGatewayUnavailableErrorBody,
   PayoutBelowMinimumAdminErrorBody,
   PayoutHeldErrorBody,
+  PayoutNotFailedErrorBody,
   PayoutNotFoundErrorBody,
   PayoutNotRequestedErrorBody,
   PayoutPixKeyChangePendingErrorBody,
@@ -153,7 +155,11 @@ export class AdminPayoutsController {
     }
   }
 
-  /** Tentar o Pix de novo (RN09): consulta o gateway antes; não achou, manda de novo. */
+  /**
+   * Tentar o Pix de novo (RN09): só no repasse em processamento com o alerta
+   * payout_failed aberto (decisão 355(1)); consulta o gateway antes; não achou,
+   * manda de novo.
+   */
   @Post(':id/retry')
   @OwnTransactions()
   @HttpCode(HttpStatus.OK)
@@ -164,6 +170,8 @@ export class AdminPayoutsController {
     ActionNotAllowedErrorBody,
     PayoutNotFoundErrorBody,
     PayoutStatusConflictErrorBody,
+    PayoutNotFailedErrorBody,
+    PayoutGatewayUnavailableErrorBody,
   )
   async retryPayout(
     @CurrentStaff() staff: StaffMember,

@@ -7,6 +7,7 @@ import { PLANNER_COMMISSIONS_PATH } from '@/modules/notifications/application/rs
 import {
   PayoutAmountMismatchError,
   PayoutHasHeldCommissionError,
+  PayoutNotFailedError,
   PayoutNotFoundError,
   PayoutPaymentsDisabledError,
   PayoutPixKeyChangePendingError,
@@ -206,7 +207,8 @@ export class SendPayoutTransfer {
 }
 
 /**
- * Tentar de novo (Repasse RN05; a ação do Admin no repasse em processamento):
+ * Tentar de novo (Repasse RN05; a ação do Admin no repasse em processamento
+ * com o alerta payout_failed aberto, decisão 355(1)):
  * primeiro consulta o gateway pela referência; achou, aplica; não achou, o
  * job manda de novo (com a mesma referência, o Pix é idempotente).
  */
@@ -229,10 +231,16 @@ export class RetryPayout {
     adminUserId: string;
     now: Date;
   }): Promise<PayoutSyncResult> {
-    const payout = await this.transaction.run(() => this.ledger.lock({ payoutId }));
-    if (!payout) throw new PayoutNotFoundError();
-    if (payout.status !== 'processing')
-      throw new PayoutStatusConflictError(payout.status, 'processing');
+    const payout = await this.transaction.run(async () => {
+      const locked = await this.ledger.lock({ payoutId });
+      if (!locked) throw new PayoutNotFoundError();
+      if (locked.status !== 'processing')
+        throw new PayoutStatusConflictError(locked.status, 'processing');
+      // Só o repasse que falhou (decisão 355(1)): o que não falhou pode pagar duas vezes.
+      if (!(await this.ledger.hasOpenFailedAlert({ payoutId }))) throw new PayoutNotFailedError();
+      return locked;
+    });
+    // O gateway fora do ar na consulta sobe como GatewayUnavailableError (503), sem tocar no repasse.
     const transfer = await this.gateway.getPixTransfer({ externalReference: payout.externalRef });
     const result = transfer ? await this.sync.execute({ payoutId, transfer, now }) : 'pending';
     // Quem tentou e o que a consulta achou (Backoffice - cobrança RN01; D19).
