@@ -228,13 +228,13 @@ export function toHttpError(error: unknown): unknown {
       error: 'PAYOUT_NOT_FAILED',
       message: 'The payout has no open failure alert. Retry only a failed payout.',
     });
-  // A consulta ao gateway do Tentar de novo (decisão 355(1)): nada muda no repasse.
+  // O gateway fora do ar (o Tentar de novo, decisão 355(1), não muda nada no repasse).
   if (error instanceof GatewayUnavailableError)
     return new HttpException(
       {
         statusCode: 503,
         error: 'GATEWAY_UNAVAILABLE',
-        message: 'The payment gateway did not answer. Nothing changed; try again later.',
+        message: 'The payment gateway did not answer. Try again later.',
       },
       HttpStatus.SERVICE_UNAVAILABLE,
     );
