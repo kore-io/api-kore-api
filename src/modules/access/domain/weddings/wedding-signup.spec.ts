@@ -6,6 +6,15 @@ import {
   slugAlternatives,
   timezoneForState,
 } from './wedding-signup';
+import { INVITATION_PATH } from '@/modules/access/infrastructure/mail/outbox-invitation-mailer';
+import { LOGIN_CONFIRM_PATH } from '@/modules/access/infrastructure/mail/outbox-login-code-mailer';
+import { plannerWeddingPath } from '@/modules/access/infrastructure/mail/planner-wedding-path';
+import {
+  NOTIFICATION_SETTINGS_PATH,
+  PLANNER_COMMISSIONS_PATH,
+  PLANNER_NOTIFICATION_SETTINGS_PATH,
+} from '@/modules/notifications/application/rsvp-emails.use-cases';
+import { PAYOUT_DATA_PATH } from '@/modules/referral/application/payout-data.use-cases';
 
 const firstAlternatives = (slug: string, eventDate: Date | null, count = 3) => {
   const alternatives: string[] = [];
@@ -75,6 +84,24 @@ describe('isReservedSlug (Dados básicos RN07; decisão 205, D19)', () => {
   it('RN07 - a lista única inclui as rotas novas da F2 e o vendedor do app', () => {
     for (const slug of ['previa', 'simule', 'grupo', 'vendedor', 'perfis', 'assets', 'favicon'])
       expect(isReservedSlug({ slug })).toBe(true);
+  });
+
+  it('RN07 - dados-para-receber, o link do e-mail da chave Pix, é reservado', () => {
+    expect(isReservedSlug({ slug: 'dados-para-receber' })).toBe(true);
+  });
+
+  it('RN07 - a raiz de cada link que a API põe nos e-mails é reservada', () => {
+    const paths = [
+      PAYOUT_DATA_PATH,
+      INVITATION_PATH,
+      LOGIN_CONFIRM_PATH,
+      NOTIFICATION_SETTINGS_PATH,
+      PLANNER_COMMISSIONS_PATH,
+      PLANNER_NOTIFICATION_SETTINGS_PATH,
+      plannerWeddingPath('w'),
+    ];
+    const roots = paths.map((path) => new URL(path, 'http://app').pathname.split('/')[1] ?? '');
+    expect(roots.filter((slug) => !isReservedSlug({ slug }))).toEqual([]);
   });
 
   it('RN07 - a reserva não diferencia maiúsculas de minúsculas', () => {
