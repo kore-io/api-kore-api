@@ -64,6 +64,13 @@ class CommissionBalancesResponse {
   @ApiProperty({ example: -5002 }) adjustmentsCents: number;
   /** "em 3 repasses" no Já recebido: quantos repasses já foram pagos (decisão 346(2)). */
   @ApiProperty({ example: 3 }) paidPayouts: number;
+  /**
+   * "Libera em 09/09" no Aguardando liberação: o dia (AAAA-MM-DD, em
+   * America/Sao_Paulo) da comissão pending que libera primeiro; nulo sem
+   * nenhuma, e o cartão diz "nada a liberar agora" (decisão 349, acréscimo).
+   */
+  @ApiProperty({ type: String, format: 'date', nullable: true, example: '2026-09-09' })
+  nextReleaseAt: string | null;
 }
 
 /** Uma comissão, na aba Por pagamento (RN07). */

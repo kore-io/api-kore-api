@@ -84,6 +84,19 @@ export function commissionBalances(
   };
 }
 
+/**
+ * A próxima liberação (decisão 349, acréscimo): a menor `availableAt` das
+ * comissões pending; nula sem nenhuma.
+ */
+export function nextReleaseAt(rows: readonly CommissionRow[]): Date | null {
+  return rows
+    .filter((row) => row.status === 'pending')
+    .reduce<Date | null>(
+      (next, row) => (next === null || row.availableAt < next ? row.availableAt : next),
+      null,
+    );
+}
+
 export interface WeddingCommissions {
   weddingId: string;
   weddingPurged: boolean;
