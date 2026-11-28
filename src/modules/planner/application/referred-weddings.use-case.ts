@@ -14,6 +14,10 @@ import {
   REFERRER_COMMISSIONS_READER,
   type ReferrerCommissionsReader,
 } from './ports/referrer-commissions-reader.port';
+import {
+  PLANNER_WEDDINGS_READER,
+  type PlannerWeddingsReader,
+} from './ports/planner-weddings-reader.port';
 
 export interface ReferredWeddingView {
   /** Nulo quando a linha não é clicável: a API não expõe o id de um casamento em que ela não entra (RN05). */
@@ -28,6 +32,11 @@ export interface ReferredWeddingView {
    */
   /** A coluna Comissão (RN08): a soma com os estados; nula sem comissão ("—"). */
   commission: ReferredCommission | null;
+  /**
+   * Pix da publicação pendente: o status Aguardando pagamento, como em Meus
+   * casamentos RN02 (Link de indicação, Status; decisão 364(2)). Só o booleano.
+   */
+  awaitingPayment: boolean;
 }
 
 /**
@@ -42,12 +51,17 @@ export class ListReferredWeddings {
     @Inject(PLANNER_PROFILES) private readonly profiles: PlannerProfiles,
     @Inject(REFERRED_WEDDINGS_READER) private readonly reader: ReferredWeddingsReader,
     @Inject(REFERRER_COMMISSIONS_READER) private readonly commissions: ReferrerCommissionsReader,
+    @Inject(PLANNER_WEDDINGS_READER) private readonly weddings: PlannerWeddingsReader,
   ) {}
 
   async execute({ userId }: { userId: string }): Promise<ReferredWeddingView[]> {
     await requirePlannerProfile({ profiles: this.profiles, userId });
     const commissionRows = await this.commissions.list();
-    return (await this.reader.list()).map((row) => {
+    const rows = await this.reader.list();
+    const awaiting = await this.weddings.awaitingPayment({
+      weddingIds: rows.map((row) => row.weddingId),
+    });
+    return rows.map((row) => {
       const own = commissionRows.filter((commission) => commission.weddingId === row.weddingId);
       return {
         weddingId: row.clickable ? row.weddingId : null,
@@ -56,6 +70,7 @@ export class ListReferredWeddings {
         createdAt: row.createdAt,
         clickable: row.clickable,
         commission: own.length > 0 ? referredCommission(own) : null,
+        awaitingPayment: awaiting.has(row.weddingId),
       };
     });
   }

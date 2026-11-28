@@ -345,6 +345,64 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
     expect(byId.get(unpaid.weddingId)).toBeNull();
   });
 
+  it('Link de indicação, Status (decisão 364(2)) - o casal com o Pix da publicação pendente sai com awaitingPayment, colaborando ou não; os outros, false', async () => {
+    const juliana = await planner();
+    const colabora = await referred(juliana);
+    const soLink = await referred(juliana, { collaborates: false });
+    const semPix = await referred(juliana);
+    for (const { ana, weddingId } of [colabora, soLink]) {
+      expectStatus(
+        await payForPublication({ app, cookie: ana.cookie, weddingId, endDate, method: 'pix' }),
+        201,
+      );
+    }
+
+    const link = await http()
+      .get('/v1/me/referrer/weddings')
+      .set('Cookie', juliana.cookie)
+      .expect(200);
+    const rows = link.body as {
+      weddingId: string | null;
+      clickable: boolean;
+      status: string;
+      awaitingPayment: boolean;
+    }[];
+    expect(rows).toHaveLength(3);
+    // O único sem id é o só do link (RN05): o booleano sai mesmo sem o vínculo.
+    expect(rows.find((row) => row.weddingId === null)).toMatchObject({
+      clickable: false,
+      status: 'draft',
+      awaitingPayment: true,
+    });
+    expect(rows.find((row) => row.weddingId === colabora.weddingId)).toMatchObject({
+      status: 'draft',
+      awaitingPayment: true,
+    });
+    expect(rows.find((row) => row.weddingId === semPix.weddingId)?.awaitingPayment).toBe(false);
+    // O mesmo booleano de Meus casamentos.
+    const mine = await http().get('/v1/me/weddings').set('Cookie', juliana.cookie).expect(200);
+    expect(
+      (mine.body.weddings as { weddingId: string; awaitingPayment: boolean }[])
+        .filter((item) => [colabora.weddingId, semPix.weddingId].includes(item.weddingId))
+        .map((item) => [item.weddingId, item.awaitingPayment]),
+    ).toEqual(
+      expect.arrayContaining([
+        [colabora.weddingId, true],
+        [semPix.weddingId, false],
+      ]),
+    );
+    // Sem valores: nenhum dado do pagamento além do booleano.
+    expect(Object.keys(rows[0]).sort()).toEqual([
+      'awaitingPayment',
+      'clickable',
+      'commission',
+      'createdAt',
+      'partnerNames',
+      'status',
+      'weddingId',
+    ]);
+  });
+
   it('RN07 (decisão 275) - os ajustes saem na aba Por pagamento, em linha própria, com o repasse em que entraram; o bloqueio traz o motivo; a página', async () => {
     const juliana = await planner();
     const { ana, weddingId, referrerId } = await referred(juliana);

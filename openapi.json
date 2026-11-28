@@ -24597,6 +24597,9 @@
               }
             ]
           },
+          "awaitingPayment": {
+            "type": "boolean"
+          },
           "clickable": {
             "type": "boolean"
           }
@@ -24607,6 +24610,7 @@
           "status",
           "createdAt",
           "commission",
+          "awaitingPayment",
           "clickable"
         ]
       },

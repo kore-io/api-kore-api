@@ -1,6 +1,7 @@
 import type { PlannerProfiles } from '@/modules/access/application/ports/planner-profiles.port';
 import { ProfileNotOwnedError } from '@/modules/access/domain/access.errors';
 import type { ReferredWeddingsReader } from './ports/referred-weddings-reader.port';
+import type { PlannerWeddingsReader } from './ports/planner-weddings-reader.port';
 import type { CommissionRow } from '@/modules/planner/domain/commissions';
 import { ListReferredWeddings } from './referred-weddings.use-case';
 
@@ -35,7 +36,8 @@ const commission = (overrides: Partial<CommissionRow>): CommissionRow => ({
 function useCase({
   hasProfile = true,
   commissions = [],
-}: { hasProfile?: boolean; commissions?: CommissionRow[] } = {}) {
+  awaiting = [],
+}: { hasProfile?: boolean; commissions?: CommissionRow[]; awaiting?: string[] } = {}) {
   return new ListReferredWeddings(
     { findOwn: jest.fn().mockResolvedValue(hasProfile ? {} : null) } as unknown as PlannerProfiles,
     { list: jest.fn().mockResolvedValue([row(true), row(false)]) } satisfies ReferredWeddingsReader,
@@ -44,6 +46,9 @@ function useCase({
       adjustments: jest.fn().mockResolvedValue([]),
       paidPayouts: jest.fn().mockResolvedValue(0),
     },
+    {
+      awaitingPayment: jest.fn().mockResolvedValue(new Set(awaiting)),
+    } as unknown as PlannerWeddingsReader,
   );
 }
 
@@ -80,6 +85,17 @@ describe('ListReferredWeddings (GET /v1/me/referrer/weddings)', () => {
         ],
       },
       null,
+    ]);
+  });
+
+  it('Link de indicação, Status (decisão 364(2)) - Aguardando pagamento pelo mesmo booleano de Meus casamentos, também na linha sem id', async () => {
+    const weddings = await useCase({ awaiting: ['w-so-link'] }).execute({ userId: 'u-j' });
+
+    expect(
+      weddings.map(({ weddingId, awaitingPayment }) => ({ weddingId, awaitingPayment })),
+    ).toEqual([
+      { weddingId: 'w-colabora', awaitingPayment: false },
+      { weddingId: null, awaitingPayment: true },
     ]);
   });
 
