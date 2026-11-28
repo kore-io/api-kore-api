@@ -8,10 +8,12 @@ import {
   commissionBalances,
   commissionPaymentLines,
   commissionsByWedding,
+  nextReleaseAt,
   type CommissionBalances,
   type CommissionPaymentLine,
   type WeddingCommissions,
 } from '@/modules/planner/domain/commissions';
+import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { requirePlannerProfile } from './planner-gate';
 import {
   REFERRER_COMMISSIONS_READER,
@@ -29,6 +31,11 @@ export type ReferrerCommissionsBalances = CommissionBalances & {
   adjustmentsCents: number;
   /** "em 3 repasses": os repasses pagos. */
   paidPayouts: number;
+  /**
+   * "Libera em 09/09" no Aguardando liberação: o dia (AAAA-MM-DD, em Brasília)
+   * da comissão pending que libera primeiro; nulo sem nenhuma (decisão 349, acréscimo).
+   */
+  nextReleaseAt: string | null;
 };
 
 export type ReferrerCommissionsView = {
@@ -71,6 +78,7 @@ export class ListReferrerCommissions {
       ...commissionBalances(rows, adjustments),
       adjustmentsCents: availableAdjustmentsCents(adjustments),
       paidPayouts: await this.reader.paidPayouts(),
+      nextReleaseAt: releaseDay(nextReleaseAt(rows)),
     };
     const slice = <T>(all: T[]) => ({
       page,
@@ -83,3 +91,5 @@ export class ListReferrerCommissions {
     return { balances, view, ...slice(commissionPaymentLines({ rows, adjustments })) };
   }
 }
+
+const releaseDay = (at: Date | null) => (at ? localDate({ at, timezone: DEFAULT_TIMEZONE }) : null);

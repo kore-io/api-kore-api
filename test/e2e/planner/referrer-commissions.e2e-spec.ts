@@ -83,6 +83,7 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
       inPayoutCents: 0,
       adjustmentsCents: 0,
       paidPayouts: 0,
+      nextReleaseAt: localDate({ at: commission.availableAt, timezone: 'America/Sao_Paulo' }),
     });
     // Contrato de API (decisão 275): view=payment por padrão, paginado.
     expect(before.body).toMatchObject({ view: 'payment', page: 1, pageSize: 50, total: 1 });
@@ -129,7 +130,9 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
     ]);
     // O resumo da indicadora traz o percentual e os mesmos saldos, sem as legendas (346(2)).
     const me = await http().get('/v1/me/referrer').set('Cookie', juliana.cookie).expect(200);
-    const { adjustmentsCents, paidPayouts, ...saldos } = before.body.balances;
+    const { adjustmentsCents, paidPayouts, nextReleaseAt, ...saldos } = before.body.balances;
+    expect(me.body.balances).not.toHaveProperty('nextReleaseAt');
+    expect(nextReleaseAt).toEqual(expect.any(String));
     expect([adjustmentsCents, paidPayouts]).toEqual([0, 0]);
     expect(me.body).toMatchObject({ ratePercent: 20 });
     expect(me.body.balances).toEqual(saldos);
@@ -145,7 +148,60 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
     expect(after.body.balances).toMatchObject({
       availableCents: commission.amountCents,
       pendingCents: 0,
+      nextReleaseAt: null,
     });
+  });
+
+  it('RN08 e decisão 349 - a próxima liberação é o dia, em Brasília, da pending que libera primeiro', async () => {
+    const juliana = await planner();
+    const first = await referred(juliana);
+    const second = await referred(juliana);
+    const { paymentId: firstPayment } = await publishByPayment({
+      app,
+      cookie: first.ana.cookie,
+      weddingId: first.weddingId,
+      endDate,
+    });
+    const { paymentId: secondPayment } = await publishByPayment({
+      app,
+      cookie: second.ana.cookie,
+      weddingId: second.weddingId,
+      endDate,
+    });
+    // 02:30 UTC do dia 10 ainda é dia 09 em Brasília (o teste roda em TZ=UTC).
+    const soon = new Date('2099-09-10T02:30:00Z');
+    const later = new Date('2099-10-20T15:00:00Z');
+    await db.commission.update({
+      where: { paymentId: secondPayment },
+      data: { availableAt: soon },
+    });
+    await db.commission.update({
+      where: { paymentId: firstPayment },
+      data: { availableAt: later },
+    });
+    const read = async () => {
+      const { body } = await http()
+        .get('/v1/me/referrer/commissions')
+        .query({ view: 'wedding' })
+        .set('Cookie', juliana.cookie)
+        .expect(200);
+      return (body as { balances: { nextReleaseAt: string | null } }).balances.nextReleaseAt;
+    };
+    expect(await read()).toBe('2099-09-09');
+
+    // Liberada a primeira (relógio injetado), a próxima é a outra.
+    await worker.get(ReleaseCommissions).execute({
+      now: new Date(soon.getTime() + 60_000),
+      referrerId: first.referrerId,
+    });
+    expect(await read()).toBe('2099-10-20');
+
+    // A pending bloqueada não libera: não conta.
+    await db.commission.update({
+      where: { paymentId: firstPayment },
+      data: { status: 'blocked', blockReason: 'admin' },
+    });
+    expect(await read()).toBeNull();
   });
 
   it('RN07 e RN10 - sem colaborar, a linha não abre; casamento apagado, sem nome', async () => {
