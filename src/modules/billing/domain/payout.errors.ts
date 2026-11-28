@@ -19,6 +19,15 @@ export class PayoutStatusConflictError extends Error {
   }
 }
 
+/**
+ * Tentar de novo um repasse em processing sem o alerta payout_failed aberto
+ * (Backoffice - cobrança RN09; decisão 355(1)): um repasse que não falhou pode
+ * pagar duas vezes (409 PAYOUT_NOT_FAILED).
+ */
+export class PayoutNotFailedError extends Error {
+  override name = 'PayoutNotFailedError';
+}
+
 /** RN01: os repasses estão desligados no ambiente (409 PAYOUTS_DISABLED). */
 export class PayoutPaymentsDisabledError extends Error {
   override name = 'PayoutPaymentsDisabledError';

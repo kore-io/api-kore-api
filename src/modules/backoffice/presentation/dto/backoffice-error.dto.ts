@@ -173,6 +173,22 @@ export class PayoutStatusConflictErrorBody {
   @ApiProperty() status: string;
 }
 
+/** Tentar de novo em processing sem o alerta payout_failed aberto (decisão 355(1)). */
+export class PayoutNotFailedErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['PAYOUT_NOT_FAILED'] }) error: 'PAYOUT_NOT_FAILED';
+  @ApiProperty() message: string;
+}
+
+/** O gateway não respondeu à consulta do Tentar de novo; nada muda no repasse (decisão 355(1)). */
+export class PayoutGatewayUnavailableErrorBody {
+  static readonly status = 503;
+  @ApiProperty({ enum: [503] }) statusCode: 503;
+  @ApiProperty({ enum: ['GATEWAY_UNAVAILABLE'] }) error: 'GATEWAY_UNAVAILABLE';
+  @ApiProperty() message: string;
+}
+
 export class PayoutsDisabledAdminErrorBody {
   static readonly status = 409;
   @ApiProperty({ enum: [409] }) statusCode: 409;

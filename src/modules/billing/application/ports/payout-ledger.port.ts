@@ -60,6 +60,8 @@ export interface PayoutLedger {
   markStuck(input: { payoutId: string; error: string; now: Date }): Promise<void>;
   /** O alerta `payout_failed`, um aberto por repasse. */
   openFailedAlert(input: { payoutId: string; reason: string }): Promise<void>;
+  /** Há o alerta `payout_failed` aberto do repasse (o Tentar de novo pede; decisão 355(1)). */
+  hasOpenFailedAlert(input: { payoutId: string }): Promise<boolean>;
   /** Os repasses em processamento, para a conciliação diária. */
   processingPayoutIds(input: { payoutId?: string }): Promise<string[]>;
   /** O repasse da referência externa (o webhook do Pix de saída). */

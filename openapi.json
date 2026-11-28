@@ -12648,7 +12648,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PayoutStatusConflictErrorBody"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PayoutStatusConflictErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PayoutNotFailedErrorBody"
+                    }
+                  ]
                 }
               }
             },
@@ -12663,9 +12670,19 @@
               }
             },
             "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutGatewayUnavailableErrorBody"
+                }
+              }
+            },
+            "description": ""
           }
         },
-        "summary": "Tentar o Pix de novo (RN09): consulta o gateway antes; não achou, manda de novo.",
+        "summary": "Tentar o Pix de novo (RN09): só no repasse em processamento com o alerta\npayout_failed aberto (decisão 355(1)); consulta o gateway antes; não achou,\nmanda de novo.",
         "tags": [
           "admin"
         ]
@@ -27947,6 +27964,56 @@
           "error",
           "message",
           "status"
+        ]
+      },
+      "PayoutNotFailedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "PAYOUT_NOT_FAILED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "PayoutGatewayUnavailableErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              503
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "GATEWAY_UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
         ]
       },
       "PayoutBelowMinimumAdminErrorBody": {
