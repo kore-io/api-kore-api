@@ -25,7 +25,11 @@ const toIdList = ({ value }: { value: unknown }): unknown =>
 export class DeliveryQueueQuery {
   @ApiProperty({ enum: MESSAGE_KINDS }) @IsIn(MESSAGE_KINDS) kind: MessageKind;
 
-  @ApiProperty({ type: String, description: 'Ids separados por vírgula, até 200.' })
+  @ApiProperty({
+    type: String,
+    description: 'Ids separados por vírgula, até 200.',
+    maxItems: DELIVERY_PARTIES_MAX,
+  })
   @Transform(toIdList)
   @IsArray()
   @ArrayMinSize(1)
@@ -36,6 +40,7 @@ export class DeliveryQueueQuery {
 
 /** Marcar o envio (Envios RN07): os grupos, o tipo e o canal. O QR é só do convite. */
 export class MarkDeliveriesBody {
+  @ApiProperty({ maxItems: DELIVERY_PARTIES_MAX })
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(DELIVERY_PARTIES_MAX)
@@ -150,6 +155,7 @@ export class DeliveryNotAllowedErrorBody {
 
 /** O QR do convite impresso (Envios RN09): PNG com 1 grupo; PDF com um por página. */
 export class QrCodesBody {
+  @ApiProperty({ maxItems: DELIVERY_PARTIES_MAX })
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(DELIVERY_PARTIES_MAX)

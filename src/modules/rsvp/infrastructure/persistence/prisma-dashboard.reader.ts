@@ -96,7 +96,8 @@ export class PrismaDashboardReader implements DashboardReader {
     weddingId: string;
   }): Promise<ActivityRow[]> {
     const rows = await this.tenant.client().notification.findMany({
-      where: { userId, weddingId },
+      // Só as respostas: os outros avisos da central têm outro payload (decisão 386(b)).
+      where: { userId, weddingId, type: 'rsvp' },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       take: RECENT,
       select: { id: true, count: true, payload: true, readAt: true, updatedAt: true },
