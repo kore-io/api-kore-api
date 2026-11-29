@@ -30,11 +30,22 @@ import { ipFailureLimitProviders } from '@/shared/rate-limit/ip-failure-limit';
 import { ADMIN_PIX_KEY_READER } from './application/ports/admin-pix-key.reader.port';
 import { GetAdminPixKey } from './application/pix-key/get-admin-pix-key.use-case';
 import { PrismaAdminPixKeyReader } from './infrastructure/backoffice/prisma-admin-pix-key.reader';
+import { SiteModule } from '@/modules/site/site.module';
+import { CreateGift } from './application/gift-list/create-gift.use-case';
+import { GiftViews } from './application/gift-list/gift-views.service';
+import { ListGifts } from './application/gift-list/list-gifts.use-case';
+import { MoveGift } from './application/gift-list/move-gift.use-case';
+import { SavedGifts } from './application/gift-list/save-gift.service';
+import { SetGiftClosed } from './application/gift-list/set-gift-closed.use-case';
+import { UpdateGift } from './application/gift-list/update-gift.use-case';
+import { GIFT_STORE } from './application/ports/gift-store.port';
+import { PrismaGiftStore } from './infrastructure/persistence/prisma-gift.store';
+import { GiftsController } from './presentation/controllers/gifts.controller';
 
 /** Contexto Presentes (F7): a chave Pix do casal, a lista, o código Pix e os informados. */
 @Module({
-  imports: [AccessModule, producerQueue(PIX_KEY_NOTICES_QUEUE)],
-  controllers: [PixKeyController, PixKeyCancellationsController],
+  imports: [AccessModule, SiteModule, producerQueue(PIX_KEY_NOTICES_QUEUE)],
+  controllers: [PixKeyController, PixKeyCancellationsController, GiftsController],
   providers: [
     { provide: PIX_QR_IMAGE_READER, useClass: JsqrPixQrImageReader },
     { provide: PIX_QR_RENDERER, useClass: QrcodePixQrRenderer },
@@ -55,6 +66,14 @@ import { PrismaAdminPixKeyReader } from './infrastructure/backoffice/prisma-admi
     ...ipFailureLimitProviders,
     { provide: ADMIN_PIX_KEY_READER, useClass: PrismaAdminPixKeyReader },
     GetAdminPixKey,
+    { provide: GIFT_STORE, useClass: PrismaGiftStore },
+    GiftViews,
+    SavedGifts,
+    ListGifts,
+    CreateGift,
+    UpdateGift,
+    SetGiftClosed,
+    MoveGift,
   ],
   // A aba Geral do Backoffice (Chave Pix do casal RN12).
   exports: [GetAdminPixKey],

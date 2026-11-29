@@ -62,3 +62,17 @@ export class WeddingPixKeyLinkExpiredErrorBody {
   @ApiProperty({ enum: ['PIX_KEY_LINK_EXPIRED'] }) error: 'PIX_KEY_LINK_EXPIRED';
   @ApiProperty() message: string;
 }
+
+export class GiftNotFoundErrorBody {
+  static readonly status = 404;
+  @ApiProperty({ enum: [404] }) statusCode: 404;
+  @ApiProperty({ enum: ['GIFT_NOT_FOUND'] }) error: 'GIFT_NOT_FOUND';
+  @ApiProperty() message: string;
+}
+
+export class GiftLimitReachedErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['GIFT_LIMIT_REACHED'] }) error: 'GIFT_LIMIT_REACHED';
+  @ApiProperty() message: string;
+}
