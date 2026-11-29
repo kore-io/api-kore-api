@@ -5986,44 +5986,12 @@
           "content": {
             "multipart/form-data": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "file": {
-                        "type": "string",
-                        "format": "binary"
-                      }
-                    },
-                    "required": [
-                      "file"
-                    ]
-                  },
-                  {
-                    "$ref": "#/components/schemas/ReadPixQrBody"
-                  }
-                ]
+                "$ref": "#/components/schemas/ReadPixQrFileBody"
               }
             },
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "file": {
-                        "type": "string",
-                        "format": "binary"
-                      }
-                    },
-                    "required": [
-                      "file"
-                    ]
-                  },
-                  {
-                    "$ref": "#/components/schemas/ReadPixQrBody"
-                  }
-                ]
+                "$ref": "#/components/schemas/ReadPixQrBody"
               }
             }
           }
@@ -22972,6 +22940,18 @@
           "statusCode",
           "error",
           "message"
+        ]
+      },
+      "ReadPixQrFileBody": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        },
+        "required": [
+          "file"
         ]
       },
       "ReadPixQrBody": {

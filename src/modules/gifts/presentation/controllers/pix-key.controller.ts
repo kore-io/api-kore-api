@@ -13,7 +13,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBody, ApiConsumes, ApiExtraModels, ApiTags, getSchemaPath } from '@nestjs/swagger';
+import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
 import {
@@ -48,6 +48,7 @@ import {
   PixKeyHolderBody,
   PixQrPreviewResponse,
   ReadPixQrBody,
+  ReadPixQrFileBody,
   ReadPixQrResponse,
   WeddingPixKeyConfirmedResponse,
   WeddingPixKeyRequestedResponse,
@@ -63,6 +64,7 @@ import {
   PixPreviewRateLimitGuard,
   PixQrReadRateLimitGuard,
 } from '@/shared/rate-limit/user-rate-limit.guard';
+import { ApiRequestBodyByContent } from '@/shared/http/request-body-by-content';
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
@@ -258,18 +260,9 @@ export class PixKeyController {
   @UseGuards(PixQrReadRateLimitGuard, PixQrUploadGuard)
   @OwnTransactions()
   @ApiConsumes('multipart/form-data', 'application/json')
-  @ApiExtraModels(ReadPixQrBody)
-  @ApiBody({
-    schema: {
-      oneOf: [
-        {
-          type: 'object',
-          properties: { file: { type: 'string', format: 'binary' } },
-          required: ['file'],
-        },
-        { $ref: getSchemaPath(ReadPixQrBody) },
-      ],
-    },
+  @ApiRequestBodyByContent({
+    'multipart/form-data': ReadPixQrFileBody,
+    'application/json': ReadPixQrBody,
   })
   @ApiErrorResponses(
     ...commonErrors({ validated: true, session: true, write: true }),
