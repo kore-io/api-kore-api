@@ -280,7 +280,9 @@ describe('Preço e cotação (Preço e cotação RN01 a RN07; banco real)', () =
     }).expect(400);
   });
 
-  it('RN07 - o preço público, sem login e com cache curto', async () => {
+  it('RN07 - o preço público, sem login e com cache curto, com a comissão padrão', async () => {
+    // A configuração é global no kore_test compartilhado: só lê, não troca.
+    const { defaultRatePercent } = await db.referralSettings.findFirstOrThrow();
     const response = await request(app.getHttpServer()).get('/v1/pricing').expect(200);
     expect(response.headers['cache-control']).toBe('public, max-age=300');
     expect(response.body).toEqual({
@@ -299,6 +301,7 @@ describe('Preço e cotação (Preço e cotação RN01 a RN07; banco real)', () =
       },
       endDateMaxMonthsAfterEvent: 12,
       referralDiscountPercent: 10,
+      referralCommissionPercent: defaultRatePercent,
     });
   });
 });

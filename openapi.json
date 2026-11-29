@@ -25250,6 +25250,11 @@
           "referralDiscountPercent": {
             "type": "number",
             "example": 10
+          },
+          "referralCommissionPercent": {
+            "type": "number",
+            "description": "A comissão padrão das configurações da indicação (decisão 373); pode ser 0.",
+            "example": 20
           }
         },
         "required": [
@@ -25260,7 +25265,8 @@
           "pixDiscountPercent",
           "installments",
           "endDateMaxMonthsAfterEvent",
-          "referralDiscountPercent"
+          "referralDiscountPercent",
+          "referralCommissionPercent"
         ]
       },
       "InstallmentsOutOfRangeErrorBody": {

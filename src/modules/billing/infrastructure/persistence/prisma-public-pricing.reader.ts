@@ -6,11 +6,18 @@ import { PrismaService } from '@/shared/database/prisma.service';
 export class PrismaPublicPricingReader {
   constructor(private readonly prisma: PrismaService) {}
 
-  async referralDiscountPercent(): Promise<number> {
+  /** Lê a cada pedido: a troca do Admin vale sem nada para invalidar no servidor. */
+  async referralPercents(): Promise<{
+    referralDiscountPercent: number;
+    referralCommissionPercent: number;
+  }> {
     // Linha única, semeada na migration.
     const settings = await this.prisma.referralSettings.findFirstOrThrow({
-      select: { referralDiscountPercent: true },
+      select: { referralDiscountPercent: true, defaultRatePercent: true },
     });
-    return settings.referralDiscountPercent;
+    return {
+      referralDiscountPercent: settings.referralDiscountPercent,
+      referralCommissionPercent: settings.defaultRatePercent,
+    };
   }
 }
