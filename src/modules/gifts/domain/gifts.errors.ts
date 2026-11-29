@@ -21,3 +21,41 @@ export class PixQrDynamicError extends Error {
 export class PixQrInvalidError extends Error {
   override name = 'PixQrInvalidError';
 }
+
+/** Já há um pedido em andamento na chave do casal (Chave Pix do casal RN07). */
+export class WeddingPixKeyPendingError extends Error {
+  override name = 'WeddingPixKeyPendingError';
+  constructor(
+    readonly requestedAt: Date,
+    /** Só na troca já confirmada: quando a chave nova vale. */
+    readonly activeFrom: Date | null,
+  ) {
+    super();
+  }
+}
+
+/** A trava de 48 h do casamento (RN05; decisões 381(7), 382(2) e 383(2)). */
+export class WeddingPixKeyLockedError extends Error {
+  override name = 'WeddingPixKeyLockedError';
+  constructor(
+    readonly availableAt: Date,
+    readonly lockCause: 'access_email' | 'owners',
+  ) {
+    super();
+  }
+}
+
+/** Mais de 5 pedidos por hora no casamento (RN07). */
+export class WeddingPixKeyRateLimitedError extends Error {
+  override name = 'WeddingPixKeyRateLimitedError';
+}
+
+/** Não há pedido (ou chave ativa) a que a ação se refira. */
+export class WeddingPixKeyNotFoundError extends Error {
+  override name = 'WeddingPixKeyNotFoundError';
+}
+
+/** O link de confirmação passou dos 30 minutos (RN07). */
+export class WeddingPixKeyLinkExpiredError extends Error {
+  override name = 'WeddingPixKeyLinkExpiredError';
+}

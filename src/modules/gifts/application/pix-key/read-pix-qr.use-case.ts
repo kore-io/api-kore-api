@@ -3,6 +3,7 @@ import { WeddingAuthorization } from '@/modules/access/application/services/wedd
 import { WeddingScope } from '@/modules/access/application/services/wedding-scope.service';
 import { parseBrCode } from '@/shared/kernel/pix/br-code';
 import { detectPixKey, type PixKeyType } from '@/shared/kernel/pix/pix-key';
+import { cleanLine } from '@/shared/kernel/text/clean-line';
 import {
   PIX_QR_IMAGE_READER,
   type PixQrImageReader,
@@ -63,8 +64,9 @@ export class ReadPixQr {
     return {
       keyType: detected.type,
       key: detected.key,
-      holderName: parsed.holderName,
-      city: parsed.city,
+      // O que vem de um QR de fora volta numa linha, sem caracteres invisíveis.
+      holderName: cleanLine({ value: parsed.holderName }),
+      city: cleanLine({ value: parsed.city }),
     };
   }
 

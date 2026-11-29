@@ -295,10 +295,10 @@ describe('Chave Pix do casal: ler e testar o QR (banco real)', () => {
         );
       };
 
-      expect(await errors({ key: '  ', holderName: '', city: '' })).toEqual([
-        'key:IS_NOT_EMPTY',
-        'holderName:IS_NOT_EMPTY',
+      expect((await errors({ key: '  ', holderName: '', city: '' })).sort()).toEqual([
         'city:IS_NOT_EMPTY',
+        'holderName:IS_NOT_EMPTY',
+        'key:IS_NOT_EMPTY',
       ]);
       expect(await errors({ holderName: 'a'.repeat(81), city: 'a'.repeat(61) })).toEqual([
         'holderName:MAX_LENGTH',

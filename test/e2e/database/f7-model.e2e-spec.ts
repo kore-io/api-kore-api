@@ -323,6 +323,38 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
         await rejects('SELECT 1 FROM pix_key_cancel_tokens', [], DENIED);
       });
     });
+
+    it('RN12 - a sessão de Admin encerrada, ou de outro casamento, não lê a chave', async () => {
+      const { weddingId } = await scenario();
+      await pixKey(weddingId);
+      const { weddingId: other } = await scenario();
+      await pixKey(other);
+      const session = (wedding: string, endedAt: Date | null) =>
+        db.supportSession.create({
+          data: {
+            id: uuidV7(),
+            adminUserId: admin,
+            weddingId: wedding,
+            reason: 'Casal não achou a chave Pix.',
+            startedAt: new Date(),
+            lastSeenAt: new Date(),
+            endedAt,
+            endReason: endedAt ? 'exit' : null,
+          },
+        });
+      const ended = await session(weddingId, new Date());
+      const elsewhere = await session(other, null);
+
+      for (const { id } of [ended, elsewhere]) {
+        await transaction(
+          { 'app.wedding_id': weddingId, 'app.support_session_id': id },
+          'kore_support',
+          async () => {
+            expect((await api.query('SELECT id FROM pix_keys')).rows).toEqual([]);
+          },
+        );
+      }
+    });
   });
 
   describe('Lista de presentes', () => {

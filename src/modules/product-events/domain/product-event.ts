@@ -36,6 +36,8 @@ export type ProductEvent =
     }
   /** RSVP RN07 (decisão 217(5)): a primeira resposta de um grupo no casamento, uma vez só. */
   | { name: 'primeira_resposta'; weddingId: string; props: { dias_desde_publicacao: number } }
+  /** Chave Pix do casal RN18: a primeira chave passou a valer, uma vez por casamento. */
+  | { name: 'chave_pix_ativa'; weddingId: string }
   /** Simule RN11: o funil do simulador, anônimo: sem casamento, sem props e sem o IP. */
   | { name: SimulatorEventName };
 
