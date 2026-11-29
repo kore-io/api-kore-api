@@ -110,3 +110,11 @@ export const PIX_PREVIEWS_PER_HOUR = 10;
  */
 export const PIX_CANCEL_THROTTLER = 'pix_key_cancel';
 export const PIX_CANCEL_FAILURES_PER_MINUTE = 20;
+
+/**
+ * O código Pix de um presente no site (Presentes no site RN08): 30 por minuto por
+ * IP, contando todos os pedidos, também os 404 e os do grupo, porque o código
+ * leva a chave.
+ */
+export const PIX_CODE_THROTTLER = 'pix_code';
+export const PIX_CODES_PER_MINUTE = 30;

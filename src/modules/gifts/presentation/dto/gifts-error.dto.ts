@@ -90,3 +90,10 @@ export class SectionUnavailableErrorBody {
   @ApiProperty({ enum: ['SECTION_UNAVAILABLE'] }) error: 'SECTION_UNAVAILABLE';
   @ApiProperty() message: string;
 }
+
+export class PixKeyUnavailableErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['PIX_KEY_UNAVAILABLE'] }) error: 'PIX_KEY_UNAVAILABLE';
+  @ApiProperty() message: string;
+}

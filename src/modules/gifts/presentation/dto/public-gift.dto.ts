@@ -1,7 +1,27 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import type { PublicGifts } from '@/modules/gifts/application/public/get-public-gifts.use-case';
 import { GIFT_KINDS, type GiftKind } from '@/modules/gifts/domain/gift';
 import { GIFT_SECTION_STATES, type GiftSectionState } from '@/modules/site/domain/gift-section';
+
+export class GiftPixCodeQuery {
+  /** Só na cota, em centavos (RN06); no item, é ignorado. */
+  @ApiProperty({ required: false, type: 'integer', minimum: 100, maximum: 2000000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  amountCents?: string;
+}
+
+/** O código Pix com o valor (Presentes no site RN07): não é guardado. */
+export class GiftPixCodeResponse {
+  amountCents: number;
+  /** O titular, para o aviso "Confira o nome no seu banco antes de pagar". */
+  holderName: string;
+  copyPaste: string;
+  /** O QR em SVG, sobre fundo claro. */
+  qrSvg: string;
+}
 
 export class PublicGiftImageResponse {
   url: string;

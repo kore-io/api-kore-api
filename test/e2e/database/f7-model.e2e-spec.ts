@@ -672,6 +672,26 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
         );
     });
 
+    it('Presentes no site RN07 - a chave cifrada só sai pela função do código, com o site no ar; o grupo e o suporte não a chamam', async () => {
+      const { weddingId, rocha, open } = await scenario();
+      await db.section.updateMany({ where: { weddingId, type: 'gifts' }, data: { enabled: true } });
+      await pixKey(weddingId);
+      const { slug } = await db.wedding.findUniqueOrThrow({ where: { id: weddingId } });
+      const sql = 'SELECT site_gift_pix_payload($1, $2, now()) AS payload';
+      const call = async () =>
+        (await api.query<{ payload: { key: unknown } | null }>(sql, [slug, open])).rows[0]
+          ?.payload ?? null;
+
+      expect((await call())?.key).toEqual(
+        expect.objectContaining({ keyEncrypted: expect.any(String) }),
+      );
+      await db.wedding.update({ where: { id: weddingId }, data: { blockedAt: new Date() } });
+      expect(await call()).toBeNull();
+      await asParty(weddingId, rocha, () => rejects(sql, [slug, open], DENIED));
+      for (const staff of [admin, support])
+        await asSupport(staff, weddingId, () => rejects(sql, [slug, open], DENIED));
+    });
+
     it('RN01 - item com valor, cota com 1 a 4 sugestões, todos de R$ 1 a R$ 20.000', async () => {
       const { weddingId } = await scenario();
       const insert = (

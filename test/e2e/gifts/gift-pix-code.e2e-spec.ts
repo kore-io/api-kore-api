@@ -1,0 +1,316 @@
+import { INestApplication } from '@nestjs/common';
+import type { TestingModule } from '@nestjs/testing';
+import { randomUUID } from 'node:crypto';
+import type Redis from 'ioredis';
+import request from 'supertest';
+import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
+import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
+import { parseBrCode } from '@/shared/kernel/pix/br-code';
+import { localDate } from '@/shared/kernel/time/local-date';
+import { REDIS_CLIENT } from '@/shared/redis/redis.module';
+import { createTestApp } from '../support/harness/create-test-app';
+import { createTestWorker } from '../support/harness/create-test-worker';
+import { signedInUser, staffUser } from '../support/harness/sessions';
+import { seedWedding } from '../support/factories/weddings';
+
+const SITE_ORIGIN = process.env.SITE_URL ?? 'http://localhost:5174';
+const HOUR = 60 * 60_000;
+const ago = (ms: number) => new Date(Date.now() - ms);
+const OLD_KEY = 'ana.moreira@gmail.com';
+const NEW_KEY = 'nova.chave@gmail.com';
+
+const ip = () => `198.51.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+
+/**
+ * O código Pix de um presente (Presentes no site e Código Pix RN06 a RN10;
+ * Chave Pix do casal RN07, RN16 e RN17; decisões 375, T4, 379 e 382, D6).
+ */
+describe('Código Pix de um presente (banco real)', () => {
+  let app: INestApplication;
+  let worker: TestingModule;
+  let db: BackofficePrismaService;
+  let redis: Redis;
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    worker = await createTestWorker();
+    db = app.get(BackofficePrismaService);
+    redis = app.get<Redis>(REDIS_CLIENT);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  afterAll(async () => {
+    await worker?.close();
+    await app?.close();
+  });
+
+  const http = () => request(app.getHttpServer());
+
+  async function published() {
+    const ana = await signedInUser({ app });
+    const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+    const slug = `codigo-${randomUUID().slice(0, 8)}`;
+    await db.wedding.update({
+      where: { id: weddingId },
+      data: {
+        slug,
+        status: 'published',
+        publishedAt: new Date(),
+        publicationSource: 'courtesy',
+        eventDate: new Date('2027-05-15T00:00:00Z'),
+        endDate: new Date('2027-08-15T00:00:00Z'),
+        timezone: 'America/Sao_Paulo',
+      },
+    });
+    await db.section.updateMany({ where: { weddingId, type: 'gifts' }, data: { enabled: true } });
+    const item = await db.gift.create({
+      data: { weddingId, kind: 'item', title: 'Jogo de panelas', amountCents: 45_000, position: 1 },
+    });
+    const fund = await db.gift.create({
+      data: {
+        weddingId,
+        kind: 'fund',
+        title: 'Lua de mel',
+        suggestedAmountsCents: [10_000],
+        position: 2,
+      },
+    });
+    return { weddingId, slug, ana, item, fund };
+  }
+
+  async function key(
+    weddingId: string,
+    plaintext = OLD_KEY,
+    data: object = {},
+    holderName = 'Ana Beatriz Moreira',
+  ) {
+    const keyEncrypted = await app.get<FieldCipher>(FIELD_CIPHER).encrypt({
+      plaintext,
+      context: { table: 'pix_keys', column: 'key_encrypted', weddingId },
+    });
+    return db.pixKey.create({
+      data: {
+        weddingId,
+        keyType: 'email',
+        kind: 'first',
+        keyEncrypted,
+        keyHash: `hash-${randomUUID()}`,
+        keyMasked: 'ana***@gmail.com',
+        holderName,
+        city: 'Campinas',
+        status: 'active',
+        confirmedAt: ago(HOUR),
+        activeFrom: ago(HOUR),
+        ...data,
+      },
+    });
+  }
+
+  const code = (slug: string, giftId: string, query: object = {}, from = ip()) =>
+    http()
+      .get(`/v1/sites/${slug}/gifts/${giftId}/pix-code`)
+      .query(query)
+      .set('Origin', SITE_ORIGIN)
+      .set('X-Forwarded-For', from);
+
+  async function until(check: () => Promise<boolean>) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('A condição não chegou.');
+  }
+
+  it('RN05, RN07 e RN17 - o item sai com o valor dele, o titular, o copia e cola com a chave e o QR; o pedido de outro valor não vale', async () => {
+    const { weddingId, slug, item } = await published();
+    await key(weddingId);
+
+    const response = await code(slug, item.id, { amountCents: '100' }).expect(200);
+
+    expect(response.body).toEqual({
+      amountCents: 45_000,
+      holderName: 'Ana Beatriz Moreira',
+      copyPaste: expect.stringContaining('5406450.00'),
+      qrSvg: expect.stringMatching(/^<svg/),
+    });
+    expect(parseBrCode({ payload: response.body.copyPaste as string })).toEqual({
+      result: 'static',
+      key: OLD_KEY,
+      holderName: 'Ana Beatriz Moreira',
+      city: 'Campinas',
+    });
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(response.headers['x-robots-tag']).toBe('noindex, nofollow');
+    expect(response.headers.vary).toContain('Origin');
+    expect(response.headers['access-control-allow-origin']).toBe(SITE_ORIGIN);
+  });
+
+  it('RN06 - na cota, o valor pedido de R$ 1 a R$ 20.000; fora disso, 400 no campo e nenhum código', async () => {
+    const { weddingId, slug, fund } = await published();
+    await key(weddingId);
+
+    const ok = await code(slug, fund.id, { amountCents: '15050' }).expect(200);
+    expect(ok.body).toMatchObject({ amountCents: 15_050 });
+    expect(ok.body.copyPaste).toContain('5406150.50');
+    for (const [query, expected] of [
+      [{}, 'IS_NOT_EMPTY'],
+      [{ amountCents: '50' }, 'MIN'],
+      [{ amountCents: '2000001' }, 'MAX'],
+      [{ amountCents: '150,50' }, 'IS_INT'],
+    ] as const) {
+      const refused = await code(slug, fund.id, query).expect(400);
+      expect(refused.body.errors).toEqual([
+        expect.objectContaining({ path: 'amountCents', code: expected }),
+      ]);
+      expect(JSON.stringify(refused.body)).not.toContain(OLD_KEY);
+    }
+  });
+
+  it('RN07 e RN10 - a carência usa a chave antiga; vencida a hora, a nova, com o titular dela', async () => {
+    const { weddingId, slug, item } = await published();
+    await key(weddingId);
+    const next = await key(
+      weddingId,
+      NEW_KEY,
+      { kind: 'change', status: 'pending_activation', activeFrom: new Date(Date.now() + HOUR) },
+      'Marcos Rocha',
+    );
+
+    const before = await code(slug, item.id).expect(200);
+    await db.pixKey.update({ where: { id: next.id }, data: { activeFrom: ago(1000) } });
+    const after = await code(slug, item.id).expect(200);
+
+    expect(parseBrCode({ payload: before.body.copyPaste as string })).toMatchObject({
+      key: OLD_KEY,
+    });
+    expect(after.body.holderName).toBe('Marcos Rocha');
+    expect(parseBrCode({ payload: after.body.copyPaste as string })).toMatchObject({
+      key: NEW_KEY,
+    });
+  });
+
+  it.each([
+    [
+      'rascunho',
+      { status: 'draft' as const, publishedAt: null, publicationSource: null, endDate: null },
+    ],
+    ['bloqueado', { blockedAt: new Date() }],
+    ['expirado', { status: 'expired' as const }],
+    ['com a exclusão agendada', { deletionScheduledFor: new Date(Date.now() + 7 * 24 * HOUR) }],
+  ])('RN07 - %s: SITE_NOT_FOUND, como o endereço que não existe', async (_, data) => {
+    const { weddingId, slug, item } = await published();
+    await key(weddingId);
+    await db.wedding.update({ where: { id: weddingId }, data });
+
+    const refused = await code(slug, item.id).expect(404);
+    const unknown = await code('nao-existe-nunca', item.id).expect(404);
+    const broken = await code('ab%00cd', item.id).expect(404);
+
+    expect(refused.body).toEqual(unknown.body);
+    expect(broken.body).toEqual(unknown.body);
+    expect(refused.body.error).toBe('SITE_NOT_FOUND');
+    expect(refused.headers['cache-control']).toBe('private, no-store');
+  });
+
+  it('RN07 - presente encerrado, na lixeira, de outro casamento ou com a seção desligada: GIFT_NOT_FOUND; sem chave em vigor, PIX_KEY_UNAVAILABLE', async () => {
+    const { weddingId, slug, item, fund } = await published();
+    const other = await published();
+    expect((await code(slug, item.id).expect(409)).body.error).toBe('PIX_KEY_UNAVAILABLE');
+    await key(weddingId, OLD_KEY, {
+      status: 'pending_confirmation',
+      confirmedAt: null,
+      activeFrom: null,
+      confirmTokenHash: `hash-${randomUUID()}`,
+      confirmExpiresAt: new Date(Date.now() + HOUR),
+    });
+    await code(slug, item.id).expect(409);
+    await db.pixKey.deleteMany({ where: { weddingId } });
+    await key(weddingId);
+
+    await db.gift.update({ where: { id: item.id }, data: { closedAt: new Date() } });
+    await db.gift.update({ where: { id: fund.id }, data: { deletedAt: new Date() } });
+    for (const id of [item.id, fund.id, other.item.id, randomUUID(), 'abc'])
+      expect((await code(slug, id).expect(404)).body.error).toBe('GIFT_NOT_FOUND');
+    await db.gift.update({ where: { id: item.id }, data: { closedAt: null } });
+    await db.section.updateMany({ where: { weddingId, type: 'gifts' }, data: { enabled: false } });
+    expect((await code(slug, item.id).expect(404)).body.error).toBe('GIFT_NOT_FOUND');
+  });
+
+  it('RN08 - o 31º pedido do mesmo IP no minuto, contando os 404, dá 429', async () => {
+    const { weddingId, slug, item } = await published();
+    await key(weddingId);
+    const from = ip();
+    for (let attempt = 0; attempt < 15; attempt++) {
+      await code(slug, item.id, {}, from).expect(200);
+      await code('nao-existe-nunca', item.id, {}, from).expect(404);
+    }
+
+    const refused = await code(slug, item.id, {}, from).expect(429);
+
+    expect(refused.body.error).toBe('RATE_LIMITED');
+    await code(slug, item.id).expect(200);
+  });
+
+  describe('Volume por casamento (RN08)', () => {
+    const counterKey = (weddingId: string) =>
+      `kore:${process.env.APP_ENV}:pix_code:${weddingId}:${localDate({
+        at: new Date(),
+        timezone: 'America/Sao_Paulo',
+      })}`;
+    const alerts = (weddingId: string) =>
+      db.alert.findMany({ where: { weddingId, type: 'pix_code_flood' } });
+
+    it('RN08 - o 300º código do dia não alerta; o seguinte abre um alerta só, e os códigos continuam saindo', async () => {
+      const { weddingId, slug, item } = await published();
+      await key(weddingId);
+      await redis.set(counterKey(weddingId), '299', 'EX', 600);
+
+      await code(slug, item.id).expect(200);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(await alerts(weddingId)).toEqual([]);
+      await code(slug, item.id).expect(200);
+      await code(slug, item.id).expect(200);
+      await until(async () => (await alerts(weddingId)).length === 1);
+
+      expect(await alerts(weddingId)).toEqual([
+        expect.objectContaining({
+          status: 'open',
+          entityType: 'wedding',
+          entityId: weddingId,
+          data: {
+            codes: 301,
+            day: localDate({ at: new Date(), timezone: 'America/Sao_Paulo' }),
+          },
+        }),
+      ]);
+      expect(JSON.stringify(await alerts(weddingId))).not.toContain(OLD_KEY);
+      // O alerta é só do Admin.
+      for (const role of ['admin', 'support'] as const) {
+        const staff = await staffUser({ app, role });
+        const list = await http().get('/v1/admin/alerts').set('Cookie', staff.cookie).expect(200);
+        expect(
+          (list.body.items as { weddingId: string }[]).filter((row) => row.weddingId === weddingId),
+        ).toHaveLength(role === 'admin' ? 1 : 0);
+      }
+      // Resolvido, os códigos seguintes do mesmo dia não abrem outro.
+      await db.alert.updateMany({
+        where: { weddingId },
+        data: { status: 'resolved', resolvedAt: new Date() },
+      });
+      await code(slug, item.id).expect(200);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(await alerts(weddingId)).toHaveLength(1);
+    });
+
+    it('RN08 - o pedido recusado não conta, e com o Redis fora o código sai igual', async () => {
+      const { weddingId, slug, item } = await published();
+      await code(slug, item.id).expect(409);
+      expect(await redis.get(counterKey(weddingId))).toBeNull();
+      await key(weddingId);
+      jest.spyOn(redis, 'incr').mockRejectedValue(new Error('redis fora'));
+
+      await code(slug, item.id).expect(200);
+    });
+  });
+});

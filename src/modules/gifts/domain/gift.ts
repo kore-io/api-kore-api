@@ -12,7 +12,7 @@ export type GiftKind = (typeof GIFT_KINDS)[number];
 
 export interface GiftIssue {
   path: 'amountCents' | 'suggestedAmountsCents';
-  code: 'IS_NOT_EMPTY' | 'IS_EMPTY' | 'ARRAY_MIN_SIZE';
+  code: 'IS_NOT_EMPTY' | 'IS_EMPTY' | 'ARRAY_MIN_SIZE' | 'IS_INT' | 'MIN' | 'MAX';
   params: Record<string, unknown>;
 }
 

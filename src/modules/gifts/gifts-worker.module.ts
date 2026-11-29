@@ -22,12 +22,17 @@ import {
 } from './infrastructure/jobs/pix-key-activation.job';
 import { TrashSourcesModule } from '@/modules/guests/trash-sources.module';
 import { PrismaGiftTrashPurge } from './infrastructure/backoffice/prisma-gift-trash-purge';
+import { PIX_CODE_FLOOD_ALERTS } from './application/ports/pix-code-volume.port';
+import { PrismaPixCodeFloodAlerts } from './infrastructure/backoffice/prisma-pix-code-flood-alerts';
+import { PixCodeFloodProcessor } from './infrastructure/jobs/pix-code-flood.job';
+import { PIX_CODE_FLOOD_QUEUE } from './infrastructure/jobs/pix-code-flood.queue';
 
 /** Rotinas dos presentes, do lado do worker: a ativação e os avisos da chave do casal. */
 @Module({
   imports: [
     BullModule.registerQueue({ name: WEDDING_PIX_KEY_ACTIVATION_QUEUE }),
     BullModule.registerQueue({ name: PIX_KEY_NOTICES_QUEUE }),
+    BullModule.registerQueue({ name: PIX_CODE_FLOOD_QUEUE }),
     EmailQueuesModule,
     TrashSourcesModule,
   ],
@@ -44,6 +49,8 @@ import { PrismaGiftTrashPurge } from './infrastructure/backoffice/prisma-gift-tr
     PixKeyNoticeDeliveryHandler,
     // O expurgo da Lixeira apaga os presentes (Lista de presentes RN07).
     PrismaGiftTrashPurge,
+    { provide: PIX_CODE_FLOOD_ALERTS, useClass: PrismaPixCodeFloodAlerts },
+    PixCodeFloodProcessor,
   ],
 })
 export class GiftsWorkerModule {}
