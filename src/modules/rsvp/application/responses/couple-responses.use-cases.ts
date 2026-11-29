@@ -116,7 +116,8 @@ export class ChangeGuestResponse {
     // Mudou de grupo ou foi para a lixeira entre a leitura e o lock.
     if (!guest) throw new ResponseGuestNotFoundError();
     if (version !== party.version)
-      throw new RsvpChangedError({ current: { version: party.version } });
+      // O grupo e a versão atual, como na resposta de sucesso (decisão 386(c)).
+      throw new RsvpChangedError({ current: { partyId: party.id, version: party.version } });
 
     const plan = planCoupleResponse({ guest, answer, now });
     if (!plan.ok) throw new RsvpInvalidError({ issues: plan.issues });

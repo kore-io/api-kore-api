@@ -77,5 +77,5 @@ export class GuestResponseChangedErrorBody {
   @ApiProperty({ enum: [409] }) statusCode: 409;
   @ApiProperty({ enum: ['RSVP_CHANGED'] }) error: 'RSVP_CHANGED';
   @ApiProperty() message: string;
-  @ApiProperty({ type: GuestResponseResponse }) current: { version: number };
+  @ApiProperty({ type: GuestResponseResponse }) current: GuestResponseResponse;
 }

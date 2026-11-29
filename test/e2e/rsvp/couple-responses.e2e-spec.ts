@@ -305,7 +305,8 @@ describe('Prazo de resposta e respostas pelo casal (banco real)', () => {
       version: 1,
       status: 'confirmed',
     }).expect(409);
-    expect(response.body).toMatchObject({ error: 'RSVP_CHANGED', current: { version: 4 } });
+    expect(response.body).toMatchObject({ error: 'RSVP_CHANGED' });
+    expect(response.body.current).toEqual({ partyId: created.id, version: 4 });
   });
 
   it('RN04 - a vaga: Vai com o nome dá nome ao acompanhante; sem nome, 400; o nome não vai em quem já tem nome', async () => {
