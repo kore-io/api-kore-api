@@ -279,6 +279,7 @@ describe('Site público do casal: visitante e prévia do link (banco real)', () 
     expect(ok.headers['cache-control']).toBe('public, max-age=300');
     expect(ok.headers['x-robots-tag']).toBe('noindex, nofollow');
     expect(JSON.stringify(ok.body)).not.toContain('2026-11-14');
-    await linkPreview('ana_e_marcos').expect(400);
+    // Fora do formato, o mesmo genérico do que não existe (decisão 394).
+    expect((await linkPreview('ana_e_marcos').expect(200)).body).toEqual(generic);
   });
 });

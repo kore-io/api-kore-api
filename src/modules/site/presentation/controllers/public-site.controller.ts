@@ -13,11 +13,9 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { isValidSlugFormat } from '@/modules/access/domain/weddings/wedding-signup';
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
 import { Public } from '@/shared/http/public.decorator';
 import { SiteRoute } from '@/shared/http/site-route.decorator';
-import { validationError } from '@/shared/http/validation-errors';
 import {
   GetPublicSite,
   GetSiteLinkPreview,
@@ -245,11 +243,7 @@ export class SiteLinkPreviewController {
 
   /** Cacheada 5 minutos, sem purga na F2 (decisão 207, item 10); sem dado de grupo. */
   @Get('preview')
-  @ApiErrorResponses(
-    ...commonErrors({ validated: true }),
-    SiteExpiredErrorBody,
-    SiteUnavailableErrorBody,
-  )
+  @ApiErrorResponses(...commonErrors({}), SiteExpiredErrorBody, SiteUnavailableErrorBody)
   async preview(
     @Param('slug') slug: string,
     @Res({ passthrough: true }) response: Response,
@@ -258,13 +252,9 @@ export class SiteLinkPreviewController {
     // O erro (o site fora do ar) não fica em cache nenhum (decisão 275); só a
     // prévia respondida é cacheada (Site público RN03).
     response.setHeader('Cache-Control', 'no-store');
-    const normalized = slug.toLowerCase();
-    if (!isValidSlugFormat({ slug: normalized }))
-      throw validationError({
-        errors: [{ path: 'slug', code: 'SLUG_INVALID_FORMAT', params: {} }],
-      });
     try {
-      const preview = await this.getPreview.execute({ slug: normalized });
+      // O endereço fora do formato é o mesmo genérico do que não existe (decisão 394).
+      const preview = await this.getPreview.execute({ slug: slug.toLowerCase() });
       response.setHeader('Cache-Control', 'public, max-age=300');
       return preview;
     } catch (error) {

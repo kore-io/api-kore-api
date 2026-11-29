@@ -16,7 +16,7 @@ export async function seedWedding({
 }): Promise<{ weddingId: string }> {
   const wedding = await db.wedding.create({
     data: {
-      slug: `casamento-${randomUUID()}`,
+      slug: `casamento-${randomUUID().slice(0, 18)}`,
       status: 'draft',
       timezone: 'America/Sao_Paulo',
       city: 'Campinas',
@@ -62,7 +62,7 @@ export async function seedReferrerWedding({
   });
   const wedding = await db.wedding.create({
     data: {
-      slug: `casamento-${randomUUID()}`,
+      slug: `casamento-${randomUUID().slice(0, 18)}`,
       status,
       eventDate: new Date('2027-03-20T00:00:00Z'),
       timezone: 'America/Sao_Paulo',
