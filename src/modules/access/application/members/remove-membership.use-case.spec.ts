@@ -10,6 +10,7 @@ import type {
 } from '@/modules/access/application/ports/wedding-members-store.port';
 import { RemoveMembership } from './remove-membership.use-case';
 import type { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
+import type { DropLeavingOwnerPixKey } from '@/modules/gifts/application/pix-key/drop-leaving-owner-pix-key.use-case';
 
 const now = new Date('2026-11-10T00:00:00Z');
 const notice = {
@@ -54,6 +55,7 @@ function setup({ members, role }: { members: WeddingMember[]; role: 'owner' | 'c
   } as unknown as WeddingAuthorization;
   const mailer = { plannerLeft: jest.fn().mockResolvedValue(undefined), coupleAccepted: jest.fn() };
   const scheduled: (() => Promise<void>)[] = [];
+  const pixKeys = { execute: jest.fn().mockResolvedValue(undefined) };
   const useCase = new RemoveMembership(
     authorization,
     store,
@@ -61,13 +63,14 @@ function setup({ members, role }: { members: WeddingMember[]; role: 'owner' | 'c
     mailer,
     { schedule: (work) => void scheduled.push(work) },
     { blockOf: jest.fn().mockResolvedValue(null), blockOfInvitedWedding: jest.fn() },
+    pixKeys as unknown as DropLeavingOwnerPixKey,
   );
-  return { useCase, store, log, mailer, scheduled };
+  return { useCase, store, log, mailer, scheduled, pixKeys };
 }
 
 describe('RemoveMembership (DELETE /v1/weddings/{weddingId}/memberships/{id})', () => {
   it('RN06 e RN10 - o dono remove a cerimonialista, com o log na mesma transação (decisão 179)', async () => {
-    const { useCase, store, log } = setup({ members: [ana, juliana], role: 'owner' });
+    const { useCase, store, log, pixKeys } = setup({ members: [ana, juliana], role: 'owner' });
 
     await useCase.execute({
       userId: 'u-ana',
@@ -83,6 +86,7 @@ describe('RemoveMembership (DELETE /v1/weddings/{weddingId}/memberships/{id})', 
       now,
     });
     expect(store.releasePartnerLogin).not.toHaveBeenCalled();
+    expect(pixKeys.execute).not.toHaveBeenCalled();
     // Notificações da cerimonialista RN04: o aviso à colaboradora removida.
     expect(store.notifyRemoved).toHaveBeenCalledWith({
       membershipId: 'm-j',
@@ -101,7 +105,7 @@ describe('RemoveMembership (DELETE /v1/weddings/{weddingId}/memberships/{id})', 
   });
 
   it('RN07 e decisão 177 (10) - o dono que sai (com outro dono) solta o login do noivo e registra membership.left', async () => {
-    const { useCase, store, log } = setup({ members: [ana, marcos], role: 'owner' });
+    const { useCase, store, log, pixKeys } = setup({ members: [ana, marcos], role: 'owner' });
 
     await useCase.execute({
       userId: 'u-marcos',
@@ -112,6 +116,11 @@ describe('RemoveMembership (DELETE /v1/weddings/{weddingId}/memberships/{id})', 
     });
 
     expect(store.releasePartnerLogin).toHaveBeenCalledWith({ weddingId: 'w1' });
+    // Chave Pix do casal RN11: o pedido cai antes de o vínculo ser encerrado.
+    expect(pixKeys.execute).toHaveBeenCalledWith({ weddingId: 'w1', userId: 'u-marcos', now });
+    expect(pixKeys.execute.mock.invocationCallOrder[0]).toBeLessThan(
+      store.remove.mock.invocationCallOrder[0],
+    );
     expect(log.record).toHaveBeenCalledWith({
       entry: expect.objectContaining({ action: 'membership.left' }),
     });

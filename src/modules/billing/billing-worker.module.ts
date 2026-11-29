@@ -58,6 +58,7 @@ import { SmtpEmailSender } from '@/shared/email/infrastructure/smtp-email-sender
 import { PRODUCT_EVENT_RECORDER } from '@/modules/product-events/application/ports/product-event-recorder.port';
 import { PrismaProductEventRecorder } from '@/modules/product-events/infrastructure/persistence/prisma-product-event-recorder';
 import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/providers/wedding-pseudonymizer';
+import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
 
 /**
  * Cobrança e publicação (F3), do lado do worker: o processamento dos eventos
@@ -74,6 +75,8 @@ import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/pr
     BullModule.registerQueue({ name: WEDDING_LIFECYCLE_QUEUE }),
     // O e-mail do pagamento confirmado entra na fila de e-mail, como na API.
     EmailQueuesModule,
+    // O bloqueio derruba o pedido da chave Pix (Chave Pix do casal RN11).
+    PixKeyDropModule,
   ],
   providers: [
     ...PAYMENT_GATEWAY_PROVIDERS,

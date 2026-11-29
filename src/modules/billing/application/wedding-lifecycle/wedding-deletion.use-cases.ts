@@ -32,6 +32,7 @@ import {
   type WeddingDeletionStore,
   type WeddingLifecycleView,
 } from '@/modules/billing/application/ports/wedding-deletion.store.port';
+import { DropPixKeyBySystem } from '@/modules/gifts/application/pix-key/drop-pix-key-by-system.use-case';
 
 const partnerNamesOf = (target: DeletionTarget): [string, string] => {
   const [first = '', second = ''] = target.weddingName.split(' & ');
@@ -88,6 +89,7 @@ export class RequestWeddingDeletion extends WeddingDeletionBase {
     @Inject(WEDDING_DELETION_STORE) store: WeddingDeletionStore,
     @Inject(REFUND_QUEUE) private readonly queue: RefundQueue,
     @Inject(BILLING_MAILER) private readonly mailer: BillingMailer,
+    private readonly pixKeys: DropPixKeyBySystem,
   ) {
     super(scope, authorization, transaction, store);
   }
@@ -122,6 +124,8 @@ export class RequestWeddingDeletion extends WeddingDeletionBase {
         today: localDate({ at: now, timezone: target.timezone }),
       });
       await this.store.schedule({ weddingId, userId, deletionScheduledFor, now });
+      // O pedido da chave Pix cai com a exclusão agendada (Chave Pix do casal RN11).
+      await this.pixKeys.execute({ weddingId, reason: 'deletion_scheduled', now });
       for (const paymentId of money.pendingPaymentIds)
         this.transaction.schedule(() =>
           this.queue.enqueueCancel({ paymentId, reason: 'wedding_deletion' }),

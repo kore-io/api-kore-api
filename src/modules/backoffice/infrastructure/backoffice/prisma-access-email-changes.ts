@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@/generated/prisma/client';
-import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
+import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import type {
   AccessEmailChangeInput,
@@ -64,18 +64,24 @@ async function lastUnlockAt({ db, weddingId }: { db: LogReader; weddingId: strin
 /** Pela conexão do backoffice (decisão 180(5)). */
 @Injectable()
 export class PrismaAccessEmailChanges implements AccessEmailChanges {
-  constructor(private readonly db: BackofficePrismaService) {}
+  constructor(private readonly transaction: BackofficeTransaction) {}
 
   change(input: AccessEmailChangeInput): Promise<AccessEmailChangeResult> {
     const { staff, weddingId, userId, now } = input;
-    return this.db.$transaction(async (tx): Promise<AccessEmailChangeResult> => {
+    return this.transaction.run(async (tx): Promise<AccessEmailChangeResult> => {
       // Uma troca por atendente de cada vez, antes da trava do Wedding: a
       // contagem do dia não é furada por pedidos em paralelo (decisão 253(1)).
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`access_email:${staff.userId}`}, 0))`;
-      const [wedding] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id::text FROM weddings
-        WHERE id = ${weddingId}::uuid AND status <> 'purged' FOR UPDATE`;
-      if (!wedding) return { result: 'not_found' };
+      // O casamento do contexto e todos em que a pessoa é dona, em ordem de id:
+      // a troca derruba o pedido da chave Pix em cada um (Chave Pix do casal RN05).
+      const weddings = await tx.$queryRaw<{ id: string; current: boolean }[]>`
+        SELECT id::text, id = ${weddingId}::uuid AS current FROM weddings
+        WHERE status <> 'purged'
+          AND (id = ${weddingId}::uuid OR id IN (
+            SELECT wedding_id FROM memberships
+            WHERE user_id = ${userId}::uuid AND role = 'owner' AND removed_at IS NULL))
+        ORDER BY id FOR UPDATE`;
+      if (!weddings.some((wedding) => wedding.current)) return { result: 'not_found' };
 
       // 5 tentativas por atendente por dia de Brasília (o Admin sem limite).
       if (staff.role === 'support') {
@@ -183,6 +189,8 @@ export class PrismaAccessEmailChanges implements AccessEmailChanges {
         ipHash: input.ipHash,
         now,
       });
+      // Passou pelo vínculo de dona neste casamento: todos os travados são dela.
+      await input.onChanged({ weddingIds: weddings.map((wedding) => wedding.id) });
       return { result: 'changed', oldEmail, newEmail: input.newEmail };
     });
   }
@@ -200,7 +208,7 @@ export class PrismaAccessEmailChanges implements AccessEmailChanges {
     ipHash: string | null;
     now: Date;
   }): Promise<UnlockResult> {
-    return this.db.$transaction(async (tx): Promise<UnlockResult> => {
+    return this.transaction.run(async (tx): Promise<UnlockResult> => {
       const [wedding] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id::text FROM weddings
         WHERE id = ${weddingId}::uuid AND status <> 'purged' FOR UPDATE`;

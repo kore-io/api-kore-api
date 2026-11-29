@@ -1,4 +1,6 @@
 import type { EmailMessage } from '@/shared/email/application/email-sender.port';
+import type { PixKeyDropReason } from '@/modules/gifts/application/ports/pix-key-drop.port';
+import type { PixKeyKind } from '@/modules/gifts/domain/pix-key-view';
 
 /** Os e-mails da chave Pix do casal (Chave Pix do casal RN14; decisões 380 e 383). */
 export type PixKeyNotice = { to: string; firstName: string | null; weddingTimezone: string } & (
@@ -50,6 +52,12 @@ export type PixKeyNotice = { to: string; firstName: string | null; weddingTimezo
   | { email: 'change_canceled'; screenUrl: string }
   | { email: 'registration_canceled'; screenUrl: string }
   | { email: 'holder_canceled'; screenUrl: string }
+  | {
+      email: 'system_canceled';
+      kind: PixKeyKind;
+      reason: PixKeyDropReason;
+      screenUrl: string;
+    }
 );
 
 /** O e-mail pronto de um aviso (assunto, texto e HTML). */

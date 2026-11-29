@@ -111,11 +111,12 @@ import { WeddingMembersController } from './presentation/controllers/wedding-mem
 import { SessionGuard } from './presentation/http/guards/session.guard';
 import { WeddingScope } from './application/services/wedding-scope.service';
 import { TenantTransactionInterceptor } from './presentation/http/interceptors/tenant-transaction.interceptor';
+import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
 
 /** Contexto Acesso: sessão, login, papéis e convites de acesso. */
 @Module({
   // Os dados para receber no GET /v1/me/referrer (Repasse, Contrato).
-  imports: [ReferralModule],
+  imports: [ReferralModule, PixKeyDropModule],
   controllers: [
     AuthController,
     LoginController,
