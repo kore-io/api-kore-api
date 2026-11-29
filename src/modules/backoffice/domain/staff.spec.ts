@@ -1,4 +1,4 @@
-import { hiddenLogActionPrefixes, isStaffSession, withoutMoney } from './staff';
+import { hiddenLogActionPrefixes, isStaffSession, visibleAlertTypes, withoutMoney } from './staff';
 
 describe('isStaffSession (Backoffice - acesso RN01)', () => {
   const expectedDomain = 'kore.com.br';
@@ -47,5 +47,20 @@ describe('withoutMoney e hiddenLogActionPrefixes (Backoffice - acesso RN02; deci
       'settings.',
       'integration.',
     ]);
+  });
+});
+
+describe('visibleAlertTypes (Backoffice - acesso RN12)', () => {
+  const all = [
+    'pix_key_churn',
+    'pix_key_change_canceled',
+    'pix_key_shared',
+    'pix_code_flood',
+    'login_abuse',
+  ];
+
+  it('Chave Pix do casal RN12 e RN13 (decisões 379(b) e 381(2)) - os alertas da chave e do volume do código são só do Admin', () => {
+    expect(visibleAlertTypes({ role: 'admin', all })).toEqual(all);
+    expect(visibleAlertTypes({ role: 'support', all })).toEqual(['login_abuse']);
   });
 });

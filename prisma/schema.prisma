@@ -124,6 +124,10 @@ model User {
   courtesyExtensions        CourtesyExtension[]      @relation("CourtesyExtensionAdmin")
   weddingsBlocked           Wedding[]                @relation("WeddingBlockedBy")
   weddingDeletionsRequested Wedding[]                @relation("WeddingDeletionRequestedBy")
+  pixKeysRequested          PixKey[]                 @relation("PixKeyRequestedBy")
+  pixKeysCanceled           PixKey[]                 @relation("PixKeyCanceledBy")
+  pixKeyCancelTokens        PixKeyCancelToken[]
+  declaredGiftsHidden       DeclaredGift[]           @relation("DeclaredGiftHiddenBy")
 
   @@map("users")
 }
@@ -239,6 +243,9 @@ enum ProductEventName {
   publicado
   grupo_enviado
   primeira_resposta
+  // F7: Chave Pix do casal RN18 e Presentes informados RN14, uma vez por casamento.
+  chave_pix_ativa
+  primeiro_presente_informado
 
   @@map("product_event_name")
 }
@@ -384,6 +391,10 @@ model Wedding {
   supportSessions         SupportSession[]
   courtesyExtensions      CourtesyExtension[]
   billingNoticeLogs       BillingNoticeLog[]
+  pixKeys                 PixKey[]
+  pixKeyCancelTokens      PixKeyCancelToken[]
+  gifts                   Gift[]
+  declaredGifts           DeclaredGift[]
 
   @@index([createdByUserId], map: "idx_weddings_created_by_user_id")
   @@index([blockedByUserId], map: "idx_weddings_blocked_by_user_id")
@@ -883,17 +894,20 @@ model GuestTag {
 // Guest ativos, vagas incluídas. Uma linha por casamento, criada pelo gatilho
 // do cadastro. rsvpPercent é coluna gerada no banco (SQL manual): nunca gravar.
 model WeddingStats {
-  weddingId         String   @id @map("wedding_id") @db.Uuid
-  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  guestsTotal       Int      @default(0) @map("guests_total")
-  confirmed         Int      @default(0)
-  declined          Int      @default(0)
-  pending           Int      @default(0)
-  adultsConfirmed   Int      @default(0) @map("adults_confirmed")
-  childrenConfirmed Int      @default(0) @map("children_confirmed")
-  babiesConfirmed   Int      @default(0) @map("babies_confirmed")
-  partiesPending    Int      @default(0) @map("parties_pending")
-  rsvpPercent       Decimal  @default(0) @map("rsvp_percent") @db.Decimal(5, 2)
+  weddingId           String    @id @map("wedding_id") @db.Uuid
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  guestsTotal         Int       @default(0) @map("guests_total")
+  confirmed           Int       @default(0)
+  declined            Int       @default(0)
+  pending             Int       @default(0)
+  adultsConfirmed     Int       @default(0) @map("adults_confirmed")
+  childrenConfirmed   Int       @default(0) @map("children_confirmed")
+  babiesConfirmed     Int       @default(0) @map("babies_confirmed")
+  partiesPending      Int       @default(0) @map("parties_pending")
+  rsvpPercent         Decimal   @default(0) @map("rsvp_percent") @db.Decimal(5, 2)
+  // Marcas dos eventos que saem uma vez por casamento (F7), gravadas com a linha travada.
+  pixKeyActivatedAt   DateTime? @map("pix_key_activated_at") @db.Timestamptz(3)
+  firstGiftDeclaredAt DateTime? @map("first_gift_declared_at") @db.Timestamptz(3)
 
   wedding Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
 
@@ -1161,6 +1175,8 @@ enum NotificationType {
   billing
   commission
   referrer_reassigned
+  // F7: presente informado, só das pessoas donas (Presentes informados RN10).
+  gift
 
   @@map("notification_type")
 }
@@ -1246,6 +1262,10 @@ model NotificationEmailState {
   /// Até onde o `wedding_published` já foi no Resumo da cerimonialista (RN07; decisão 308(5)).
   publishedEmailedThrough DateTime? @map("published_emailed_through") @db.Timestamptz(3)
   lastImmediateAt         DateTime? @map("last_immediate_at") @db.Timestamptz(3)
+  /// Até onde os presentes informados já foram por e-mail (Presentes informados RN11).
+  giftEmailedThrough      DateTime? @map("gift_emailed_through") @db.Timestamptz(3)
+  /// O último "Na hora" dos presentes, separado do RSVP (cursor próprio).
+  giftLastImmediateAt     DateTime? @map("gift_last_immediate_at") @db.Timestamptz(3)
   // No fuso do casamento.
   lastDigestDate          DateTime? @map("last_digest_date") @db.Date
 
@@ -1677,6 +1697,10 @@ enum AlertType {
   manual_adjustment
   access_email_locked
   access_email_unlocked
+  // F7: Chave Pix do casal RN13 (só do Admin) e Presentes no site RN08.
+  pix_key_change_canceled
+  pix_key_shared
+  pix_code_flood
 
   @@map("alert_type")
 }
@@ -1785,4 +1809,154 @@ model BillingNoticeLog {
 
   @@unique([weddingId, notice, endDate], map: "uq_billing_notice_logs_wedding_id_notice_end_date")
   @@map("billing_notice_logs")
+}
+
+// F7, Presentes ---------------------------------------------------------------
+
+// O tipo do pedido (Chave Pix do casal RN06 a RN08).
+enum PixKeyKind {
+  first
+  change
+  holder
+
+  @@map("pix_key_kind")
+}
+
+// Por que o pedido saiu sem valer (RN07, RN10 e RN11).
+enum PixKeyCancelReason {
+  user
+  link
+  expired
+  blocked
+  deletion_scheduled
+  requester_removed
+  access_email_changed
+
+  @@map("pix_key_cancel_reason")
+}
+
+// Chave Pix do casal (decisão 375, T1): o histórico são as linhas. A chave em
+// vigor é a `active`, ou a `pending_activation` com o `activeFrom` no passado
+// (RN07). O kore_app lê por casamento, sem o cifrado e os hashes, e não grava:
+// as escritas são funções SECURITY DEFINER (RN16). Os índices parciais ficam em
+// SQL manual.
+model PixKey {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  weddingId         String              @map("wedding_id") @db.Uuid
+  keyType           PixKeyType          @map("key_type")
+  kind              PixKeyKind
+  keyEncrypted      String              @map("key_encrypted")
+  keyHash           String              @map("key_hash")
+  keyMasked         String              @map("key_masked")
+  // Completos; a adaptação ao código Pix é só na geração (RN17).
+  holderName        String              @map("holder_name")
+  city              String
+  status            PixKeyStatus        @default(pending_confirmation)
+  requestedByUserId String?             @map("requested_by_user_id") @db.Uuid
+  confirmTokenHash  String?             @map("confirm_token_hash")
+  confirmExpiresAt  DateTime?           @map("confirm_expires_at") @db.Timestamptz(3)
+  confirmedAt       DateTime?           @map("confirmed_at") @db.Timestamptz(3)
+  activeFrom        DateTime?           @map("active_from") @db.Timestamptz(3)
+  replacedAt        DateTime?           @map("replaced_at") @db.Timestamptz(3)
+  canceledAt        DateTime?           @map("canceled_at") @db.Timestamptz(3)
+  canceledByUserId  String?             @map("canceled_by_user_id") @db.Uuid
+  cancelReason      PixKeyCancelReason? @map("cancel_reason")
+
+  wedding      Wedding             @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  requestedBy  User?               @relation("PixKeyRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  canceledBy   User?               @relation("PixKeyCanceledBy", fields: [canceledByUserId], references: [id], onDelete: SetNull)
+  cancelTokens PixKeyCancelToken[]
+
+  @@unique([weddingId, id], map: "uq_pix_keys_wedding_id_id")
+  @@index([weddingId, createdAt(sort: Desc)], map: "idx_pix_keys_wedding_id_created_at")
+  @@index([requestedByUserId], map: "idx_pix_keys_requested_by_user_id")
+  @@index([canceledByUserId], map: "idx_pix_keys_canceled_by_user_id")
+  @@map("pix_keys")
+}
+
+// O link de cancelar sem login (RN10): um por e-mail, de uma pessoa só, só o
+// SHA-256. O kore_app não lê: tudo passa por função SECURITY DEFINER.
+model PixKeyCancelToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  weddingId String    @map("wedding_id") @db.Uuid
+  pixKeyId  String    @map("pix_key_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique(map: "uq_pix_key_cancel_tokens_token_hash") @map("token_hash")
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+
+  wedding Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  pixKey  PixKey  @relation(fields: [weddingId, pixKeyId], references: [weddingId, id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([weddingId, pixKeyId], map: "idx_pix_key_cancel_tokens_wedding_id_pix_key_id")
+  @@index([userId], map: "idx_pix_key_cancel_tokens_user_id")
+  @@map("pix_key_cancel_tokens")
+}
+
+enum GiftKind {
+  item
+  fund
+
+  @@map("gift_kind")
+}
+
+// Presente da lista (Lista de presentes RN01): item de valor fixo ou cota. A
+// imagem tem FK composta (wedding_id, image_id) → site_images, ON DELETE SET
+// NULL (só a coluna), em SQL manual. Lixeira por deletedAt (RN07).
+model Gift {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  weddingId             String    @map("wedding_id") @db.Uuid
+  kind                  GiftKind
+  title                 String
+  description           String?
+  imageId               String?   @map("image_id") @db.Uuid
+  // Centavos; só no item.
+  amountCents           Int?      @map("amount_cents")
+  // Só na cota, de 1 a 4; no item a coluna fica nula (o Prisma lê como []).
+  suggestedAmountsCents Int[]     @map("suggested_amounts_cents")
+  position              Int
+  closedAt              DateTime? @map("closed_at") @db.Timestamptz(3)
+  deletedAt             DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  wedding Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+
+  @@unique([weddingId, id], map: "uq_gifts_wedding_id_id")
+  @@index([weddingId, imageId], map: "idx_gifts_wedding_id_image_id")
+  @@map("gifts")
+}
+
+// Presente informado (Presentes informados RN04 e RN13): copia o título no
+// aviso. As FKs compostas com gifts, parties e guests anulam só a coluna do
+// filho (ON DELETE SET NULL), em SQL manual: o expurgo não é bloqueado.
+model DeclaredGift {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  weddingId       String    @map("wedding_id") @db.Uuid
+  giftId          String?   @map("gift_id") @db.Uuid
+  giftTitle       String    @map("gift_title")
+  partyId         String?   @map("party_id") @db.Uuid
+  signedByGuestId String?   @map("signed_by_guest_id") @db.Uuid
+  amountCents     Int       @map("amount_cents")
+  // Texto puro, até 500; sem assinante não há mensagem (CHECK).
+  message         String?
+  withdrawnAt     DateTime? @map("withdrawn_at") @db.Timestamptz(3)
+  hiddenAt        DateTime? @map("hidden_at") @db.Timestamptz(3)
+  hiddenByUserId  String?   @map("hidden_by_user_id") @db.Uuid
+  idempotencyKey  String    @map("idempotency_key") @db.Uuid
+  requestHash     String    @map("request_hash")
+
+  wedding  Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  hiddenBy User?   @relation("DeclaredGiftHiddenBy", fields: [hiddenByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([weddingId, idempotencyKey], map: "uq_declared_gifts_wedding_id_idempotency_key")
+  @@index([weddingId, partyId, createdAt], map: "idx_declared_gifts_wedding_id_party_id_created_at")
+  @@index([weddingId, signedByGuestId], map: "idx_declared_gifts_wedding_id_signed_by_guest_id")
+  @@index([hiddenByUserId], map: "idx_declared_gifts_hidden_by_user_id")
+  @@map("declared_gifts")
 }
