@@ -175,17 +175,7 @@ export class SubmitRsvp {
           now,
         });
         if (!plan.ok) throw new RsvpInvalidError({ issues: plan.issues });
-        this.afterCommit.schedule(() =>
-          this.ipLog.record({
-            entry: {
-              action: 'rsvp.answered',
-              ip,
-              occurredAt: now,
-              actorKind: 'party',
-              partyId: party.id,
-            },
-          }),
-        );
+        // Sem mudança, nada é gravado, nem o acesso (RN07 e RN12; decisão 386(a)).
         if (plan.updates.length === 0) return rsvpView({ party, guests, wedding: context, state });
 
         if (
@@ -197,6 +187,17 @@ export class SubmitRsvp {
         )
           throw new RsvpLimitError();
 
+        this.afterCommit.schedule(() =>
+          this.ipLog.record({
+            entry: {
+              action: 'rsvp.answered',
+              ip,
+              occurredAt: now,
+              actorKind: 'party',
+              partyId: party.id,
+            },
+          }),
+        );
         const counts = partyCounts({ guests: plan.guests });
         const submissionId = uuidV7({ now: now.getTime() });
         await this.store.saveSubmission({

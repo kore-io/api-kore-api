@@ -403,6 +403,9 @@ describe('Confirmar presença (banco real)', () => {
     expect(await db.rsvpSubmission.count({ where: { partyId: party.id } })).toBe(3);
 
     // Enviar de novo sem mudança: nada é gravado e a versão fica.
+    const accesses = () =>
+      db.accessIpLog.count({ where: { partyId: party.id, action: 'rsvp.answered' } });
+    const before = await accesses();
     const same = await put(slug, moreira, {
       ...body,
       version: 4,
@@ -414,6 +417,8 @@ describe('Confirmar presença (banco real)', () => {
     }).expect(200);
     expect(same.body.party.version).toBe(4);
     expect(await db.rsvpSubmission.count({ where: { partyId: party.id } })).toBe(3);
+    // Nem o acesso é registrado (RN12; decisão 386(a)).
+    expect(await accesses()).toBe(before);
   });
 
   it('RN07 - duas pessoas do grupo ao mesmo tempo: a segunda recebe RSVP_CHANGED com as respostas atuais', async () => {
