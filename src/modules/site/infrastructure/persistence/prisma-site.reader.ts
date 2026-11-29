@@ -71,14 +71,6 @@ export class PrismaSiteReader implements SiteReader {
     };
   }
 
-  async giftImageIds({ weddingId }: { weddingId: string }): Promise<string[]> {
-    const gifts = await this.tenant.client().gift.findMany({
-      where: { weddingId, imageId: { not: null } },
-      select: { imageId: true },
-    });
-    return gifts.flatMap(({ imageId }) => (imageId ? [imageId] : []));
-  }
-
   listedGifts({ weddingId }: { weddingId: string }): Promise<number> {
     return this.tenant.client().gift.count({
       where: { weddingId, deletedAt: null, closedAt: null },

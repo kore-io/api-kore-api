@@ -84,15 +84,8 @@ export interface SiteStore {
     now: Date;
   }): Promise<void>;
 
-  markImageUsage({
-    weddingId,
-    inUse,
-    now,
-  }: {
-    weddingId: string;
-    inUse: ReadonlySet<string>;
-    now: Date;
-  }): Promise<void>;
+  /** O leitor único de "em uso" das imagens (Imagens do site RN08), na transação. */
+  recalculateImageUsage(input: { weddingId: string; now: Date }): Promise<void>;
 }
 
 export interface SiteAppearanceChanges {
