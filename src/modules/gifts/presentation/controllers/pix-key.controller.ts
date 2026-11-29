@@ -1,12 +1,14 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   HttpCode,
   HttpStatus,
   Ip,
   Param,
+  ParseUUIDPipe,
   Post,
   Req,
   UseGuards,
@@ -21,6 +23,7 @@ import {
 } from '@/modules/access/presentation/dto/access-error.dto';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
 import { OwnTransactions } from '@/modules/access/presentation/http/decorators/own-transactions.decorator';
+import { CancelPixKey } from '@/modules/gifts/application/pix-key/cancel-pix-key.use-case';
 import { ConfirmPixKey } from '@/modules/gifts/application/pix-key/confirm-pix-key.use-case';
 import {
   GetPixKey,
@@ -50,6 +53,7 @@ import {
   WeddingPixKeyRequestedResponse,
   WeddingPixKeyResponse,
 } from '@/modules/gifts/presentation/dto/pix-key.dto';
+import { WeddingPixKeyNotFoundError } from '@/modules/gifts/domain/gifts.errors';
 import { toHttpError } from '@/modules/gifts/presentation/errors/gifts-http-errors';
 import { PixQrUploadGuard } from '@/modules/gifts/presentation/http/guards/pix-qr-upload.guard';
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
@@ -111,6 +115,7 @@ export class PixKeyController {
     private readonly getPixKey: GetPixKey,
     private readonly requestPixKey: RequestPixKey,
     private readonly confirmPixKey: ConfirmPixKey,
+    private readonly cancelPixKey: CancelPixKey,
   ) {}
 
   /**
@@ -217,6 +222,33 @@ export class PixKeyController {
         now: new Date(),
       });
       return { ...confirmed, activeFrom: confirmed.activeFrom.toISOString() };
+    } catch (error) {
+      throw toHttpError(error);
+    }
+  }
+
+  /** RN10: cancelar pelo app o pedido de qualquer tipo que ainda não vale. */
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiErrorResponses(
+    ...commonErrors({ session: true, write: true }),
+    ActionNotAllowedErrorBody,
+    ReauthRequiredErrorBody,
+    WeddingNotFoundErrorBody,
+    WeddingPixKeyNotFoundErrorBody,
+  )
+  async cancel(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('weddingId') weddingId: string,
+    @Param(
+      'id',
+      new ParseUUIDPipe({ exceptionFactory: () => toHttpError(new WeddingPixKeyNotFoundError()) }),
+    )
+    id: string,
+    @Ip() ip: string,
+  ): Promise<void> {
+    try {
+      await this.cancelPixKey.execute({ session, weddingId, id, ip, now: new Date() });
     } catch (error) {
       throw toHttpError(error);
     }

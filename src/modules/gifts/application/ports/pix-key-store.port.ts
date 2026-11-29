@@ -60,6 +60,13 @@ export interface PixKeyStore {
     now: Date;
     alertId: string;
   }): Promise<PixKeyConfirmResult>;
+  /** Cancelar pelo app o pedido que ainda não vale (RN10). */
+  cancel(input: {
+    weddingId: string;
+    id: string;
+    now: Date;
+    alertId: string;
+  }): Promise<{ result: 'ok'; kind: PixKeyKind; keyMasked: string } | PixKeyRefusal>;
   /** O aviso na caixa de saída, na transação da escrita (decisão 389). */
   addNotice(input: { notice: PixKeyNoticeRow }): Promise<void>;
   addCancelToken(input: {

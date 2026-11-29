@@ -103,3 +103,10 @@ export const PIX_QR_READS_PER_HOUR = 20;
 /** O teste do QR da chave do casal (Chave Pix do casal RN04): 10 por hora por usuário. */
 export const PIX_PREVIEW_THROTTLER = 'pix_preview';
 export const PIX_PREVIEWS_PER_HOUR = 10;
+
+/**
+ * O cancelar a chave Pix do casal pelo e-mail (Chave Pix do casal RN10): 20
+ * falhas (link que não vale) por minuto por IP, no molde do `party_link`.
+ */
+export const PIX_CANCEL_THROTTLER = 'pix_key_cancel';
+export const PIX_CANCEL_FAILURES_PER_MINUTE = 20;

@@ -47,6 +47,9 @@ export type PixKeyNotice = { to: string; firstName: string | null; weddingTimezo
       screenUrl: string;
     }
   | { email: 'holder_changed'; holderName: string; city: string; screenUrl: string }
+  | { email: 'change_canceled'; screenUrl: string }
+  | { email: 'registration_canceled'; screenUrl: string }
+  | { email: 'holder_canceled'; screenUrl: string }
 );
 
 /** O e-mail pronto de um aviso (assunto, texto e HTML). */

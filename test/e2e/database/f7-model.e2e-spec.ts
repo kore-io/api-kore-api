@@ -461,6 +461,45 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
       });
     });
 
+    const cancel = (weddingId: string, pixKeyId: string) =>
+      [
+        'SELECT result FROM cancel_wedding_pix_key($1, $2, now(), $3)',
+        [weddingId, pixKeyId, uuidV7()],
+      ] as const;
+    const byToken = [
+      'SELECT cancel_pix_key_by_token($1, now(), $2)',
+      ['hash-qualquer', uuidV7()],
+    ] as const;
+
+    it('RN10 - só uma pessoa dona do casamento cancela pelo app, e o cancelar pelo link não é do app', async () => {
+      const s = await withRequest();
+      const marcos = (await db.user.create({ data: { email: `${randomUUID()}@kore.local` } })).id;
+      const { weddingId: theirs } = await seedWedding({ db, ownerId: marcos });
+      const foreign = await pixKey(theirs);
+
+      for (const userId of [juliana, stranger])
+        await as(userId, async () => {
+          expect(await result(cancel(s.weddingId, s.pending.id))).toBe('not_owner');
+          await rejects(byToken[0], [...byToken[1]], DENIED);
+        });
+      await as(ana, async () => {
+        expect(await result(cancel(theirs, foreign.id))).toBe('not_owner');
+        // O pedido de outro casamento pelo id do meu: não há o que cancelar.
+        expect(await result(cancel(s.weddingId, foreign.id))).toBe('not_found');
+        await rejects(byToken[0], [...byToken[1]], DENIED);
+        expect(await result(cancel(s.weddingId, s.pending.id))).toBe('ok');
+      });
+      await asParty(s.weddingId, s.rocha, async () => {
+        for (const [sql, params] of [cancel(s.weddingId, s.pending.id), byToken])
+          await rejects(sql, [...params], DENIED);
+      });
+      for (const staff of [admin, support])
+        await asSupport(staff, s.weddingId, async () => {
+          for (const [sql, params] of [cancel(s.weddingId, s.pending.id), byToken])
+            await rejects(sql, [...params], DENIED);
+        });
+    });
+
     it('decisão 389 - na caixa de saída, o app só grava, e só a pessoa dona; ninguém mais a lê', async () => {
       const s = await withRequest();
       const insert = [

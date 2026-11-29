@@ -20,11 +20,18 @@ import { ReadPixQr } from './application/pix-key/read-pix-qr.use-case';
 import { JsqrPixQrImageReader } from './infrastructure/providers/jsqr-pix-qr-image-reader';
 import { QrcodePixQrRenderer } from './infrastructure/providers/qrcode-pix-qr-renderer';
 import { PixKeyController } from './presentation/controllers/pix-key.controller';
+import { PixKeyCancellationsController } from './presentation/controllers/pix-key-cancellations.controller';
+import { CancelPixKey } from './application/pix-key/cancel-pix-key.use-case';
+import { CancelPixKeyByLink } from './application/pix-key/cancel-pix-key-by-link.use-case';
+import { PIX_KEY_LINK_CANCELLATION } from './application/ports/pix-key-link-cancellation.port';
+import { PrismaPixKeyLinkCancellation } from './infrastructure/backoffice/prisma-pix-key-link-cancellation';
+import { ipHasherProvider } from '@/modules/logs/infrastructure/providers/ip-hasher.provider';
+import { ipFailureLimitProviders } from '@/shared/rate-limit/ip-failure-limit';
 
 /** Contexto Presentes (F7): a chave Pix do casal, a lista, o código Pix e os informados. */
 @Module({
   imports: [AccessModule, producerQueue(PIX_KEY_NOTICES_QUEUE)],
-  controllers: [PixKeyController],
+  controllers: [PixKeyController, PixKeyCancellationsController],
   providers: [
     { provide: PIX_QR_IMAGE_READER, useClass: JsqrPixQrImageReader },
     { provide: PIX_QR_RENDERER, useClass: QrcodePixQrRenderer },
@@ -38,6 +45,11 @@ import { PixKeyController } from './presentation/controllers/pix-key.controller'
     GetPixKey,
     RequestPixKey,
     ConfirmPixKey,
+    CancelPixKey,
+    CancelPixKeyByLink,
+    { provide: PIX_KEY_LINK_CANCELLATION, useClass: PrismaPixKeyLinkCancellation },
+    ipHasherProvider,
+    ...ipFailureLimitProviders,
   ],
 })
 export class GiftsModule {}

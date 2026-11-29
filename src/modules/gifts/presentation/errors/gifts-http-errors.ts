@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { toHttpError as toAccessHttpError } from '@/modules/access/presentation/errors/access-http-errors';
 import {
+  PixKeyCancelRateLimitedError,
   PixQrDynamicError,
   PixQrFileTypeError,
   PixQrInvalidError,
@@ -54,7 +55,10 @@ export function toHttpError(error: unknown): unknown {
       availableAt: error.availableAt.toISOString(),
       cause: error.lockCause,
     });
-  if (error instanceof WeddingPixKeyRateLimitedError)
+  if (
+    error instanceof WeddingPixKeyRateLimitedError ||
+    error instanceof PixKeyCancelRateLimitedError
+  )
     return new HttpException(
       { statusCode: 429, error: 'RATE_LIMITED', message: 'Too many requests.' },
       HttpStatus.TOO_MANY_REQUESTS,

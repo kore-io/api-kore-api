@@ -14,7 +14,17 @@ const FOOTER = {
   change: 'Você recebeu este e-mail porque a troca da chave Pix dos presentes foi pedida no Kore.',
   holder:
     'Você recebeu este e-mail porque a mudança do nome ou da cidade da chave Pix foi pedida no Kore.',
+  changeCanceled:
+    'Você recebeu este e-mail porque a troca da chave Pix dos presentes foi cancelada no Kore.',
+  registrationCanceled:
+    'Você recebeu este e-mail porque o cadastro de uma chave Pix foi cancelado no casamento de vocês no Kore.',
+  holderCanceled:
+    'Você recebeu este e-mail porque a mudança do nome ou da cidade da chave Pix foi cancelada no Kore.',
 } as const;
+
+/** A linha de segurança de todo aviso de cancelamento. */
+const NEITHER_CANCELED =
+  'Se nenhuma das duas pessoas do casal cancelou, escreva para suporte@kore.com.br.';
 
 interface Content {
   subject: string;
@@ -162,6 +172,45 @@ function content(notice: PixKeyNotice): Content {
         ],
         security: 'Se nenhuma das duas pessoas do casal pediu, escreva para suporte@kore.com.br.',
         footer: FOOTER.holder,
+      };
+    case 'change_canceled':
+      return {
+        subject: 'Troca da chave Pix cancelada',
+        preheader: 'A chave atual continua valendo.',
+        blocks: [
+          paragraph(
+            'A troca da chave Pix dos presentes foi cancelada. A chave atual continua valendo.',
+          ),
+          button('Ver a chave Pix', notice.screenUrl),
+        ],
+        security: NEITHER_CANCELED,
+        footer: FOOTER.changeCanceled,
+      };
+    case 'registration_canceled':
+      return {
+        subject: 'Cadastro da chave Pix cancelado',
+        preheader: 'A chave do pedido não vai para o site.',
+        blocks: [
+          paragraph(
+            'O cadastro da chave Pix dos presentes foi cancelado. A chave desse pedido não vai para o site. Vocês podem fazer o cadastro de novo.',
+          ),
+          button('Ver a chave Pix', notice.screenUrl),
+        ],
+        security: NEITHER_CANCELED,
+        footer: FOOTER.registrationCanceled,
+      };
+    case 'holder_canceled':
+      return {
+        subject: 'Mudança na chave Pix cancelada',
+        preheader: 'O nome e a cidade atuais continuam.',
+        blocks: [
+          paragraph(
+            'A mudança do nome ou da cidade da chave Pix dos presentes foi cancelada. O nome e a cidade atuais continuam.',
+          ),
+          button('Ver a chave Pix', notice.screenUrl),
+        ],
+        security: NEITHER_CANCELED,
+        footer: FOOTER.holderCanceled,
       };
   }
 }
