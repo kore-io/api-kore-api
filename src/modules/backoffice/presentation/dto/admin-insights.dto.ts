@@ -31,6 +31,8 @@ class MonthPointResponse {
 class OverviewChartsResponse {
   @ApiProperty({ type: [MonthPointResponse] }) created: MonthPointResponse[];
   @ApiProperty({ type: [MonthPointResponse] }) published: MonthPointResponse[];
+  /** Dos criados em cada mês, quantos já publicaram: a Ativação é activated ÷ created. */
+  @ApiProperty({ type: [MonthPointResponse] }) activated: MonthPointResponse[];
   /** Só para o Admin. */
   @ApiProperty({ type: [MonthPointResponse], required: false }) revenueCents?: MonthPointResponse[];
 }
@@ -50,6 +52,7 @@ export class AdminOverviewResponse {
   @ApiProperty({ example: '2026-11' }) month: string;
   weddingsCreated: number;
   weddingsPublished: number;
+  /** Dos casamentos criados no mês corrente, os que já publicaram (0 a 100). */
   @ApiProperty({ type: Number, nullable: true }) activationPercent: number | null;
   plannersActive: number;
   plannersNew: number;

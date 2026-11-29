@@ -70,30 +70,39 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
         AND (${moneyAlerts} OR type::text NOT IN (${Prisma.join([...MONEY_ALERT_TYPES])}))`;
     const series = (rows: { month: string; value: unknown }[]): MonthPoint[] =>
       rows.map((row) => ({ month: row.month, value: num(row.value) }));
-    // A coluna vem de uma lista fechada no código, nunca de entrada.
-    const months = (column: Prisma.Sql) => this.db.$queryRaw<{ month: string; value: bigint }[]>`
+    // A coluna e o filtro vêm de uma lista fechada no código, nunca de entrada.
+    const months = (column: Prisma.Sql, filter: Prisma.Sql = Prisma.empty) => this.db.$queryRaw<
+      { month: string; value: bigint }[]
+    >`
       SELECT to_char(m, 'YYYY-MM') AS month,
              (SELECT count(*) FROM weddings
                WHERE ${column} >= (m AT TIME ZONE ${TZ})
-                 AND ${column} < ((m + interval '1 month') AT TIME ZONE ${TZ})) AS value
+                 AND ${column} < ((m + interval '1 month') AT TIME ZONE ${TZ}) ${filter}) AS value
       FROM generate_series(date_trunc('month', ${yearStart}::timestamptz AT TIME ZONE ${TZ}),
                            date_trunc('month', ${now}::timestamptz AT TIME ZONE ${TZ}),
                            interval '1 month') AS m
       ORDER BY m`;
     const created = series(await months(Prisma.raw('created_at')));
     const published = series(await months(Prisma.raw('published_at')));
-    const created_ = num(counts.created);
+    // A coorte (decisão 374(1)): dos criados no mês, quantos já publicaram. Sem filtro de
+    // status: o expurgado segue contado, e a lápide guarda o createdAt e o publishedAt.
+    const activated = series(
+      await months(Prisma.raw('created_at'), Prisma.raw('AND published_at IS NOT NULL')),
+    );
+    const cohortCreated = created.at(-1)!.value;
     const overview: AdminOverview = {
       month: bounds.month,
-      weddingsCreated: created_,
+      weddingsCreated: num(counts.created),
       weddingsPublished: num(counts.published),
       activationPercent:
-        created_ > 0 ? Math.round((num(counts.published) / created_) * 1000) / 10 : null,
+        cohortCreated > 0
+          ? Math.round((activated.at(-1)!.value / cohortCreated) * 1000) / 10
+          : null,
       plannersActive: num(counts.plannersActive),
       plannersNew: num(counts.plannersNew),
       rsvpAveragePercent: counts.rsvpAverage === null ? null : Number(counts.rsvpAverage),
       openAlerts: num(alerts.open),
-      charts: { created, published },
+      charts: { created, published, activated },
     };
     if (role !== 'admin') return overview;
 
