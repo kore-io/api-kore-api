@@ -95,3 +95,11 @@ export const REFERRAL_LOOKUP_FAILURES_PER_MINUTE = 20;
  */
 export const SITE_LOOKUP_THROTTLER = 'site_lookup';
 export const SITE_LOOKUP_FAILURES_PER_MINUTE = 20;
+
+/** Ler o QR da chave Pix do casal (Chave Pix do casal RN03): 20 por hora por usuário. */
+export const PIX_QR_READ_THROTTLER = 'pix_qr_read';
+export const PIX_QR_READS_PER_HOUR = 20;
+
+/** O teste do QR da chave do casal (Chave Pix do casal RN04): 10 por hora por usuário. */
+export const PIX_PREVIEW_THROTTLER = 'pix_preview';
+export const PIX_PREVIEWS_PER_HOUR = 10;

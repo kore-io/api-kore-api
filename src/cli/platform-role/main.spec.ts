@@ -8,7 +8,6 @@
 const RUNTIME_DEV_DEPENDENCIES = [
   'dotenv/config',
   'pino-pretty',
-  'jsqr',
   'prisma',
   'supertest',
   'tsconfig-paths',

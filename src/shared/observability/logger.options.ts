@@ -59,6 +59,11 @@ export const REDACTED_KEYS = [
   'lastName',
   'message',
   'pixKey',
+  // F7: o campo da chave nos corpos da chave Pix (Chave Pix do casal RN16).
+  'key',
+  // F7: o copia e cola leva a chave inteira; o titular é nome (Chave Pix do casal RN16).
+  'copyPaste',
+  'holderName',
   'cpf',
   'cnpj',
   // Quem paga (Publicar e pagar RN02; B2-13): o CPF inteiro e o token do cartão.

@@ -144,4 +144,25 @@ describe('REDACTED_PATHS', () => {
     expect(output).not.toContain('tok_local_4242');
     expect(output).not.toContain('Ana Beatriz');
   });
+
+  it('Chave Pix do casal RN16 - a chave, o copia e cola e o titular saem como [Redacted]', () => {
+    const lines: string[] = [];
+    const stream = new Writable({
+      write(chunk: Buffer, _encoding, callback) {
+        lines.push(chunk.toString());
+        callback();
+      },
+    });
+    const logger = pino({ redact: { paths: REDACTED_PATHS } }, stream);
+
+    // O corpo da prévia e o da resposta da leitura do QR.
+    logger.info(
+      { body: { key: 'ana@kore.com.br', copyPaste: '00020126br', holderName: 'Ana Moreira' } },
+      'x',
+    );
+
+    const output = lines.join('');
+    for (const secret of ['ana@kore.com.br', '00020126br', 'Ana Moreira'])
+      expect(output).not.toContain(secret);
+  });
 });
