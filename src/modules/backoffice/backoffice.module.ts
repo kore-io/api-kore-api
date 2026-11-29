@@ -45,13 +45,14 @@ import { AdminWeddingsController } from './presentation/controllers/admin-weddin
 import { SupportSessionsController } from './presentation/controllers/support-sessions.controller';
 import { StaffGuard } from './presentation/http/guards/staff.guard';
 import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
+import { GiftsModule } from '@/modules/gifts/gifts.module';
 
 /**
  * O Backoffice da equipe do Kore (/v1/admin; Backoffice - acesso), pela
  * conexão do backoffice (decisão 180(5)), atrás do StaffGuard.
  */
 @Module({
-  imports: [BillingModule, AccessModule, PixKeyDropModule],
+  imports: [BillingModule, AccessModule, PixKeyDropModule, GiftsModule],
   controllers: [
     AdminPaymentsController,
     AdminReferrersController,

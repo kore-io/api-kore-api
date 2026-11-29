@@ -52,6 +52,8 @@ import {
   WeddingPixKeyConfirmedResponse,
   WeddingPixKeyRequestedResponse,
   WeddingPixKeyResponse,
+  pixKeyHistoryResponse,
+  pixKeyShownResponse,
 } from '@/modules/gifts/presentation/dto/pix-key.dto';
 import { WeddingPixKeyNotFoundError } from '@/modules/gifts/domain/gifts.errors';
 import { toHttpError } from '@/modules/gifts/presentation/errors/gifts-http-errors';
@@ -68,7 +70,7 @@ function toResponse(screen: PixKeyScreen): WeddingPixKeyResponse {
   const { current, pending, history, recentAccessChange } = screen;
   return {
     restricted: screen.restricted,
-    current: current && { ...current, activeFrom: iso(current.activeFrom) },
+    current: current && pixKeyShownResponse(current),
     pending: pending && {
       id: pending.id,
       kind: pending.kind,
@@ -83,23 +85,7 @@ function toResponse(screen: PixKeyScreen): WeddingPixKeyResponse {
       requestedBy: pending.requestedBy,
     },
     changeInProgressUntil: iso(screen.changeInProgressUntil),
-    history:
-      history &&
-      history.map((row) => ({
-        id: row.id,
-        requestedAt: row.createdAt.toISOString(),
-        requestedByName: row.requestedByName,
-        kind: row.kind,
-        status: row.effectiveStatus,
-        keyType: row.keyType,
-        keyMasked: row.keyMasked,
-        previousKeyMasked: row.previousKeyMasked,
-        holderName: row.holderName,
-        city: row.city,
-        activeFrom: iso(row.activeFrom),
-        canceledAt: iso(row.canceledAt),
-        cancelReason: row.cancelReason,
-      })),
+    history: history && history.map(pixKeyHistoryResponse),
     recentAccessChangeUntil: iso(recentAccessChange?.availableAt ?? null),
     recentAccessChangeCause: recentAccessChange?.cause ?? null,
   };

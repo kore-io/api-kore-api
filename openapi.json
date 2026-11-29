@@ -30046,6 +30046,31 @@
           "reason"
         ]
       },
+      "AdminWeddingPixKeyResponse": {
+        "type": "object",
+        "properties": {
+          "current": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WeddingPixKeyShown"
+              }
+            ]
+          },
+          "history": {
+            "description": "O Histórico de trocas (RN15), do mais novo ao mais antigo.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeddingPixKeyHistoryItem"
+            }
+          }
+        },
+        "required": [
+          "current",
+          "history"
+        ]
+      },
       "AdminWeddingGeneralResponse": {
         "type": "object",
         "properties": {
@@ -30177,6 +30202,22 @@
                 "$ref": "#/components/schemas/AdminBlockResponse"
               }
             ]
+          },
+          "pixKey": {
+            "nullable": true,
+            "description": "A chave Pix dos presentes: só para o Admin (RN12); para o suporte, sempre nula.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminWeddingPixKeyResponse"
+              }
+            ]
+          },
+          "pixKeyChangeInProgressUntil": {
+            "type": "string",
+            "nullable": true,
+            "description": "\"Troca da chave Pix em andamento até {data}\", para o Admin e o suporte.",
+            "format": "date-time"
           }
         },
         "required": [

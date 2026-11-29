@@ -18,7 +18,8 @@ import { PrismaLeavingOwnerPixKeyDrop } from './infrastructure/persistence/prism
 
 /**
  * A queda do pedido da chave Pix (Chave Pix do casal RN11), para quem muda o
- * casamento: Vínculos, Cobrança e Backoffice. Não importa esses contextos.
+ * casamento: Vínculos, Cobrança e Backoffice. Não importa esses contextos. É só
+ * da API: a fila dos avisos aqui é a de quem produz, e quem a consome é o worker.
  */
 @Module({
   imports: [producerQueue(PIX_KEY_NOTICES_QUEUE)],

@@ -126,6 +126,7 @@ export class AdminWeddingsController {
         tab: query.tab ?? 'general',
         page: query.page ?? 1,
         ip: request.ip ?? null,
+        now: new Date(),
       });
       return AdminWeddingDetailResponse.from({ detail });
     } catch (error) {

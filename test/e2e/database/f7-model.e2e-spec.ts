@@ -577,6 +577,16 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
         });
     });
 
+    it('RN12 e decisão 379(b) - no banco, o Ver como o casal não lê os alertas nem o log', async () => {
+      const s = await withRequest();
+
+      for (const staff of [admin, support])
+        await asSupport(staff, s.weddingId, async () => {
+          await rejects('SELECT 1 FROM alerts', [], DENIED);
+          await rejects('SELECT 1 FROM application_logs', [], DENIED);
+        });
+    });
+
     it('RN16 - as funções internas não são do app, e o grupo e o suporte não executam nenhuma', async () => {
       const s = await withRequest();
       const internal = [

@@ -8,9 +8,6 @@ import { PurgeRetainedWeddings } from './application/wedding-lifecycle/purge-ret
 import { PrismaWeddingRetentionStore } from './infrastructure/backoffice/prisma-wedding-retention.store';
 import { PurgeSoonGiveUpHandler } from './infrastructure/jobs/purge-soon-give-up.handler';
 import { Module } from '@nestjs/common';
-import { BlockWedding } from './application/wedding-lifecycle/block-wedding.use-case';
-import { WEDDING_BLOCKS } from './application/ports/wedding-blocks.port';
-import { PrismaWeddingBlocks } from './infrastructure/backoffice/prisma-wedding-blocks';
 import { NOTIFICATIONS_QUEUE } from '@/modules/notifications/infrastructure/jobs/notifications-queue';
 import { GATEWAY_EVENT_QUEUE } from './application/ports/gateway-event.queue.port';
 import { GATEWAY_EVENT_STORE } from './application/ports/gateway-event.store.port';
@@ -58,7 +55,6 @@ import { SmtpEmailSender } from '@/shared/email/infrastructure/smtp-email-sender
 import { PRODUCT_EVENT_RECORDER } from '@/modules/product-events/application/ports/product-event-recorder.port';
 import { PrismaProductEventRecorder } from '@/modules/product-events/infrastructure/persistence/prisma-product-event-recorder';
 import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/providers/wedding-pseudonymizer';
-import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
 
 /**
  * Cobrança e publicação (F3), do lado do worker: o processamento dos eventos
@@ -75,8 +71,6 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     BullModule.registerQueue({ name: WEDDING_LIFECYCLE_QUEUE }),
     // O e-mail do pagamento confirmado entra na fila de e-mail, como na API.
     EmailQueuesModule,
-    // O bloqueio derruba o pedido da chave Pix (Chave Pix do casal RN11).
-    PixKeyDropModule,
   ],
   providers: [
     ...PAYMENT_GATEWAY_PROVIDERS,
@@ -103,8 +97,6 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     PaymentReconciliationScheduler,
     ProcessRefund,
     PaymentRefundsProcessor,
-    { provide: WEDDING_BLOCKS, useClass: PrismaWeddingBlocks },
-    BlockWedding,
     { provide: WEDDING_LIFECYCLE_STORE, useClass: PrismaWeddingLifecycleStore },
     AdvanceWeddingLifecycle,
     { provide: COMMISSION_RELEASE, useClass: PrismaCommissionRelease },

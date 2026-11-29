@@ -13,6 +13,7 @@ import type {
 import type { PixKeyKind, PixKeyRecord } from '@/modules/gifts/domain/pix-key-view';
 import { pixKeyOwners } from './pix-key-owners';
 import type { PixKeyNoticeRow } from '@/modules/gifts/application/ports/pix-key-notice-outbox.port';
+import { pixKeyRows } from '@/modules/gifts/infrastructure/persistence/pix-key-rows';
 
 interface RefusalRow {
   result: string;
@@ -104,32 +105,8 @@ export class PrismaPixKeyStore implements PixKeyStore {
         ${input.now}::timestamptz)`;
   }
 
-  async rows({ weddingId }: { weddingId: string }): Promise<(PixKeyRecord & RequestedBy)[]> {
-    // Só as colunas do GRANT: sem o cifrado e os hashes (RN16).
-    const rows = await this.tenant.client().pixKey.findMany({
-      where: { weddingId },
-      select: {
-        id: true,
-        createdAt: true,
-        keyType: true,
-        kind: true,
-        keyMasked: true,
-        holderName: true,
-        city: true,
-        status: true,
-        requestedByUserId: true,
-        confirmExpiresAt: true,
-        activeFrom: true,
-        canceledAt: true,
-        cancelReason: true,
-        requestedBy: { select: { name: true, email: true } },
-      },
-    });
-    return rows.map(({ requestedBy, ...row }) => ({
-      ...row,
-      requestedByName: requestedBy?.name ?? null,
-      requestedByEmail: requestedBy?.email ?? null,
-    }));
+  rows({ weddingId }: { weddingId: string }): Promise<(PixKeyRecord & RequestedBy)[]> {
+    return pixKeyRows({ client: this.tenant.client(), weddingId });
   }
 
   async memberView({
