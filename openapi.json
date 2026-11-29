@@ -5373,6 +5373,310 @@
         ]
       }
     },
+    "/v1/weddings/{weddingId}/pix-key/read-qr": {
+      "post": {
+        "operationId": "PixKeyController_readQr_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string",
+                        "format": "binary"
+                      }
+                    },
+                    "required": [
+                      "file"
+                    ]
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReadPixQrBody"
+                  }
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string",
+                        "format": "binary"
+                      }
+                    },
+                    "required": [
+                      "file"
+                    ]
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReadPixQrBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadPixQrResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportSessionEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportReadOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingBlockedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PixQrImageTooLargeErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PixQrUnreadableErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PixQrDynamicErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PixQrInvalidErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "RN03: preencher pela imagem do QR (`file`) ou pelo copia e cola. Nada é gravado.",
+        "tags": [
+          "gifts"
+        ]
+      }
+    },
+    "/v1/weddings/{weddingId}/pix-key/preview": {
+      "post": {
+        "operationId": "PixKeyController_preview_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PixKeyDataBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PixQrPreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReauthRequiredErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportSessionEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportReadOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingBlockedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "RN04: o QR de teste dos dados digitados, sem valor. Nada é gravado.",
+        "tags": [
+          "gifts"
+        ]
+      }
+    },
     "/v1/weddings/{weddingId}/site-images": {
       "post": {
         "operationId": "SiteImagesController_confirm_v1",
@@ -20459,6 +20763,203 @@
           "statusCode",
           "error",
           "message"
+        ]
+      },
+      "PixQrImageTooLargeErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              413
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "FILE_TOO_LARGE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "maxBytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "maxBytes"
+        ]
+      },
+      "PixQrUnreadableErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              422
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "PIX_QR_UNREADABLE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "PixQrDynamicErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              422
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "PIX_QR_DYNAMIC"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "PixQrInvalidErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              422
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "PIX_QR_INVALID"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "ReadPixQrBody": {
+        "type": "object",
+        "properties": {
+          "copyPaste": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      },
+      "ReadPixQrResponse": {
+        "type": "object",
+        "properties": {
+          "keyType": {
+            "enum": [
+              "cpf",
+              "cnpj",
+              "email",
+              "phone",
+              "random"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "description": "A chave que a própria pessoa enviou, no formato do DICT."
+          },
+          "holderName": {
+            "type": "string",
+            "description": "Como veio no código: pode estar cortado em 25 caracteres e sem acento."
+          },
+          "city": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyType",
+          "key",
+          "holderName",
+          "city"
+        ]
+      },
+      "PixKeyDataBody": {
+        "type": "object",
+        "properties": {
+          "keyType": {
+            "enum": [
+              "cpf",
+              "cnpj",
+              "email",
+              "phone",
+              "random"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 100,
+            "example": "ana.moreira@gmail.com"
+          },
+          "holderName": {
+            "type": "string",
+            "maxLength": 80,
+            "example": "Ana Beatriz Moreira"
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 60,
+            "example": "Campinas"
+          }
+        },
+        "required": [
+          "keyType",
+          "key",
+          "holderName",
+          "city"
+        ]
+      },
+      "PixQrPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "qrSvg": {
+            "type": "string",
+            "description": "O QR em SVG, sem valor."
+          },
+          "copyPaste": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "qrSvg",
+          "copyPaste"
         ]
       },
       "SiteImageNotFoundErrorBody": {

@@ -89,6 +89,9 @@ importers:
       jose:
         specifier: ^5.10.0
         version: 5.10.0
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       libphonenumber-js:
         specifier: ^1.13.16
         version: 1.13.16
@@ -213,9 +216,6 @@ importers:
       jest:
         specifier: ^30.5.2
         version: 30.5.2(@types/node@24.19.2)(ts-node@10.9.2(@types/node@24.19.2)(typescript@6.0.3))
-      jsqr:
-        specifier: 1.4.0
-        version: 1.4.0
       lint-staged:
         specifier: ^17.6.0
         version: 17.6.0

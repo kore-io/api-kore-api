@@ -11,6 +11,10 @@ import {
   GUEST_IMPORT_THROTTLER,
   PLANNER_WEDDING_THROTTLER,
   PLANNER_WEDDINGS_PER_MINUTE,
+  PIX_PREVIEW_THROTTLER,
+  PIX_PREVIEWS_PER_HOUR,
+  PIX_QR_READ_THROTTLER,
+  PIX_QR_READS_PER_HOUR,
   RATE_LIMIT_WINDOW_MS,
   SITE_IMAGE_PER_MINUTE,
   TAX_ID_PER_HOUR,
@@ -94,6 +98,30 @@ export class PlannerWeddingRateLimitGuard extends UserRateLimitGuard {
 export class TaxIdRateLimitGuard extends UserRateLimitGuard {
   protected readonly throttler = TAX_ID_THROTTLER;
   protected readonly perMinute = TAX_ID_PER_HOUR;
+  protected override readonly windowMs = 60 * 60_000;
+
+  constructor(@InjectThrottlerStorage() storage: ThrottlerStorage) {
+    super(storage);
+  }
+}
+
+/** Ler o QR da chave Pix do casal (Chave Pix do casal RN03). */
+@Injectable()
+export class PixQrReadRateLimitGuard extends UserRateLimitGuard {
+  protected readonly throttler = PIX_QR_READ_THROTTLER;
+  protected readonly perMinute = PIX_QR_READS_PER_HOUR;
+  protected override readonly windowMs = 60 * 60_000;
+
+  constructor(@InjectThrottlerStorage() storage: ThrottlerStorage) {
+    super(storage);
+  }
+}
+
+/** O teste do QR da chave do casal (Chave Pix do casal RN04). */
+@Injectable()
+export class PixPreviewRateLimitGuard extends UserRateLimitGuard {
+  protected readonly throttler = PIX_PREVIEW_THROTTLER;
+  protected readonly perMinute = PIX_PREVIEWS_PER_HOUR;
   protected override readonly windowMs = 60 * 60_000;
 
   constructor(@InjectThrottlerStorage() storage: ThrottlerStorage) {

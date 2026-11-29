@@ -5,6 +5,7 @@ import { BillingModule } from '@/modules/billing/billing.module';
 import { DevPaymentsModule } from '@/modules/billing/dev/dev-payments.module';
 import { devPaymentRoutesEnabled } from '@/modules/billing/dev/dev-routes';
 import { AccessModule } from '@/modules/access/access.module';
+import { GiftsModule } from '@/modules/gifts/gifts.module';
 import { GuestsModule } from '@/modules/guests/guests.module';
 import { LogsModule } from '@/modules/logs/logs.module';
 import { ProductEventsModule } from '@/modules/product-events/product-events.module';
@@ -45,6 +46,7 @@ import { RedisModule } from '@/shared/redis/redis.module';
     HttpSecurityModule,
     AccessModule,
     GuestsModule,
+    GiftsModule,
     SiteModule,
     RsvpModule,
     NotificationsModule,
