@@ -45,6 +45,7 @@ import { SITE_IMAGE_STORE } from './application/ports/site-image-store.port';
 import { PrismaSiteImageStore } from './infrastructure/persistence/prisma-site-image.store';
 import { SiteImagesController } from './presentation/controllers/site-images.controller';
 import { RecalculateSiteImageUsage } from './application/images/recalculate-site-image-usage.service';
+import { PublicSiteVisit } from './application/public-site/public-site-visit.service';
 
 /** Contexto Site (F2): Editor do site, imagens, site público, prévia e Simule. */
 @Module({
@@ -72,6 +73,7 @@ import { RecalculateSiteImageUsage } from './application/images/recalculate-site
     UpdateSongQuestion,
     { provide: PUBLIC_SITE_READER, useClass: PrismaPublicSiteReader },
     GetPublicSite,
+    PublicSiteVisit,
     { provide: PARTY_COOKIES, useClass: HmacPartyCookies },
     PartyLinkFailures,
     ...ipFailureLimitProviders,
