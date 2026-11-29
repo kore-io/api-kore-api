@@ -15,14 +15,8 @@ import {
   APPLICATION_LOG_WRITER,
   type ApplicationLogWriter,
 } from '@/modules/logs/application/ports/application-log-writer.port';
-import {
-  maskPixKey,
-  maskTaxId,
-  normalizePixKey,
-  normalizeTaxId,
-  type PixKeyType,
-  type TaxIdType,
-} from '@/modules/referral/domain/payout-data';
+import { maskPixKey, normalizePixKey, type PixKeyType } from '@/shared/kernel/pix/pix-key';
+import { maskTaxId, normalizeTaxId, type TaxIdType } from '@/shared/kernel/pix/tax-id';
 import {
   PixKeyChangePendingError,
   PixKeyLinkExpiredError,

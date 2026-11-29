@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
 import { WeddingActionForbiddenError } from '@/modules/access/domain/access.errors';
 import type { ApplicationLogWriter } from '@/modules/logs/application/ports/application-log-writer.port';
-import { maskTaxId } from '@/modules/referral/domain/payout-data';
+import { maskTaxId } from '@/shared/kernel/pix/tax-id';
 import { ReferrerNotFoundError } from '@/modules/backoffice/domain/referrer-admin';
 import type { StaffMember } from '@/modules/backoffice/domain/staff';
 import { ADMIN_LOG_WRITER } from './admin-weddings.use-cases';
