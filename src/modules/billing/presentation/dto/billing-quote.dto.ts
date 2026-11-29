@@ -115,8 +115,16 @@ export class PricingResponse {
   @ApiProperty({ type: PricingInstallmentsDto }) installments: PricingInstallmentsDto;
   @ApiProperty({ example: 12 }) endDateMaxMonthsAfterEvent: number;
   @ApiProperty({ example: 10 }) referralDiscountPercent: number;
+  /** A comissão padrão das configurações da indicação (decisão 373); pode ser 0. */
+  @ApiProperty({ example: 20 }) referralCommissionPercent: number;
 
-  static from({ referralDiscountPercent }: { referralDiscountPercent: number }): PricingResponse {
+  static from({
+    referralDiscountPercent,
+    referralCommissionPercent,
+  }: {
+    referralDiscountPercent: number;
+    referralCommissionPercent: number;
+  }): PricingResponse {
     const table = CURRENT_PRICE_TABLE;
     return {
       priceVersion: table.priceVersion,
@@ -134,6 +142,7 @@ export class PricingResponse {
       },
       endDateMaxMonthsAfterEvent: table.endDateMaxMonthsAfterEvent,
       referralDiscountPercent,
+      referralCommissionPercent,
     };
   }
 }

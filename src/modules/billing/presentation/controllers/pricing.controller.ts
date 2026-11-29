@@ -39,9 +39,7 @@ export class PricingController {
   @ApiOkResponse({ type: PricingResponse })
   @ApiErrorResponses(...commonErrors({}))
   async pricing(): Promise<PricingResponse> {
-    return PricingResponse.from({
-      referralDiscountPercent: await this.reader.referralDiscountPercent(),
-    });
+    return PricingResponse.from(await this.reader.referralPercents());
   }
 }
 
