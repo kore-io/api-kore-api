@@ -1,4 +1,4 @@
-import { isValidCpf } from './tax-id';
+import { isValidCpf } from './cpf';
 
 describe('isValidCpf (Publicar e pagar RN02)', () => {
   it.each(['529.982.247-25', '52998224725', '111.444.777-35'])('RN02 - %s é válido', (value) => {

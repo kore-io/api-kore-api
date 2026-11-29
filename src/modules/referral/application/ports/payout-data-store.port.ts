@@ -1,4 +1,5 @@
-import type { PixKeyType, TaxIdType } from '@/modules/referral/domain/payout-data';
+import type { PixKeyType } from '@/shared/kernel/pix/pix-key';
+import type { TaxIdType } from '@/shared/kernel/pix/tax-id';
 
 export interface PixKeyRow {
   id: string;

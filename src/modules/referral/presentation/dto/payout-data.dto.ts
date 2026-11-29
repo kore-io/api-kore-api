@@ -1,14 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsIn, IsString, MaxLength, ValidateBy, type ValidationArguments } from 'class-validator';
-import {
-  normalizePixKey,
-  normalizeTaxId,
-  type PixKeyType,
-  type TaxIdType,
-} from '@/modules/referral/domain/payout-data';
+import { normalizePixKey, PIX_KEY_TYPES, type PixKeyType } from '@/shared/kernel/pix/pix-key';
+import { normalizeTaxId, type TaxIdType } from '@/shared/kernel/pix/tax-id';
 
 const TAX_ID_TYPES = ['cpf', 'cnpj'] as const;
-const PIX_KEY_TYPES = ['cpf', 'cnpj', 'email', 'phone', 'random'] as const;
 
 /** O CPF ou o CNPJ conforme o `taxIdType`; a mensagem nunca leva o número (B2-13). */
 function IsTaxIdOfType(): PropertyDecorator {

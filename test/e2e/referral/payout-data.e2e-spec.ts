@@ -95,6 +95,33 @@ describe('Dados para receber: CPF ou CNPJ e chave Pix (Repasse RN02 e RN03; banc
     await confirmKey(person.cookie, token!).expect(200);
   }
 
+  it.each([
+    ['fixo', '(19) 3234-5678'],
+    ['fixo com +55', '+55 19 3234-5678'],
+    ['de Portugal', '+351 912 345 678'],
+    ['dos Estados Unidos', '+1 212 555 0100'],
+  ])('Chave Pix do casal RN02 - telefone %s dá 400 e nada é gravado', async (_, key) => {
+    const person = await juliana();
+    await setTaxId(person.cookie, { taxIdType: 'cpf', taxId: randomCpf() }).expect(200);
+
+    const refused = await requestKey(person.cookie, { keyType: 'phone', key }).expect(400);
+
+    expect(JSON.stringify(refused.body)).not.toContain(key);
+    expect(await db.referrerPixKey.count({ where: { referrerId: person.referrerId } })).toBe(0);
+  });
+
+  it('Chave Pix do casal RN02 - o celular com +55 é aceito e fica mascarado', async () => {
+    const person = await juliana();
+    await setTaxId(person.cookie, { taxIdType: 'cpf', taxId: randomCpf() }).expect(200);
+
+    await requestKey(person.cookie, { keyType: 'phone', key: '+55 19 99876-3310' }).expect(201);
+
+    const stored = await db.referrerPixKey.findFirstOrThrow({
+      where: { referrerId: person.referrerId },
+    });
+    expect(stored).toMatchObject({ keyType: 'phone', keyMasked: '(19) 9****-3310' });
+  });
+
   it('RN02 - o CPF uma vez só, mascarado; repetido em outra conta, TAX_ID_IN_USE', async () => {
     const person = await juliana();
     const cpf = randomCpf();
