@@ -167,9 +167,9 @@ describe('Imagens do site: autorização de envio (banco e MinIO reais)', () => 
     expect(response.body.error).toBe('WEDDING_NOT_FOUND');
   });
 
-  it('RN07 - com 40 imagens guardadas, recusa com SITE_IMAGE_LIMIT; "failed" não conta', async () => {
+  it('RN07 e Lista de presentes RN02 - com 140 imagens guardadas, recusa com SITE_IMAGE_LIMIT; "failed" não conta', async () => {
     const { ana, weddingId } = await anaWedding();
-    await seedImages({ weddingId, count: 20, status: 'ready' });
+    await seedImages({ weddingId, count: 120, status: 'ready' });
     await seedImages({ weddingId, count: 10, status: 'processing' });
     await seedImages({ weddingId, count: 9, status: 'uploading' });
     await seedImages({ weddingId, count: 5, status: 'failed' });
@@ -187,12 +187,12 @@ describe('Imagens do site: autorização de envio (banco e MinIO reais)', () => 
       error: 'SITE_IMAGE_LIMIT',
       message: expect.any(String),
     });
-    expect(await db.siteImage.count({ where: { weddingId, status: { not: 'failed' } } })).toBe(40);
+    expect(await db.siteImage.count({ where: { weddingId, status: { not: 'failed' } } })).toBe(140);
   });
 
-  it('RN07 - duas autorizações ao mesmo tempo com 39 guardadas: só uma é emitida', async () => {
+  it('RN07 - duas autorizações ao mesmo tempo com 139 guardadas: só uma é emitida', async () => {
     const { ana, juliana, weddingId } = await anaWedding();
-    await seedImages({ weddingId, count: 39, status: 'ready' });
+    await seedImages({ weddingId, count: 139, status: 'ready' });
 
     const statuses = (
       await Promise.all([
@@ -202,7 +202,7 @@ describe('Imagens do site: autorização de envio (banco e MinIO reais)', () => 
     ).map((response) => response.status);
 
     expect(statuses.sort()).toEqual([201, 409]);
-    expect(await db.siteImage.count({ where: { weddingId } })).toBe(40);
+    expect(await db.siteImage.count({ where: { weddingId } })).toBe(140);
   });
 
   it('RN07 - 30 pedidos por minuto por usuário; o 31º dá 429, e outra pessoa não é afetada', async () => {

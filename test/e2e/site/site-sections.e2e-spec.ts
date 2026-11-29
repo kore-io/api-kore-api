@@ -213,7 +213,7 @@ describe('Seções do site (banco real)', () => {
         content: { venues: [{ ...ceremony.content.venues[0], time: '25:00' }] },
       }),
     ).toEqual([expect.objectContaining({ path: 'content.venues.0.time', code: 'MATCHES' })]);
-    expect(await errorsOf('gifts', { enabled: true, title: 'Presentes', content: {} })).toEqual([
+    expect(await errorsOf('gallery', { enabled: true, title: 'Galeria', content: {} })).toEqual([
       expect.objectContaining({ path: 'type', code: 'IS_IN' }),
     ]);
   });

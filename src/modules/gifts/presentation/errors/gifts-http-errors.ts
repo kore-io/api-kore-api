@@ -8,6 +8,10 @@ import {
 } from '@nestjs/common';
 import { toHttpError as toAccessHttpError } from '@/modules/access/presentation/errors/access-http-errors';
 import {
+  GiftFieldsInvalidError,
+  GiftImageNotFoundError,
+  GiftLimitReachedError,
+  GiftNotFoundError,
   PixKeyCancelRateLimitedError,
   PixQrDynamicError,
   PixQrFileTypeError,
@@ -27,6 +31,25 @@ const unprocessable = (error: string, message: string) =>
 
 /** Erros dos presentes para HTTP; os de acesso seguem o mapa do Access. */
 export function toHttpError(error: unknown): unknown {
+  if (error instanceof GiftNotFoundError)
+    return new NotFoundException({
+      statusCode: 404,
+      error: 'GIFT_NOT_FOUND',
+      message: 'Gift not found.',
+    });
+  if (error instanceof GiftImageNotFoundError)
+    return new NotFoundException({
+      statusCode: 404,
+      error: 'IMAGE_NOT_FOUND',
+      message: 'Image not found or not ready.',
+    });
+  if (error instanceof GiftLimitReachedError)
+    return new ConflictException({
+      statusCode: 409,
+      error: 'GIFT_LIMIT_REACHED',
+      message: 'The gift list is full.',
+    });
+  if (error instanceof GiftFieldsInvalidError) return validationError({ errors: error.issues });
   if (error instanceof PixQrFileTypeError)
     return validationError({
       errors: [{ path: 'file', code: 'UNSUPPORTED_FILE_TYPE', params: {} }],

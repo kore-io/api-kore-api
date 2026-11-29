@@ -135,7 +135,7 @@ describe('Cadastro do casal: POST /v1/weddings e GET /v1/weddings/slug-availabil
     expect(wedding.eventDate).toBeNull();
   });
 
-  it('Simule RN10 - vindo do simulador: a aparência dele, o appearanceSetAt e a origem; o cadastro cria também as 6 seções', async () => {
+  it('Simule RN10 - vindo do simulador: a aparência dele, o appearanceSetAt e a origem; o cadastro cria também as 7 seções', async () => {
     const { cookie } = await signedInUser({ app });
 
     const response = await create(
@@ -162,7 +162,7 @@ describe('Cadastro do casal: POST /v1/weddings e GET /v1/weddings/slug-availabil
       backgroundMode: 'light',
     });
     expect(wedding.appearanceSetAt).not.toBeNull();
-    expect(await db.section.count({ where: { weddingId: wedding.id } })).toBe(6);
+    expect(await db.section.count({ where: { weddingId: wedding.id } })).toBe(7);
   });
 
   it('Simule RN10 - sem a aparência, o padrão e sem appearanceSetAt; aparência adulterada: 422 CONTRAST_TOO_LOW, sem criar', async () => {

@@ -26,7 +26,7 @@ export interface SiteSnapshot {
     accentColor: string;
     backgroundMode: string;
   };
-  /** As 6 da F2, na ordem fixa, com o conteúdo `pt-BR`. */
+  /** Na ordem fixa, com o conteúdo `pt-BR`. */
   sections: {
     type: SiteSectionType;
     enabled: boolean;
@@ -54,6 +54,12 @@ export interface PlannerCollaboratorCredit {
 
 export interface SiteReader {
   read({ weddingId }: { weddingId: string }): Promise<SiteSnapshot | null>;
+
+  /** As fotos dos presentes do casamento, também os da lixeira (Lista de presentes RN02). */
+  giftImageIds({ weddingId }: { weddingId: string }): Promise<string[]>;
+
+  /** Quantos presentes estão na lista: abertos e fora da lixeira (Lista de presentes RN08). */
+  listedGifts({ weddingId }: { weddingId: string }): Promise<number>;
 
   /**
    * A cerimonialista do casamento da transação; sem ela (ou com o vendedor),

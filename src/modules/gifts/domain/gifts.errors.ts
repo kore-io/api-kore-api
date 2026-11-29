@@ -1,3 +1,5 @@
+import type { GiftIssue } from '@/modules/gifts/domain/gift';
+
 /** A leitura do QR (Chave Pix do casal RN03). Nenhum erro leva a chave nem o código. */
 export class PixQrFileTypeError extends Error {
   override name = 'PixQrFileTypeError';
@@ -63,4 +65,27 @@ export class WeddingPixKeyLinkExpiredError extends Error {
 /** Muitos links de cancelar que não valem, do mesmo IP (RN10). */
 export class PixKeyCancelRateLimitedError extends Error {
   override name = 'PixKeyCancelRateLimitedError';
+}
+
+/** O presente não está na lista: de outro casamento, na lixeira ou apagado. */
+export class GiftNotFoundError extends Error {
+  override name = 'GiftNotFoundError';
+}
+
+/** A lista chegou a 100, contando os encerrados (RN03). */
+export class GiftLimitReachedError extends Error {
+  override name = 'GiftLimitReachedError';
+}
+
+/** A foto não é uma imagem pronta deste casamento (RN02). */
+export class GiftImageNotFoundError extends Error {
+  override name = 'GiftImageNotFoundError';
+}
+
+/** Um campo que não vale para o tipo do presente (RN01). */
+export class GiftFieldsInvalidError extends Error {
+  override name = 'GiftFieldsInvalidError';
+  constructor(readonly issues: readonly GiftIssue[]) {
+    super('Invalid gift fields.');
+  }
 }

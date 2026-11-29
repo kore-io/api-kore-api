@@ -77,7 +77,7 @@ describe('Migration da F2: site (banco real, usuário kore_api)', () => {
     return id;
   };
 
-  it('Seções RN01 e RN02 - o casamento nasce com as 6 seções da F2, na ordem, com os títulos padrão e o corpo vazio', async () => {
+  it('Seções RN01 e RN02 - o casamento nasce com as 6 seções da F2 e a Presentes (F7), na ordem, com os títulos padrão e o corpo vazio', async () => {
     const sections = await db.section.findMany({
       where: { weddingId },
       orderBy: { position: 'asc' },
@@ -135,6 +135,13 @@ describe('Migration da F2: site (banco real, usuário kore_api)', () => {
         title: 'Perguntas frequentes',
         contents: [{ locale: 'pt-BR', content: { items: [] } }],
       },
+      {
+        type: 'gifts',
+        position: 8,
+        enabled: false,
+        title: 'Presentes',
+        contents: [{ locale: 'pt-BR', content: {} }],
+      },
     ]);
   });
 
@@ -169,7 +176,7 @@ describe('Migration da F2: site (banco real, usuário kore_api)', () => {
            WHERE wedding_id = $1`,
           [weddingId],
         );
-        expect(contents.rowCount).toBe(6);
+        expect(contents.rowCount).toBe(7);
       });
     }
     await as(estranha, async () => {

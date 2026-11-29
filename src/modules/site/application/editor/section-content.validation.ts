@@ -76,7 +76,7 @@ class FaqContent {
   items: FaqItem[];
 }
 
-const CONTENT_CLASS: Record<Exclude<SiteSectionType, 'countdown'>, new () => object> = {
+const CONTENT_CLASS: Record<Exclude<SiteSectionType, 'countdown' | 'gifts'>, new () => object> = {
   story: StoryContent,
   ceremony: CeremonyContent,
   lodging: LodgingContent,
@@ -92,6 +92,7 @@ function toStored({ type, value }: { type: SiteSectionType; value: object }): Se
       return { text: body, imageIds };
     }
     case 'countdown':
+    case 'gifts':
       return {};
     case 'ceremony':
       return {
@@ -133,8 +134,9 @@ export async function validateSectionContent({
 }): Promise<{ ok: true; content: SectionContent } | { ok: false; errors: FieldError[] }> {
   if (typeof content !== 'object' || content === null || Array.isArray(content))
     return { ok: false, errors: [{ path: 'content', code: 'IS_OBJECT', params: {} }] };
-  // A contagem não tem campo nenhum: um DTO vazio cairia no forbidUnknownValues.
-  if (type === 'countdown') {
+  // A contagem e a Presentes não têm campo nenhum (a lista fica em Presentes;
+  // Lista de presentes RN08): um DTO vazio cairia no forbidUnknownValues.
+  if (type === 'countdown' || type === 'gifts') {
     const extra = Object.keys(content).map((key) => ({
       path: `content.${key}`,
       code: 'WHITELIST_VALIDATION',

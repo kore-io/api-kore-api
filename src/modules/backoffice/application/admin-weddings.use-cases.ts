@@ -34,6 +34,11 @@ import {
   type AdminPixKey,
 } from '@/modules/gifts/application/pix-key/get-admin-pix-key.use-case';
 
+/** A lápide pelo status, como na resposta. */
+const isTombstone = (
+  general: AdminWeddingGeneral | AdminWeddingTombstone,
+): general is AdminWeddingTombstone => general.status === 'purged';
+
 /** O log do staff pela conexão do backoffice (as rotas /v1/admin não têm casamento na transação). */
 export const ADMIN_LOG_WRITER = Symbol('AdminLogWriter');
 
@@ -101,7 +106,7 @@ export class AdminWeddings {
         if (!general) throw new AdminWeddingNotFoundError();
         await this.record({ staff, weddingId, action: 'admin.wedding_viewed', ip, data: { tab } });
         // A lápide não tem chave: o expurgo apagou.
-        if (!('people' in general)) return { tab, general };
+        if (isTombstone(general)) return { tab, general };
         const pixKey = await this.pixKey.execute({ weddingId, role: staff.role, now });
         return { tab, general: { ...general, pixKey } };
       }
