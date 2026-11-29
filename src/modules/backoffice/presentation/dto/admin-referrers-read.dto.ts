@@ -56,6 +56,15 @@ export class AdminReferrersQuery extends PageQuery {
   @MinLength(1)
   @MaxLength(80)
   city?: string;
+
+  /** Um trecho do nome ou do e-mail, sem diferenciar acento e maiúsculas (decisão 388). */
+  @ApiProperty({ required: false, minLength: 2, maxLength: 100, example: 'juliana' })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  q?: string;
 }
 
 /** As abas do detalhe (RN08): Casamentos · Comissões · Repasses (só Admin). */

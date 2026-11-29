@@ -46,6 +46,8 @@ export interface AdminReferrerListQuery {
   status?: AdminReferrerStatus;
   hasPayout?: boolean;
   city?: string;
+  /** Um trecho do nome ou do e-mail (decisão 388). */
+  q?: string;
   page: number;
 }
 

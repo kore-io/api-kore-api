@@ -14663,6 +14663,18 @@
               "example": "Campinas",
               "type": "string"
             }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Um trecho do nome ou do e-mail, sem diferenciar acento e maiúsculas (decisão 388).",
+            "schema": {
+              "minLength": 2,
+              "maxLength": 100,
+              "example": "juliana",
+              "type": "string"
+            }
           }
         ],
         "responses": {
