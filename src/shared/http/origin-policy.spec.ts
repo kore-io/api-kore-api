@@ -1,4 +1,4 @@
-import { evaluateOrigin, originsFor } from './origin-policy';
+import { evaluateOrigin, isOpenCorsRead, originsFor } from './origin-policy';
 import { hasCredentialCookie } from './session-cookie-name';
 
 const allowedOrigins = ['https://app.kore.com.br'];
@@ -125,5 +125,25 @@ describe('Origem por rota e credenciais (Site público RN07; decisão 207, item 
         allowedOrigins: appOrigins,
       }),
     ).toBe('allow');
+  });
+});
+
+describe('CORS aberto sem credencial (Preço e cotação RN07; decisão 377)', () => {
+  it.each(['/v1/pricing', '/v1/pricing/'])('RN07 - o GET de %s é a leitura aberta', (path) => {
+    expect(isOpenCorsRead({ path, method: 'GET' })).toBe(true);
+  });
+
+  it.each([
+    ['POST', '/v1/pricing'],
+    ['DELETE', '/v1/pricing'],
+    // O preflight sem o Access-Control-Request-Method.
+    ['', '/v1/pricing'],
+    ['GET', '/v1/pricing/extra'],
+    ['GET', '/v1/pricing-interno'],
+    ['GET', '/pricing'],
+    ['GET', '/v1/admin/pricing'],
+    ['GET', '/v1/me'],
+  ])('RN07 - %s %s não é', (method, path) => {
+    expect(isOpenCorsRead({ path, method })).toBe(false);
   });
 });

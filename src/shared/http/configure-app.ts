@@ -8,7 +8,7 @@ import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swag
 import cookieParser from 'cookie-parser';
 import type { NextFunction, Request, Response } from 'express';
 import { OPENAPI_CONSTANT_SCHEMAS } from '@/cli/openapi-export/openapi-constants';
-import { originsFor } from './origin-policy';
+import { isOpenCorsRead, originsFor } from './origin-policy';
 import { SiteRouteRegistry } from './site-routes.registry';
 import { validationExceptionFactory } from './validation-errors';
 
@@ -75,18 +75,31 @@ export function configureApp({
   // Content-Disposition fica legível, para o nome do arquivo da exportação
   // (decisão 212(4)).
   const siteRoutes = optionalProvider(app, SiteRouteRegistry);
+  // O preço público tem duas respostas de CORS e é guardado em cache: o cache
+  // precisa separar por origem, também quando a resposta é '*'.
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (isOpenCorsRead(request)) response.vary('Origin');
+    next();
+  });
   const corsByRoute: CorsOptionsDelegate<Request> = (request, callback) => {
     const origin = request.headers.origin;
+    const route = {
+      path: request.path,
+      // No preflight, o método da requisição que vem depois.
+      method:
+        request.method === 'OPTIONS'
+          ? String(request.headers['access-control-request-method'] ?? '')
+          : request.method,
+    };
+    const openRead = isOpenCorsRead(route);
+    // O preço público (decisão 377): fora das origens do app, '*' sem credencial.
+    // O app o lê com credentials: 'include', que o navegador recusa com '*'.
+    if (openRead && !(origin !== undefined && allowedOrigins.includes(origin))) {
+      callback(null, { origin: '*', credentials: false, methods: ['GET'] });
+      return;
+    }
     const allowed = originsFor({
-      isSiteRoute:
-        siteRoutes?.isSiteRoute({
-          path: request.path,
-          // No preflight, o método da requisição que vem depois.
-          method:
-            request.method === 'OPTIONS'
-              ? String(request.headers['access-control-request-method'] ?? '')
-              : request.method,
-        }) ?? false,
+      isSiteRoute: siteRoutes?.isSiteRoute(route) ?? false,
       appOrigins: allowedOrigins,
       siteOrigin,
     });
