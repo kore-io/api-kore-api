@@ -56,6 +56,7 @@ describe('visibleAlertTypes (Backoffice - acesso RN12)', () => {
     'pix_key_change_canceled',
     'pix_key_shared',
     'pix_code_flood',
+    'pix_key_notice_stuck',
     'login_abuse',
   ];
 

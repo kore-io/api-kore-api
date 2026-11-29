@@ -216,6 +216,7 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
     'party_deliveries',
     'party_tags',
     'pix_key_cancel_tokens',
+    'pix_key_notices',
     'pix_keys',
     'rsvp_submissions',
     'section_contents',
@@ -362,6 +363,14 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
       });
       await db.pixKeyCancelToken.create({
         data: { weddingId, pixKeyId: pixKey.id, userId: owner.userId, tokenHash: randomUUID() },
+      });
+      await db.pixKeyNotice.create({
+        data: {
+          weddingId,
+          recipientUserId: owner.userId,
+          kind: 'first_confirm',
+          messageEncrypted: 'cifrado',
+        },
       });
       const gift = await db.gift.create({
         data: {

@@ -59,3 +59,8 @@ export class WeddingPixKeyNotFoundError extends Error {
 export class WeddingPixKeyLinkExpiredError extends Error {
   override name = 'WeddingPixKeyLinkExpiredError';
 }
+
+/** Muitos links de cancelar que não valem, do mesmo IP (RN10). */
+export class PixKeyCancelRateLimitedError extends Error {
+  override name = 'PixKeyCancelRateLimitedError';
+}

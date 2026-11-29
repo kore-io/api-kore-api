@@ -1,4 +1,4 @@
-import type { PixKeyNotice } from '@/modules/gifts/application/ports/pix-key-mailer.port';
+import type { PixKeyNotice } from '@/modules/gifts/application/ports/pix-key-emails.port';
 import { pixKeyEmail } from './pix-key.email';
 
 const common = { to: 'ana@kore.local', firstName: 'Ana', weddingTimezone: 'America/Sao_Paulo' };
@@ -71,9 +71,27 @@ const NOTICES: [PixKeyNotice, string, string, string][] = [
     'A mudança já vale.',
     `${FOOTER} a mudança do nome ou da cidade da chave Pix foi pedida no Kore.`,
   ],
+  [
+    { ...common, email: 'change_canceled', screenUrl },
+    'Troca da chave Pix cancelada',
+    'A chave atual continua valendo.',
+    `${FOOTER} a troca da chave Pix dos presentes foi cancelada no Kore.`,
+  ],
+  [
+    { ...common, email: 'registration_canceled', screenUrl },
+    'Cadastro da chave Pix cancelado',
+    'A chave do pedido não vai para o site.',
+    `${FOOTER} o cadastro de uma chave Pix foi cancelado no casamento de vocês no Kore.`,
+  ],
+  [
+    { ...common, email: 'holder_canceled', screenUrl },
+    'Mudança na chave Pix cancelada',
+    'O nome e a cidade atuais continuam.',
+    `${FOOTER} a mudança do nome ou da cidade da chave Pix foi cancelada no Kore.`,
+  ],
 ];
 
-describe('Os e-mails da chave Pix do casal (RN14; decisões 380 e 383)', () => {
+describe('Os e-mails da chave Pix do casal (RN10 e RN14; decisões 380 e 383)', () => {
   it.each(NOTICES)(
     'RN14 - %#: saudação, assunto e pré-cabeçalho sem chave nem titular, suporte e rodapé',
     (notice, subject, preheader, footer) => {

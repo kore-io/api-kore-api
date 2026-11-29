@@ -128,6 +128,7 @@ model User {
   pixKeysCanceled           PixKey[]                 @relation("PixKeyCanceledBy")
   pixKeyCancelTokens        PixKeyCancelToken[]
   declaredGiftsHidden       DeclaredGift[]           @relation("DeclaredGiftHiddenBy")
+  pixKeyNotices             PixKeyNotice[]
 
   @@map("users")
 }
@@ -393,6 +394,7 @@ model Wedding {
   billingNoticeLogs       BillingNoticeLog[]
   pixKeys                 PixKey[]
   pixKeyCancelTokens      PixKeyCancelToken[]
+  pixKeyNotices           PixKeyNotice[]
   gifts                   Gift[]
   declaredGifts           DeclaredGift[]
 
@@ -1701,6 +1703,8 @@ enum AlertType {
   pix_key_change_canceled
   pix_key_shared
   pix_code_flood
+  // Um aviso da chave do casal parado há 15 minutos (decisão 389): só do Admin.
+  pix_key_notice_stuck
 
   @@map("alert_type")
 }
@@ -1894,6 +1898,31 @@ model PixKeyCancelToken {
   @@index([weddingId, pixKeyId], map: "idx_pix_key_cancel_tokens_wedding_id_pix_key_id")
   @@index([userId], map: "idx_pix_key_cancel_tokens_user_id")
   @@map("pix_key_cancel_tokens")
+}
+
+// A caixa de saída dos avisos da chave (decisão 389): a mensagem cifrada,
+// gravada na transação da troca e apagada quando o envio é aceito. O índice
+// parcial dos pendentes fica em SQL manual.
+model PixKeyNotice {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  weddingId        String    @map("wedding_id") @db.Uuid
+  recipientUserId  String    @map("recipient_user_id") @db.Uuid
+  // Qual e-mail é, sem dado pessoal.
+  kind             String
+  messageEncrypted String?   @map("message_encrypted")
+  attempts         Int       @default(0)
+  // Quando foi entregue à fila; nulo enquanto espera.
+  queuedAt         DateTime? @map("queued_at") @db.Timestamptz(3)
+  sentAt           DateTime? @map("sent_at") @db.Timestamptz(3)
+  alertedAt        DateTime? @map("alerted_at") @db.Timestamptz(3)
+
+  wedding   Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  recipient User    @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@index([weddingId], map: "idx_pix_key_notices_wedding_id")
+  @@index([recipientUserId], map: "idx_pix_key_notices_recipient_user_id")
+  @@map("pix_key_notices")
 }
 
 enum GiftKind {

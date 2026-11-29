@@ -5850,6 +5850,114 @@
         ]
       }
     },
+    "/v1/weddings/{weddingId}/pix-key/{id}": {
+      "delete": {
+        "operationId": "PixKeyController_cancel_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReauthRequiredErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportSessionEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportReadOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingBlockedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingPixKeyNotFoundErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "RN10: cancelar pelo app o pedido de qualquer tipo que ainda não vale.",
+        "tags": [
+          "gifts"
+        ]
+      }
+    },
     "/v1/weddings/{weddingId}/pix-key/read-qr": {
       "post": {
         "operationId": "PixKeyController_readQr_v1",
@@ -6149,6 +6257,78 @@
           }
         },
         "summary": "RN04: o QR de teste dos dados digitados, sem valor. Nada é gravado.",
+        "tags": [
+          "gifts"
+        ]
+      }
+    },
+    "/v1/pix-key-cancellations": {
+      "post": {
+        "operationId": "PixKeyCancellationsController_cancel_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelPixKeyByLinkBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PixKeyCanceledByLinkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingPixKeyNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Só o `POST` gasta o token. 404 para o link que não vale, já usado ou sem\npedido em andamento; 20 falhas por minuto por IP.",
         "tags": [
           "gifts"
         ]
@@ -21952,6 +22132,33 @@
           "copyPaste"
         ]
       },
+      "CancelPixKeyByLinkBody": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "O token do fragmento do link do e-mail.",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "PixKeyCanceledByLinkResponse": {
+        "type": "object",
+        "properties": {
+          "canceled": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "canceled"
+        ]
+      },
       "SiteImageNotFoundErrorBody": {
         "type": "object",
         "properties": {
@@ -31177,6 +31384,7 @@
               "pix_key_change_canceled",
               "pix_key_shared",
               "pix_code_flood",
+              "pix_key_notice_stuck",
               "login_abuse",
               "photo_flood",
               "purge_failed",

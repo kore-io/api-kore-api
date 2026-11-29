@@ -11,6 +11,8 @@ import type {
   RequestedBy,
 } from '@/modules/gifts/application/ports/pix-key-store.port';
 import type { PixKeyKind, PixKeyRecord } from '@/modules/gifts/domain/pix-key-view';
+import { pixKeyOwners } from './pix-key-owners';
+import type { PixKeyNoticeRow } from '@/modules/gifts/application/ports/pix-key-notice-outbox.port';
 
 interface RefusalRow {
   result: string;
@@ -22,8 +24,6 @@ const refusal = (row: RefusalRow): PixKeyRefusal =>
   row.result === 'recent_access_change'
     ? { result: 'recent_access_change', availableAt: row.available_at!, cause: row.cause! }
     : { result: row.result as 'not_owner' | 'blocked' | 'deletion_scheduled' | 'not_found' };
-
-const firstWord = (name: string | null): string | null => name?.trim().split(/\s+/)[0] || null;
 
 /** Na transação da requisição, com a RLS ligada: o kore_app só lê, e grava pelas funções. */
 @Injectable()
@@ -90,6 +90,11 @@ export class PrismaPixKeyStore implements PixKeyStore {
       };
     if (row.result === 'expired') return { result: 'expired' };
     return refusal(row);
+  }
+
+  async addNotice({ notice }: { notice: PixKeyNoticeRow }): Promise<void> {
+    // createMany não usa RETURNING: o app só grava nesta tabela.
+    await this.tenant.client().pixKeyNotice.createMany({ data: [notice] });
   }
 
   async addCancelToken(input: Parameters<PixKeyStore['addCancelToken']>[0]): Promise<void> {
@@ -176,28 +181,24 @@ export class PrismaPixKeyStore implements PixKeyStore {
     return row ? { availableAt: row.available_at, cause: row.cause } : null;
   }
 
-  async owners({ weddingId }: { weddingId: string }): Promise<PixKeyOwner[]> {
-    const client = this.tenant.client();
-    const members = await client.membership.findMany({
-      where: { weddingId, role: 'owner', removedAt: null },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { userId: true, user: { select: { email: true, name: true } } },
-    });
-    const partners = await client.partner.findMany({
-      where: { weddingId },
-      orderBy: { slot: 'asc' },
-      select: { userId: true, displayName: true },
-    });
-    return members.map(({ userId, user }) => {
-      const firstName = firstWord(user.name);
-      const partner = partners.find((item) => item.userId === userId) ?? partners[0];
-      return {
-        userId,
-        email: user.email,
-        firstName,
-        displayName: firstName ?? firstWord(partner?.displayName ?? null) ?? user.email,
-      };
-    });
+  owners({ weddingId }: { weddingId: string }): Promise<PixKeyOwner[]> {
+    return pixKeyOwners({ client: this.tenant.client(), weddingId });
+  }
+
+  async cancel({
+    weddingId,
+    id,
+    now,
+    alertId,
+  }: Parameters<PixKeyStore['cancel']>[0]): ReturnType<PixKeyStore['cancel']> {
+    const [row] = await this.tenant.client().$queryRaw<
+      (RefusalRow & { kind: PixKeyKind; key_masked: string })[]
+    >`SELECT result, kind::text AS kind, key_masked, NULL::timestamptz AS available_at,
+             NULL::text AS cause
+      FROM cancel_wedding_pix_key(${weddingId}::uuid, ${id}::uuid, ${now}::timestamptz,
+                                  ${alertId}::uuid)`;
+    if (row.result === 'ok') return { result: 'ok', kind: row.kind, keyMasked: row.key_masked };
+    return refusal(row);
   }
 
   async weddingTimezone({ weddingId }: { weddingId: string }): Promise<string> {

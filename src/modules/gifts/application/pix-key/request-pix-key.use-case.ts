@@ -119,13 +119,17 @@ export class RequestPixKey {
         now,
       });
     if (kind === 'first') {
-      this.notices.send({
+      await this.notices.send({
+        weddingId,
+        now,
         owner: requester,
         timezone,
         notice: { email: 'first_confirm', keyMasked, holderName, confirmUrl },
       });
       for (const owner of others)
-        this.notices.send({
+        await this.notices.send({
+          weddingId,
+          now,
           owner,
           timezone,
           notice: {
@@ -137,7 +141,9 @@ export class RequestPixKey {
           },
         });
     } else if (kind === 'change') {
-      this.notices.send({
+      await this.notices.send({
+        weddingId,
+        now,
         owner: requester,
         timezone,
         notice: {
@@ -149,7 +155,9 @@ export class RequestPixKey {
         },
       });
       for (const owner of others)
-        this.notices.send({
+        await this.notices.send({
+          weddingId,
+          now,
           owner,
           timezone,
           notice: {
@@ -161,13 +169,17 @@ export class RequestPixKey {
           },
         });
     } else {
-      this.notices.send({
+      await this.notices.send({
+        weddingId,
+        now,
         owner: requester,
         timezone,
         notice: { email: 'holder_confirm', holderName, city, confirmUrl },
       });
       for (const owner of others)
-        this.notices.send({
+        await this.notices.send({
+          weddingId,
+          now,
           owner,
           timezone,
           notice: {

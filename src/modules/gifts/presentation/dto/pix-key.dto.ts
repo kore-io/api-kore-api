@@ -211,3 +211,13 @@ export class WeddingPixKeyResponse {
   @ApiProperty({ enum: PIX_KEY_LOCK_CAUSES, nullable: true })
   recentAccessChangeCause: (typeof PIX_KEY_LOCK_CAUSES)[number] | null;
 }
+
+export class CancelPixKeyByLinkBody {
+  /** O token do fragmento do link do e-mail. */
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(100) token: string;
+}
+
+/** Sem nada do casamento (RN10). */
+export class PixKeyCanceledByLinkResponse {
+  @ApiProperty({ enum: [true] }) canceled: true;
+}

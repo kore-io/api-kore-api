@@ -87,7 +87,9 @@ export class ConfirmPixKey {
     });
     if (kind === 'first')
       for (const owner of others)
-        this.notices.send({
+        await this.notices.send({
+          weddingId,
+          now,
           owner,
           timezone,
           notice: {
@@ -100,7 +102,9 @@ export class ConfirmPixKey {
         });
     if (kind === 'change')
       for (const owner of owners)
-        this.notices.send({
+        await this.notices.send({
+          weddingId,
+          now,
           owner,
           timezone,
           notice: {
@@ -119,7 +123,9 @@ export class ConfirmPixKey {
         });
     if (kind === 'holder')
       for (const owner of owners)
-        this.notices.send({
+        await this.notices.send({
+          weddingId,
+          now,
           owner,
           timezone,
           notice: {

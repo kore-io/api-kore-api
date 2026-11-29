@@ -1,7 +1,19 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { EMAIL_OUTBOX } from '@/shared/email/application/email-outbox.port';
+import { EmailQueuesModule } from '@/shared/email/email-queues.module';
+import { BullmqEmailOutbox } from '@/shared/email/infrastructure/bullmq-email-outbox';
 import { PIX_KEY_ACTIVATION_STORE } from './application/ports/pix-key-activation.port';
 import { ActivateWeddingPixKeys } from './application/pix-key/activate-pix-keys.use-case';
+import { DispatchPixKeyNotices } from './application/pix-key/dispatch-pix-key-notices.use-case';
+import { PIX_KEY_NOTICE_OUTBOX } from './application/ports/pix-key-notice-outbox.port';
+import { PrismaPixKeyNoticeOutbox } from './infrastructure/backoffice/prisma-pix-key-notice-outbox';
+import {
+  PixKeyNoticeDeliveryHandler,
+  PixKeyNoticesProcessor,
+  PixKeyNoticesScheduler,
+} from './infrastructure/jobs/pix-key-notices.job';
+import { PIX_KEY_NOTICES_QUEUE } from './infrastructure/jobs/pix-key-notices.queue';
 import { PrismaPixKeyActivationStore } from './infrastructure/backoffice/prisma-pix-key-activation';
 import {
   WEDDING_PIX_KEY_ACTIVATION_QUEUE,
@@ -9,14 +21,24 @@ import {
   WeddingPixKeyActivationScheduler,
 } from './infrastructure/jobs/pix-key-activation.job';
 
-/** Rotinas dos presentes, do lado do worker: a ativação das trocas da chave do casal. */
+/** Rotinas dos presentes, do lado do worker: a ativação e os avisos da chave do casal. */
 @Module({
-  imports: [BullModule.registerQueue({ name: WEDDING_PIX_KEY_ACTIVATION_QUEUE })],
+  imports: [
+    BullModule.registerQueue({ name: WEDDING_PIX_KEY_ACTIVATION_QUEUE }),
+    BullModule.registerQueue({ name: PIX_KEY_NOTICES_QUEUE }),
+    EmailQueuesModule,
+  ],
   providers: [
     { provide: PIX_KEY_ACTIVATION_STORE, useClass: PrismaPixKeyActivationStore },
     ActivateWeddingPixKeys,
     WeddingPixKeyActivationProcessor,
     WeddingPixKeyActivationScheduler,
+    { provide: PIX_KEY_NOTICE_OUTBOX, useClass: PrismaPixKeyNoticeOutbox },
+    { provide: EMAIL_OUTBOX, useClass: BullmqEmailOutbox },
+    DispatchPixKeyNotices,
+    PixKeyNoticesProcessor,
+    PixKeyNoticesScheduler,
+    PixKeyNoticeDeliveryHandler,
   ],
 })
 export class GiftsWorkerModule {}
