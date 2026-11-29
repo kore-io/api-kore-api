@@ -85,7 +85,7 @@ export class GetRsvp {
     if (preview) return preview.value;
 
     const session = this.sessions.party({ weddingId, cookies });
-    return this.sessions.asParty({
+    return this.sessions.asPartyToRead({
       session,
       work: async (context) => {
         const party = await this.store.readParty({ partyId: session.partyId });
