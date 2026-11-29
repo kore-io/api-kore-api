@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/shared/database/prisma.service';
 import type { ReferralDirectory } from '@/modules/access/application/ports/referral-directory.port';
 import type { ReferrerRecord } from '@/modules/access/domain/profiles/referral';
+import { isReferralCodeFormat } from '@/modules/access/domain/profiles/referral';
 
 /** Leitura pública (sem sessão): indicadores e configurações não têm RLS de casamento. */
 @Injectable()
@@ -9,6 +10,8 @@ export class PrismaReferralDirectory implements ReferralDirectory {
   constructor(private readonly prisma: PrismaService) {}
 
   async findByCode({ code }: { code: string }): Promise<ReferrerRecord | null> {
+    // Fora do formato não existe, e não vai ao banco (decisão 394).
+    if (!isReferralCodeFormat({ code })) return null;
     const referrer = await this.prisma.referrer.findUnique({
       where: { referralCode: code },
       select: {

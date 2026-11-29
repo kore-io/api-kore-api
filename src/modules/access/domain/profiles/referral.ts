@@ -46,3 +46,11 @@ export function toReferral({
     discountPercent: referrer.referralDiscountEnabled ? referralDiscountPercent : null,
   };
 }
+
+/** O formato de um código de indicação (Link de indicação RN07): como o Kore os gera. */
+const REFERRAL_CODE = /^[a-z0-9-]{1,64}$/;
+
+/** Sem diferenciar maiúsculas de minúsculas (a coluna é `citext`). */
+export function isReferralCodeFormat({ code }: { code: string }): boolean {
+  return REFERRAL_CODE.test(code.toLowerCase());
+}

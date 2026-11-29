@@ -8,6 +8,7 @@ import type {
   PublicSiteRow,
 } from '@/modules/site/application/ports/public-site-reader.port';
 import { creditNameForSite } from '@/modules/access/domain/profiles/planner-profile';
+import { isValidSlugFormat } from '@/modules/access/domain/weddings/wedding-signup';
 import type { SiteState } from '@/modules/site/domain/public-site';
 
 /**
@@ -23,6 +24,8 @@ export class PrismaPublicSiteReader implements PublicSiteReader {
   ) {}
 
   async bySlug({ slug }: { slug: string }): Promise<PublicSiteRow | null> {
+    // Fora do formato não existe, e não vai ao banco (decisão 394).
+    if (!isValidSlugFormat({ slug: slug.toLowerCase() })) return null;
     const [row] = await this.prisma.$queryRaw<[{ site: Record<string, unknown> | null }]>`
       SELECT site_public_by_slug(${slug}::citext) AS site`;
     const site = row?.site;
