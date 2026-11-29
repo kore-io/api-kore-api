@@ -1,5 +1,5 @@
 /** Imagens guardadas por casamento: `uploading`, `processing` e `ready` (S4 RN07). */
-export const SITE_IMAGES_PER_WEDDING_MAX = 40;
+export const SITE_IMAGES_PER_WEDDING_MAX = 140;
 
 /** Teto do arquivo enviado, já comprimido no aparelho (S4 RN03 e RN05). */
 export const SITE_IMAGE_MAX_BYTES = 4 * 1024 * 1024;

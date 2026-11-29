@@ -63,6 +63,7 @@ describe('Seções do site: vazia e imagens (Seções RN03; Imagens RN08)', () =
       [
         ...imagesInUse({
           coverImageId: 'capa',
+          giftImageIds: ['panelas', 'a'],
           sections: [
             { type: 'story', content: { text: '', imageIds: ['a', 'b'] } },
             { type: 'dress_code', content: { text: '', imageId: 'c' } },
@@ -70,7 +71,7 @@ describe('Seções do site: vazia e imagens (Seções RN03; Imagens RN08)', () =
           ],
         }),
       ].sort(),
-    ).toEqual(['a', 'b', 'c', 'capa']);
+    ).toEqual(['a', 'b', 'c', 'capa', 'panelas']);
   });
 });
 

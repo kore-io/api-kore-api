@@ -68,6 +68,23 @@ export interface SiteEditorView extends Omit<
   publication: { endDateMin: string | null; endDateMax: string | null };
 }
 
+/** A imagem pronta com os endereços do CDN. */
+export function siteImageRef({
+  image,
+  storage,
+}: {
+  image: ReadySiteImage;
+  storage: ObjectStorage;
+}): SiteImageRef {
+  return {
+    id: image.id,
+    url: storage.publicUrl({ key: image.storageKey }),
+    thumbUrl: storage.publicUrl({ key: image.thumbKey }),
+    width: image.width,
+    height: image.height,
+  };
+}
+
 /**
  * A leitura do Editor (GET …/site; Dados básicos RN11), também a resposta do
  * PATCH. As imagens saem só `ready` (decisão 207, item 3), com o endereço do
@@ -104,6 +121,7 @@ export class SiteEditorViews {
       return image ? this.ref(image) : null;
     };
     const readyIds = new Set(ready.keys());
+    const listedGifts = await this.reader.listedGifts({ weddingId });
 
     // A data de saída do ar não está no contrato do Editor (Publicação RN01).
     const { coverImageId, sections, eventDate, showPlannerCredit, ...snapshot } = site;
@@ -125,7 +143,7 @@ export class SiteEditorViews {
       sections: sections.map(({ type, enabled, title, content }) => ({
         type,
         enabled,
-        empty: isSectionEmpty({ type, content, readyImageIds: readyIds }),
+        empty: isSectionEmpty({ type, content, readyImageIds: readyIds, listedGifts }),
         title,
         content: this.contentView({ type, content, ref }),
       })),
@@ -177,13 +195,7 @@ export class SiteEditorViews {
   }
 
   private ref(image: ReadySiteImage): SiteImageRef {
-    return {
-      id: image.id,
-      url: this.storage.publicUrl({ key: image.storageKey }),
-      thumbUrl: this.storage.publicUrl({ key: image.thumbKey }),
-      width: image.width,
-      height: image.height,
-    };
+    return siteImageRef({ image, storage: this.storage });
   }
 }
 

@@ -44,6 +44,7 @@ import { SiteController } from './presentation/controllers/site.controller';
 import { SITE_IMAGE_STORE } from './application/ports/site-image-store.port';
 import { PrismaSiteImageStore } from './infrastructure/persistence/prisma-site-image.store';
 import { SiteImagesController } from './presentation/controllers/site-images.controller';
+import { RecalculateSiteImageUsage } from './application/images/recalculate-site-image-usage.service';
 
 /** Contexto Site (F2): Editor do site, imagens, site público, prévia e Simule. */
 @Module({
@@ -64,6 +65,7 @@ import { SiteImagesController } from './presentation/controllers/site-images.con
     { provide: SITE_STORE, useClass: PrismaSiteStore },
     SiteEditorViews,
     GetSiteEditor,
+    RecalculateSiteImageUsage,
     UpdateSiteBasics,
     UpdateSiteAppearance,
     UpdateSiteSection,
@@ -85,7 +87,15 @@ import { SiteImagesController } from './presentation/controllers/site-images.con
     GetSiteLinkPreview,
     SiteImageRateLimitGuard,
   ],
-  // O RSVP (F4) usa o endereço, o cookie do grupo e a prévia do site.
-  exports: [PUBLIC_SITE_READER, PARTY_COOKIES, PreviewSessions],
+  // O RSVP (F4) usa o endereço, o cookie do grupo e a prévia do site; a lista
+  // de presentes (F7), as imagens do casamento.
+  exports: [
+    PUBLIC_SITE_READER,
+    PARTY_COOKIES,
+    PreviewSessions,
+    SITE_READER,
+    SITE_IMAGE_STORE,
+    RecalculateSiteImageUsage,
+  ],
 })
 export class SiteModule {}

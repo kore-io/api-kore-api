@@ -30,7 +30,7 @@ export interface SiteImageUploadAuthorization {
 
 /**
  * Autorização de envio de uma imagem do site (S4 RN04 e RN07; ADR do upload
- * direto): confere o vínculo e o limite de 40 guardadas com o lock do
+ * direto): confere o vínculo e o limite de 140 guardadas com o lock do
  * casamento, cria o SiteImage em `uploading` e assina o PUT do original no
  * bucket privado, preso à chave, ao tipo e ao tamanho, por 5 minutos.
  */

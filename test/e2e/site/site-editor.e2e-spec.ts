@@ -121,6 +121,7 @@ describe('Editor do site: leitura e Dados básicos (banco real)', () => {
         { type: 'lodging', enabled: false, empty: true },
         { type: 'dress_code', enabled: false, empty: true },
         { type: 'faq', enabled: false, empty: true },
+        { type: 'gifts', enabled: false, empty: true },
       ]);
       expect(body.sections[0].content).toEqual({ text: '', images: [] });
       expect(body.sections[4].content).toEqual({ text: '', image: null });

@@ -1,4 +1,4 @@
-/** As 6 seções da F2, na ordem fixa do Editor e do site (Seções RN01). */
+/** As seções, na ordem fixa do Editor e do site (Seções RN01): as 6 da F2 e a Presentes (F7). */
 export const SITE_SECTION_TYPES = [
   'story',
   'countdown',
@@ -6,6 +6,7 @@ export const SITE_SECTION_TYPES = [
   'lodging',
   'dress_code',
   'faq',
+  'gifts',
 ] as const;
 export type SiteSectionType = (typeof SITE_SECTION_TYPES)[number];
 
@@ -39,10 +40,13 @@ export function isSectionEmpty({
   type,
   content,
   readyImageIds,
+  listedGifts = 0,
 }: {
   type: SiteSectionType;
   content: SectionContent;
   readyImageIds: ReadonlySet<string>;
+  /** Os presentes abertos e fora da lixeira; só vale para a Presentes (F7). */
+  listedGifts?: number;
 }): boolean {
   const images = sectionImageIds({ type, content }).filter((id) => readyImageIds.has(id));
   switch (type) {
@@ -57,21 +61,28 @@ export function isSectionEmpty({
       return text(content).trim() === '';
     case 'faq':
       return list(content.items).length === 0;
+    case 'gifts':
+      // Lista de presentes RN08: ligada e sem presente na lista.
+      return listedGifts === 0;
   }
 }
 
 /**
- * As imagens em uso no casamento (Imagens do site RN08): a capa e as que as
- * seções citam. As outras `ready` ficam fora de uso e saem em 24 horas.
+ * As imagens em uso no casamento (Imagens do site RN08; Lista de presentes
+ * RN02): a capa, as que as seções citam e as dos presentes, também os da
+ * lixeira. As outras `ready` ficam fora de uso e saem em 24 horas.
  */
 export function imagesInUse({
   coverImageId,
   sections,
+  giftImageIds,
 }: {
   coverImageId: string | null;
   sections: readonly { type: SiteSectionType; content: SectionContent }[];
+  giftImageIds: readonly string[];
 }): Set<string> {
   const ids = new Set(sections.flatMap((section) => sectionImageIds(section)));
+  for (const id of giftImageIds) ids.add(id);
   if (coverImageId) ids.add(coverImageId);
   return ids;
 }

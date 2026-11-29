@@ -6754,6 +6754,7 @@
             "in": "path",
             "schema": {
               "enum": [
+                "gifts",
                 "faq",
                 "story",
                 "countdown",
@@ -22511,7 +22512,8 @@
               "ceremony",
               "lodging",
               "dress_code",
-              "faq"
+              "faq",
+              "gifts"
             ],
             "type": "string"
           },

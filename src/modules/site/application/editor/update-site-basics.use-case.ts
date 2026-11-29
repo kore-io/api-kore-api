@@ -10,7 +10,6 @@ import {
   type BrazilianState,
 } from '@/modules/access/domain/weddings/wedding-signup';
 import { parsePhone } from '@/modules/guests/domain/parties/phone';
-import { imagesInUse } from '@/modules/site/domain/site-sections';
 import { endDateRange, isEndDateInRange } from '@/modules/site/domain/publication';
 import {
   EndDateOutOfRangeError,
@@ -33,6 +32,7 @@ import {
   type SiteStore,
 } from '@/modules/site/application/ports/site-store.port';
 import { SiteEditorViews, type SiteEditorView } from './site-editor-view';
+import { RecalculateSiteImageUsage } from '@/modules/site/application/images/recalculate-site-image-usage.service';
 
 /** O que o PATCH pode trazer; ausente não muda (Dados básicos RN02). */
 export interface SiteBasicsInput {
@@ -73,6 +73,7 @@ export class UpdateSiteBasics {
     @Inject(SITE_STORE) private readonly store: SiteStore,
     @Inject(SITE_IMAGE_STORE) private readonly images: SiteImageStore,
     @Inject(APPLICATION_LOG_WRITER) private readonly log: ApplicationLogWriter,
+    private readonly imageUsage: RecalculateSiteImageUsage,
   ) {}
 
   async execute({
@@ -226,14 +227,7 @@ export class UpdateSiteBasics {
           data: { fields: identityFields },
         },
       });
-    await this.store.markImageUsage({
-      weddingId,
-      inUse: imagesInUse({
-        coverImageId: changes.coverImageId !== undefined ? changes.coverImageId : site.coverImageId,
-        sections: site.sections,
-      }),
-      now,
-    });
+    await this.imageUsage.execute({ weddingId, now });
     return this.views.build({ userId, weddingId });
   }
 }

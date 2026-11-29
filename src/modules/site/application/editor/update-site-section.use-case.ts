@@ -2,7 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
 import {
   SECTION_LIMITS,
-  imagesInUse,
   normalizeSiteText,
   sectionImageIds,
   type SiteSectionType,
@@ -20,6 +19,7 @@ import { SITE_READER, type SiteReader } from '@/modules/site/application/ports/s
 import { SITE_STORE, type SiteStore } from '@/modules/site/application/ports/site-store.port';
 import { validateSectionContent } from './section-content.validation';
 import { SiteEditorViews, type SiteEditorSection } from './site-editor-view';
+import { RecalculateSiteImageUsage } from '@/modules/site/application/images/recalculate-site-image-usage.service';
 
 /**
  * PUT …/site/sections/{type} (Seções RN04 a RN13): grava a seção inteira. O
@@ -35,6 +35,7 @@ export class UpdateSiteSection {
     @Inject(SITE_READER) private readonly reader: SiteReader,
     @Inject(SITE_STORE) private readonly store: SiteStore,
     @Inject(SITE_IMAGE_STORE) private readonly images: SiteImageStore,
+    private readonly imageUsage: RecalculateSiteImageUsage,
   ) {}
 
   async execute({
@@ -85,13 +86,7 @@ export class UpdateSiteSection {
       content: validated.content,
       now,
     });
-    const site = await this.reader.read({ weddingId });
-    if (!site) throw new Error('Casamento sem leitura na transação do vínculo.');
-    await this.store.markImageUsage({
-      weddingId,
-      inUse: imagesInUse({ coverImageId: site.coverImageId, sections: site.sections }),
-      now,
-    });
+    await this.imageUsage.execute({ weddingId, now });
     const view = await this.views.build({ userId, weddingId });
     const section = view.sections.find((item) => item.type === type);
     if (!section) throw new Error('Seção da F2 sem linha no casamento.');

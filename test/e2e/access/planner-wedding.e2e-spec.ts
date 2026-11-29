@@ -112,7 +112,7 @@ describe('Novo casamento pela cerimonialista (banco real; decisões 223 e 224)',
         { displayName: 'Fernanda Alves', userId: null, title: null },
         { displayName: 'João Lima', userId: null, title: null },
       ]);
-      expect(wedding.sections).toHaveLength(6);
+      expect(wedding.sections).toHaveLength(7);
       expect(wedding.stats).not.toBeNull();
       // Não muda o perfil ativo da sessão.
       const me = await http().get('/v1/me').set('Cookie', planner.cookie).expect(200);
