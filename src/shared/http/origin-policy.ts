@@ -20,6 +20,18 @@ export function originsFor({
   return isSiteRoute && siteOrigin ? [...appOrigins, siteOrigin] : appOrigins;
 }
 
+/** O preço público (Preço e cotação RN07), com a barra final que o Express aceita. */
+const OPEN_CORS_PATH = /^\/v1\/pricing\/?$/;
+
+/**
+ * A única leitura com CORS aberto, sem credencial (decisão 377): o preço
+ * público, que o Site Institucional lê de uma origem fora das do app. Só o GET;
+ * no preflight, o método é o do Access-Control-Request-Method.
+ */
+export function isOpenCorsRead({ path, method }: { path: string; method: string }): boolean {
+  return method.toUpperCase() === 'GET' && OPEN_CORS_PATH.test(path);
+}
+
 /**
  * Proteção contra CSRF nas escritas. As credenciais ambientes (a sessão, o
  * cookie do grupo e o da prévia) vão junto em qualquer requisição do
