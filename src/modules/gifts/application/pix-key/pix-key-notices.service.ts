@@ -3,11 +3,12 @@ import { AppConfigService } from '@/shared/config/app-config.service';
 import { AFTER_COMMIT, type AfterCommit } from '@/shared/database/after-commit.port';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import { OpaqueSessionTokens } from '@/modules/access/infrastructure/providers/opaque-session-tokens';
+import type { PixKeyNotice } from '@/modules/gifts/application/ports/pix-key-emails.port';
 import {
-  PIX_KEY_MAILER,
-  type PixKeyMailer,
-  type PixKeyNotice,
-} from '@/modules/gifts/application/ports/pix-key-mailer.port';
+  PIX_KEY_NOTICE_SIGNAL,
+  type PixKeyNoticeSignal,
+} from '@/modules/gifts/application/ports/pix-key-notice-outbox.port';
+import { PixKeyNoticeSealer } from '@/modules/gifts/application/pix-key/pix-key-notice-sealer.service';
 import {
   PIX_KEY_STORE,
   type PixKeyOwner,
@@ -18,7 +19,8 @@ import { pixKeyCancelUrl, PIX_KEY_SCREEN_PATH } from '@/modules/gifts/domain/pix
 /**
  * Quem recebe os e-mails da chave e os links deles (Chave Pix do casal RN10 e
  * RN14): só as pessoas donas, e cada e-mail com Cancelar leva o seu token,
- * gravado só em hash na transação; o envio é depois do commit.
+ * gravado só em hash. O aviso entra na caixa de saída na mesma transação, e o
+ * worker envia (decisão 389).
  */
 @Injectable()
 export class PixKeyNotices {
@@ -27,8 +29,9 @@ export class PixKeyNotices {
 
   constructor(
     @Inject(PIX_KEY_STORE) private readonly store: PixKeyStore,
-    @Inject(PIX_KEY_MAILER) private readonly mailer: PixKeyMailer,
+    @Inject(PIX_KEY_NOTICE_SIGNAL) private readonly signal: PixKeyNoticeSignal,
     @Inject(AFTER_COMMIT) private readonly afterCommit: AfterCommit,
+    private readonly sealer: PixKeyNoticeSealer,
     config: AppConfigService,
   ) {
     this.appUrl = config.get({ key: 'APP_URL' }).replace(/\/+$/, '');
@@ -76,26 +79,34 @@ export class PixKeyNotices {
     };
   }
 
-  /** Depois do commit, um e-mail por pessoa. */
-  send({
+  /** Um aviso por pessoa na caixa de saída; depois do commit, o worker é acordado. */
+  async send({
+    weddingId,
     owner,
     timezone,
     notice,
+    now,
   }: {
+    weddingId: string;
     owner: PixKeyOwner;
     timezone: string;
     notice: DistributiveOmit<PixKeyNotice, 'to' | 'firstName' | 'weddingTimezone'>;
-  }): void {
-    this.afterCommit.schedule(() =>
-      this.mailer.send({
+    now: Date;
+  }): Promise<void> {
+    await this.store.addNotice({
+      notice: await this.sealer.seal({
+        weddingId,
+        recipientUserId: owner.userId,
         notice: {
           ...notice,
           to: owner.email,
           firstName: owner.firstName,
           weddingTimezone: timezone,
         },
+        now,
       }),
-    );
+    });
+    this.afterCommit.schedule(() => this.signal.send({ weddingId }));
   }
 }
 

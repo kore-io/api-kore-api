@@ -10,6 +10,7 @@ import type {
   PixKeyStore,
   RequestedBy,
 } from '@/modules/gifts/application/ports/pix-key-store.port';
+import type { PixKeyNoticeRow } from '@/modules/gifts/application/ports/pix-key-notice-outbox.port';
 import type { PixKeyKind, PixKeyRecord } from '@/modules/gifts/domain/pix-key-view';
 
 interface RefusalRow {
@@ -90,6 +91,11 @@ export class PrismaPixKeyStore implements PixKeyStore {
       };
     if (row.result === 'expired') return { result: 'expired' };
     return refusal(row);
+  }
+
+  async addNotice({ notice }: { notice: PixKeyNoticeRow }): Promise<void> {
+    // createMany não usa RETURNING: o app só grava nesta tabela.
+    await this.tenant.client().pixKeyNotice.createMany({ data: [notice] });
   }
 
   async addCancelToken(input: Parameters<PixKeyStore['addCancelToken']>[0]): Promise<void> {

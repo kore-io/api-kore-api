@@ -5,7 +5,7 @@ import {
   SUPPORT_LINE,
   type EmailBlock,
 } from '@/modules/access/infrastructure/mail/templates/email-layout';
-import type { PixKeyNotice } from '@/modules/gifts/application/ports/pix-key-mailer.port';
+import type { PixKeyNotice } from '@/modules/gifts/application/ports/pix-key-emails.port';
 
 /** Os rodapés (RN14), cada um com o motivo do envio. */
 const FOOTER = {

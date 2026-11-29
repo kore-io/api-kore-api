@@ -31177,6 +31177,7 @@
               "pix_key_change_canceled",
               "pix_key_shared",
               "pix_code_flood",
+              "pix_key_notice_stuck",
               "login_abuse",
               "photo_flood",
               "purge_failed",

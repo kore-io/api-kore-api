@@ -1,4 +1,4 @@
-import type { PixKeyNotice } from '@/modules/gifts/application/ports/pix-key-mailer.port';
+import type { PixKeyNotice } from '@/modules/gifts/application/ports/pix-key-emails.port';
 import { pixKeyEmail } from './pix-key.email';
 
 const common = { to: 'ana@kore.local', firstName: 'Ana', weddingTimezone: 'America/Sao_Paulo' };

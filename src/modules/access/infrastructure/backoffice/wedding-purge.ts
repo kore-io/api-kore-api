@@ -36,6 +36,7 @@ export async function purgeWeddingData({
   // F7 (Retenção RN03; Chave Pix do casal RN19): os tokens antes das chaves, e
   // os presentes informados antes de convidados e grupos. Os alertas ficam, sem
   // a chave.
+  await tx.pixKeyNotice.deleteMany({ where: { weddingId } });
   await tx.pixKeyCancelToken.deleteMany({ where: { weddingId } });
   await tx.pixKey.deleteMany({ where: { weddingId } });
   await tx.declaredGift.deleteMany({ where: { weddingId } });

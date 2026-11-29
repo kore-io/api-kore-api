@@ -23,6 +23,14 @@ abstract class EmailDeliveryProcessor extends WorkerHost {
 
   async process(job: Job<{ message: EmailMessage; tag?: EmailTag }>): Promise<void> {
     await this.sender.send({ message: job.data.message });
+    const tag = job.data.tag;
+    if (!tag) return;
+    // Já foi enviado: a falha do aviso não pode fazer a fila mandar de novo.
+    try {
+      await this.failures.delivered({ tag });
+    } catch (error) {
+      logger.warn(`Aviso de entrega falhou (${tag.kind}): ${(error as Error).name}`);
+    }
   }
 
   // Só o tipo do erro: a mensagem do SMTP pode trazer o e-mail do destinatário.

@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import type { EmailTag } from './email-outbox.port';
 
-/** Quem trata a desistência de um e-mail etiquetado com o seu tipo. */
+/** Quem trata a desistência (e, se quiser, a entrega) de um e-mail etiquetado com o seu tipo. */
 export interface EmailGiveUpHandler {
   kind: string;
   onGaveUp({ tag }: { tag: EmailTag }): Promise<void>;
+  /** O servidor de e-mail aceitou o envio. */
+  onDelivered?({ tag }: { tag: EmailTag }): Promise<void>;
 }
 
 /**
@@ -22,5 +24,9 @@ export class EmailDeliveryFailures {
 
   async gaveUp({ tag }: { tag: EmailTag }): Promise<void> {
     await this.handlers.get(tag.kind)?.onGaveUp({ tag });
+  }
+
+  async delivered({ tag }: { tag: EmailTag }): Promise<void> {
+    await this.handlers.get(tag.kind)?.onDelivered?.({ tag });
   }
 }

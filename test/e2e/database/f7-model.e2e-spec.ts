@@ -461,6 +461,32 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
       });
     });
 
+    it('decisão 389 - na caixa de saída, o app só grava, e só a pessoa dona; ninguém mais a lê', async () => {
+      const s = await withRequest();
+      const insert = [
+        `INSERT INTO pix_key_notices (id, wedding_id, recipient_user_id, kind, message_encrypted)
+         VALUES ($1, $2, $3, 'first_confirm', 'cifrado')`,
+        [uuidV7(), s.weddingId, ana],
+      ] as const;
+
+      await as(ana, async () => {
+        await run(insert);
+        for (const sql of [
+          'SELECT 1 FROM pix_key_notices',
+          'UPDATE pix_key_notices SET attempts = 1',
+          'DELETE FROM pix_key_notices',
+        ])
+          await rejects(sql, [], DENIED);
+      });
+      for (const userId of [juliana, stranger])
+        await as(userId, async () => rejects(insert[0], [...insert[1]], RLS));
+      await asParty(s.weddingId, s.rocha, () => rejects(insert[0], [...insert[1]], DENIED));
+      for (const staff of [admin, support])
+        await asSupport(staff, s.weddingId, () =>
+          rejects('SELECT 1 FROM pix_key_notices', [], DENIED),
+        );
+    });
+
     it('RN16 - as funções internas não são do app, e o grupo e o suporte não executam nenhuma', async () => {
       const s = await withRequest();
       const internal = [

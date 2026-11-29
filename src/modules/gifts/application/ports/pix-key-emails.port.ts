@@ -1,3 +1,5 @@
+import type { EmailMessage } from '@/shared/email/application/email-sender.port';
+
 /** Os e-mails da chave Pix do casal (Chave Pix do casal RN14; decisões 380 e 383). */
 export type PixKeyNotice = { to: string; firstName: string | null; weddingTimezone: string } & (
   | { email: 'first_confirm'; keyMasked: string; holderName: string; confirmUrl: string }
@@ -47,8 +49,9 @@ export type PixKeyNotice = { to: string; firstName: string | null; weddingTimezo
   | { email: 'holder_changed'; holderName: string; city: string; screenUrl: string }
 );
 
-export interface PixKeyMailer {
-  send(input: { notice: PixKeyNotice }): Promise<void>;
+/** O e-mail pronto de um aviso (assunto, texto e HTML). */
+export interface PixKeyEmails {
+  compose(input: { notice: PixKeyNotice }): EmailMessage;
 }
 
-export const PIX_KEY_MAILER = Symbol('PixKeyMailer');
+export const PIX_KEY_EMAILS = Symbol('PixKeyEmails');

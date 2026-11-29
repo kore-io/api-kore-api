@@ -49,6 +49,8 @@ export const MONEY_ALERT_TYPES = [
   'pix_key_change_canceled',
   'pix_key_shared',
   'pix_code_flood',
+  // Um aviso da chave que não saiu em 15 minutos (decisão 389): só do Admin.
+  'pix_key_notice_stuck',
 ] as const;
 
 export function visibleAlertTypes({
