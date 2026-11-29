@@ -248,6 +248,13 @@ describe('Lista de presentes (banco real)', () => {
       );
 
       expect(max).toMatchObject({ title: 'Máximo <b>', description: null });
+      // O título é de uma linha; a descrição guarda as quebras.
+      const lines = await create(
+        ana.cookie,
+        weddingId,
+        item('Jogo\nde\tpanelas', { description: 'Inox\n5 peças' }),
+      );
+      expect(lines).toMatchObject({ title: 'Jogo de panelas', description: 'Inox\n5 peças' });
     });
 
     it('RN01 - o item vira cota sem mudar o informado; a volta pede o valor', async () => {
