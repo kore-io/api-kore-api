@@ -94,3 +94,8 @@ export class GiftFieldsInvalidError extends Error {
     super('Invalid gift fields.');
   }
 }
+
+/** A seção Presentes não aparece no site: a lista não é servida (Presentes no site RN02). */
+export class GiftSectionUnavailableError extends Error {
+  override name = 'GiftSectionUnavailableError';
+}

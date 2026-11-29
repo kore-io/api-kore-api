@@ -83,3 +83,10 @@ export class GiftHasDeclarationsErrorBody {
   @ApiProperty({ enum: ['GIFT_HAS_DECLARATIONS'] }) error: 'GIFT_HAS_DECLARATIONS';
   @ApiProperty() message: string;
 }
+
+export class SectionUnavailableErrorBody {
+  static readonly status = 404;
+  @ApiProperty({ enum: [404] }) statusCode: 404;
+  @ApiProperty({ enum: ['SECTION_UNAVAILABLE'] }) error: 'SECTION_UNAVAILABLE';
+  @ApiProperty() message: string;
+}

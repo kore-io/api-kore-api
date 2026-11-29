@@ -16,7 +16,6 @@ import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
 
 const APP_ORIGIN = 'http://localhost:5173';
-const SITE_ORIGIN = process.env.SITE_URL ?? 'http://localhost:5174';
 const HOUR = 60 * 60_000;
 
 interface Gift {
@@ -511,34 +510,6 @@ describe('Lista de presentes (banco real)', () => {
 
       expect(saved.body).toMatchObject({ type: 'gifts', enabled: true, title: 'Nossos presentes' });
       expect(refused.body.errors).toEqual([expect.objectContaining({ path: 'content.text' })]);
-    });
-
-    it('RN08 - a seção ligada ainda não sai na leitura pública do site', async () => {
-      const { weddingId, ana } = await couple();
-      const slug = `presentes-${randomUUID().slice(0, 8)}`;
-      await db.wedding.update({
-        where: { id: weddingId },
-        data: {
-          slug,
-          status: 'published',
-          publishedAt: new Date(),
-          publicationSource: 'courtesy',
-          eventDate: new Date('2027-05-15T00:00:00Z'),
-          endDate: new Date('2027-08-15T00:00:00Z'),
-        },
-      });
-      await create(ana.cookie, weddingId, item());
-      await send('put', `/v1/weddings/${weddingId}/site/sections/gifts`, ana.cookie, {
-        title: 'Presentes',
-        enabled: true,
-        content: {},
-      }).expect(200);
-
-      const site = await http().get(`/v1/sites/${slug}`).set('Origin', SITE_ORIGIN).expect(200);
-
-      expect((site.body.sections as { type: string }[]).map(({ type }) => type)).not.toContain(
-        'gifts',
-      );
     });
   });
 
