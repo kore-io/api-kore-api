@@ -41,10 +41,13 @@ import { UpdateGift } from './application/gift-list/update-gift.use-case';
 import { GIFT_STORE } from './application/ports/gift-store.port';
 import { PrismaGiftStore } from './infrastructure/persistence/prisma-gift.store';
 import { GiftsController } from './presentation/controllers/gifts.controller';
+import { TrashSourcesModule } from '@/modules/guests/trash-sources.module';
+import { GiftTrashSource } from './application/gift-list/gift-trash.source';
+import { TrashGift } from './application/gift-list/trash-gift.use-case';
 
 /** Contexto Presentes (F7): a chave Pix do casal, a lista, o código Pix e os informados. */
 @Module({
-  imports: [AccessModule, SiteModule, producerQueue(PIX_KEY_NOTICES_QUEUE)],
+  imports: [AccessModule, SiteModule, TrashSourcesModule, producerQueue(PIX_KEY_NOTICES_QUEUE)],
   controllers: [PixKeyController, PixKeyCancellationsController, GiftsController],
   providers: [
     { provide: PIX_QR_IMAGE_READER, useClass: JsqrPixQrImageReader },
@@ -74,6 +77,9 @@ import { GiftsController } from './presentation/controllers/gifts.controller';
     UpdateGift,
     SetGiftClosed,
     MoveGift,
+    TrashGift,
+    // A Lixeira dos convidados recebe os presentes por esta fonte (RN07).
+    GiftTrashSource,
   ],
   // A aba Geral do Backoffice (Chave Pix do casal RN12).
   exports: [GetAdminPixKey],

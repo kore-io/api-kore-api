@@ -12,6 +12,7 @@ import { ListTrash, RestoreTrashItem } from '@/modules/guests/application/trash/
 import {
   TagLimitReachedErrorBody,
   TagNameTakenErrorBody,
+  TrashGiftLimitErrorBody,
   TrashItemNotFoundErrorBody,
 } from '@/modules/guests/presentation/dto/guests-error.dto';
 import { toHttpError } from '@/modules/guests/presentation/errors/guests-http-errors';
@@ -55,6 +56,7 @@ export class TrashController {
     TrashItemNotFoundErrorBody,
     TagLimitReachedErrorBody,
     TagNameTakenErrorBody,
+    TrashGiftLimitErrorBody,
   )
   async restore(
     @CurrentSession() session: AuthenticatedSession,
@@ -70,6 +72,7 @@ export class TrashController {
           type: body.type,
           id: body.id,
           ip: request.ip ?? null,
+          now: new Date(),
         }),
       });
     } catch (error) {

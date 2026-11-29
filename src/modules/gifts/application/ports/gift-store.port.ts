@@ -15,6 +15,13 @@ export interface GiftRow {
   hasDeclarations: boolean;
 }
 
+export interface TrashedGift {
+  id: string;
+  title: string;
+  closedAt: Date | null;
+  deletedAt: Date;
+}
+
 export type GiftData = GiftValues & {
   title: string;
   description: string | null;
@@ -42,6 +49,16 @@ export interface GiftStore {
     closedAt: Date | null;
     now: Date;
   }): Promise<void>;
+  /** Para a lixeira; os informados ficam (RN07). */
+  setDeleted(input: {
+    weddingId: string;
+    giftId: string;
+    deletedAt: Date | null;
+    now: Date;
+  }): Promise<void>;
+  /** Na lixeira, do mais novo ao mais antigo. */
+  listTrashed(input: { weddingId: string }): Promise<TrashedGift[]>;
+  countListed(input: { weddingId: string }): Promise<number>;
   setPosition(input: {
     weddingId: string;
     giftId: string;

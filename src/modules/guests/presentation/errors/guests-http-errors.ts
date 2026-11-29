@@ -29,6 +29,7 @@ import {
   TagNameTakenError,
   TagNotFoundError,
   TrashItemNotFoundError,
+  TrashSourceFullError,
 } from '@/modules/guests/domain/guests.errors';
 
 /**
@@ -107,6 +108,13 @@ export function toHttpError(error: unknown): unknown {
       statusCode: 404,
       error: 'TRASH_ITEM_NOT_FOUND',
       message: 'Item not found in the trash.',
+    });
+  }
+  if (error instanceof TrashSourceFullError) {
+    return new ConflictException({
+      statusCode: 409,
+      error: 'GIFT_LIMIT_REACHED',
+      message: 'The gift list is full.',
     });
   }
   if (error instanceof TooManyGuestsError) {

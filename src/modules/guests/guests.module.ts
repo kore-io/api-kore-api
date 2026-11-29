@@ -48,10 +48,11 @@ import { GROUP_STORE } from './application/ports/group-store.port';
 import { PrismaGroupStore } from './infrastructure/persistence/prisma-group.store';
 import { UpdateParty } from './application/parties/update-party.use-case';
 import { MoveGuest } from './application/parties/move-guest.use-case';
+import { TrashSourcesModule } from './trash-sources.module';
 
 /** Contexto Convidados: grupos, convidados, tags, lixeira, importação e exportação. */
 @Module({
-  imports: [AccessModule],
+  imports: [TrashSourcesModule, AccessModule],
   controllers: [
     PartiesController,
     GuestsController,

@@ -16,6 +16,7 @@ import {
   TagNameTakenError,
   TagNotFoundError,
   TrashItemNotFoundError,
+  TrashSourceFullError,
   type FieldIssue,
 } from '@/modules/guests/domain/guests.errors';
 import { canBeContact, TAGS_PER_WEDDING_MAX } from '@/modules/guests/domain/parties/party';
@@ -45,6 +46,10 @@ import {
   type TrashStore,
 } from '@/modules/guests/application/ports/trash-store.port';
 import { sumDeltas } from '@/modules/guests/application/parties/update-party.use-case';
+import {
+  TrashSources,
+  type TrashSourceRow,
+} from '@/modules/guests/application/trash/trash-sources';
 
 /** Algum convidado do grupo (ou ele mesmo) já confirmou ou recusou (Lixeira RN07). */
 function responded(members: readonly Pick<GroupMember, 'rsvpStatus'>[]): boolean {
@@ -385,6 +390,7 @@ export class ListTrash {
   constructor(
     private readonly authorization: WeddingAuthorization,
     @Inject(TRASH_STORE) private readonly trash: TrashStore,
+    private readonly sources: TrashSources,
   ) {}
 
   async execute({
@@ -393,10 +399,13 @@ export class ListTrash {
   }: {
     userId: string;
     weddingId: string;
-  }): Promise<(TrashListRow & { purgeAt: string })[]> {
+  }): Promise<((TrashListRow | TrashSourceRow) & { purgeAt: string })[]> {
     await this.authorization.require({ userId, weddingId, action: 'view' });
     const timezone = await this.trash.weddingTimezone({ weddingId });
-    const rows = await this.trash.list({ weddingId });
+    const rows: (TrashListRow | TrashSourceRow)[] = await this.trash.list({ weddingId });
+    // Um de cada vez: todos leem pela mesma transação.
+    for (const source of this.sources.all()) rows.push(...(await source.list({ weddingId })));
+    rows.sort((a, b) => b.deletedAt.getTime() - a.deletedAt.getTime());
     return rows.map((row) => ({
       ...row,
       purgeAt: purgeAt({ deletedAt: row.deletedAt, timezone }),
@@ -405,10 +414,12 @@ export class ListTrash {
 }
 
 export type RestoreResult = {
-  type: 'party' | 'guest' | 'tag';
+  type: 'party' | 'guest' | 'tag' | 'gift';
   id: string;
   name: string;
   restoredParty?: { id: string; name: string };
+  /** Só no presente: voltou para os Encerrados. */
+  closed?: boolean;
 };
 
 /**
@@ -422,6 +433,7 @@ export class RestoreTrashItem {
   constructor(
     private readonly support: TrashSupport,
     @Inject(TAG_STORE) private readonly tags: TagStore,
+    private readonly sources: TrashSources,
   ) {}
 
   async execute({
@@ -430,14 +442,18 @@ export class RestoreTrashItem {
     type,
     id,
     ip,
+    now,
   }: {
     userId: string;
     weddingId: string;
-    type: 'party' | 'guest' | 'tag';
+    type: RestoreResult['type'];
     id: string;
     ip: string | null;
+    now: Date;
   }): Promise<RestoreResult> {
     const context = { userId, weddingId, ip };
+    // O item de outro contexto leva a permissão e os locks dele.
+    if (type === 'gift') return this.restoreFromSource({ context, type, id, now });
     await this.support.begin({ userId, weddingId });
     if (type === 'tag') return this.restoreTag({ context, tagId: id });
     if (type === 'party') {
@@ -446,6 +462,23 @@ export class RestoreTrashItem {
       return { type, id, name: party.name };
     }
     return this.restoreGuest({ context, guestId: id });
+  }
+
+  private async restoreFromSource({
+    context,
+    type,
+    id,
+    now,
+  }: {
+    context: LogContext;
+    type: TrashSourceRow['type'];
+    id: string;
+    now: Date;
+  }): Promise<RestoreResult> {
+    const restored = await this.sources.of({ type })?.restore({ ...context, id, now });
+    if (!restored || restored.result === 'not_found') throw new TrashItemNotFoundError();
+    if (restored.result === 'limit_reached') throw new TrashSourceFullError();
+    return { type, id, name: restored.name, closed: restored.closed };
   }
 
   private async restoreParty({

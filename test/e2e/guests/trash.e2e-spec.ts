@@ -498,7 +498,7 @@ describe('Lixeira de convidados (banco real)', () => {
       expect((await restore(ana.cookie, weddingId, 'guest', celia.id).expect(404)).body.error).toBe(
         'TRASH_ITEM_NOT_FOUND',
       );
-      await restore(ana.cookie, weddingId, 'gift', familia.id).expect(400);
+      await restore(ana.cookie, weddingId, 'song', familia.id).expect(400);
     });
 
     it('RN12 - sem vínculo, a lixeira não existe', async () => {

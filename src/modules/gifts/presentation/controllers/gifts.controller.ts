@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
+  Ip,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -30,12 +32,14 @@ import {
   UpdateGiftBody,
 } from '@/modules/gifts/presentation/dto/gift.dto';
 import {
+  GiftHasDeclarationsErrorBody,
   GiftLimitReachedErrorBody,
   GiftNotFoundErrorBody,
 } from '@/modules/gifts/presentation/dto/gifts-error.dto';
 import { GiftNotFoundError } from '@/modules/gifts/domain/gifts.errors';
 import { toHttpError } from '@/modules/gifts/presentation/errors/gifts-http-errors';
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
+import { TrashGift } from '@/modules/gifts/application/gift-list/trash-gift.use-case';
 
 const GiftId = () =>
   Param(
@@ -53,6 +57,7 @@ export class GiftsController {
     private readonly updateGift: UpdateGift,
     private readonly setGiftClosed: SetGiftClosed,
     private readonly moveGift: MoveGift,
+    private readonly trashGift: TrashGift,
   ) {}
 
   /** Fora da lixeira, em ordem, com os encerrados; lista curta, sem cursor. */
@@ -165,6 +170,35 @@ export class GiftsController {
     @GiftId() giftId: string,
   ): Promise<GiftResponse> {
     return this.closed({ userId: session.userId, weddingId, giftId, closed: false });
+  }
+
+  /** Remover: para a lixeira por 30 dias (RN07 e RN10). */
+  @Delete(':giftId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiErrorResponses(
+    ...commonErrors({ session: true, write: true }),
+    ActionNotAllowedErrorBody,
+    GiftHasDeclarationsErrorBody,
+    WeddingNotFoundErrorBody,
+    GiftNotFoundErrorBody,
+  )
+  async remove(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('weddingId') weddingId: string,
+    @GiftId() giftId: string,
+    @Ip() ip: string,
+  ): Promise<void> {
+    try {
+      await this.trashGift.execute({
+        userId: session.userId,
+        weddingId,
+        giftId,
+        ip: ip ?? null,
+        now: new Date(),
+      });
+    } catch (error) {
+      throw toHttpError(error);
+    }
   }
 
   /** Subir e Descer (RN05); devolve a lista na ordem nova. */
