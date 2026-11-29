@@ -1,6 +1,16 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 import {
   ADMIN_REFERRER_KINDS,
   ADMIN_REFERRER_STATUSES,
@@ -64,6 +74,8 @@ export class AdminReferrersQuery extends PageQuery {
   @IsString()
   @MinLength(2)
   @MaxLength(100)
+  // Sem caracteres de controle: o Postgres recusa o byte nulo num texto.
+  @Matches(/^\P{Cc}*$/u)
   q?: string;
 }
 

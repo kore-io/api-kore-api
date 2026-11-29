@@ -88,6 +88,15 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
     await get(admin.cookie, '/referrers?q=an').expect(200);
   });
 
+  it('decisão 388 - um caractere de controle no meio da busca (o byte nulo, uma quebra): 400', async () => {
+    for (const q of ['ab%00cd', 'ab%0Acd', 'ab%7Fcd']) {
+      const refused = await get(admin.cookie, `/referrers?q=${q}`).expect(400);
+      expect(refused.body.errors).toEqual([
+        expect.objectContaining({ path: 'q', code: 'MATCHES' }),
+      ]);
+    }
+  });
+
   /**
    * Juliana com o CPF e a chave Pix, numa cidade só dela (a lista do
    * kore_test é compartilhada), um casamento indicado por comissão e, se
