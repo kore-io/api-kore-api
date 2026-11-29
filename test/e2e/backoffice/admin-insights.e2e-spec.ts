@@ -370,6 +370,13 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       from: new Date(Date.now() - 60 * DAY_MS).toISOString(),
     }).expect(200);
     expect(withPeriod.body.total).toBe(2);
+    // O byte nulo no filtro de ação para na validação.
+    const control = await get(admin.cookie, '/logs', {
+      action: `payment.${String.fromCharCode(0)}`,
+    }).expect(400);
+    expect(control.body.errors).toEqual([
+      expect.objectContaining({ path: 'action', code: 'MATCHES' }),
+    ]);
   });
 
   it('RN11 (decisão 316(11)(c)) - cada linha traz o nome e o papel de quem agiu e o casal', async () => {

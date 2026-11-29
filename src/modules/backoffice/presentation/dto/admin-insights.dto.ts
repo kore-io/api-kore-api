@@ -114,6 +114,7 @@ export class AdminLogsQuery extends PageQuery {
   @IsOptional()
   @IsString()
   @MaxLength(100)
+  @NoControlCharacters()
   action?: string;
 
   @ApiProperty({ required: false, format: 'uuid' }) @IsOptional() @IsUUID() userId?: string;

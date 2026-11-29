@@ -14146,6 +14146,7 @@
             "in": "query",
             "schema": {
               "maxLength": 100,
+              "pattern": "^\\P{Cc}*$",
               "example": "wedding.blocked",
               "type": "string"
             }
