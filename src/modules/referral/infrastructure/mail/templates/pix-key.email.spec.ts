@@ -1,5 +1,5 @@
+import { formatDayAndHour } from '@/shared/kernel/time/day-and-hour';
 import {
-  formatDayAndHour,
   pixKeyChangeCanceledEmail,
   pixKeyChangeConfirmedEmail,
   pixKeyConfirmEmail,
@@ -9,8 +9,10 @@ const SUPPORT = 'Dúvidas? Escreva para suporte@kore.com.br.';
 
 describe('Os e-mails da chave Pix (Repasse RN03; decisões 244(1) e 302(2)(3))', () => {
   it('decisão 244(1) - a data e a hora de São Paulo: "28 de set. às 14h"', () => {
-    expect(formatDayAndHour(new Date('2026-09-28T17:00:00Z'))).toBe('28 de set. às 14h');
-    expect(formatDayAndHour(new Date('2026-09-28T17:30:00Z'))).toBe('28 de set. às 14h30');
+    const format = (at: string) =>
+      formatDayAndHour({ at: new Date(at), timezone: 'America/Sao_Paulo' });
+    expect(format('2026-09-28T17:00:00Z')).toBe('28 de set. às 14h');
+    expect(format('2026-09-28T17:30:00Z')).toBe('28 de set. às 14h30');
   });
 
   it('decisão 302(2) - a primeira chave: assunto, "use o botão", não use o botão e o rodapé neutro', () => {
