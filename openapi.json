@@ -14061,6 +14061,7 @@
             "schema": {
               "minLength": 2,
               "maxLength": 100,
+              "pattern": "^\\P{Cc}*$",
               "type": "string"
             }
           }
@@ -14671,6 +14672,7 @@
             "schema": {
               "minLength": 1,
               "maxLength": 80,
+              "pattern": "^\\P{Cc}*$",
               "example": "Campinas",
               "type": "string"
             }

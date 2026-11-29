@@ -65,6 +65,8 @@ export class AdminReferrersQuery extends PageQuery {
   @IsString()
   @MinLength(1)
   @MaxLength(80)
+  // Sem caracteres de controle: o Postgres recusa o byte nulo num texto.
+  @Matches(/^\P{Cc}*$/u)
   city?: string;
 
   /** Um trecho do nome ou do e-mail, sem diferenciar acento e maiúsculas (decisão 388). */
