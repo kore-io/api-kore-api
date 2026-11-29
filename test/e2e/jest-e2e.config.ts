@@ -16,7 +16,7 @@ const config: Config = {
   // prazo de 5 s, em test/e2e/support/harness/mailpit.ts); com o padrão de 5 s do Jest, um
   // CI lento estourava o caso inteiro antes de a espera do e-mail responder.
   testTimeout: 20_000,
-  // Banco real em container (docker compose): prepara o kore_test antes da suíte.
+  // Banco real em container (docker compose): prepara o do .env.test antes da suíte.
   globalSetup: '<rootDir>/setup/global-setup.ts',
   setupFiles: ['<rootDir>/setup/load-test-env.ts'],
   setupFilesAfterEnv: ['<rootDir>/setup/queue-cleanup.ts'],
