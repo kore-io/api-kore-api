@@ -44,11 +44,18 @@ import { GiftsController } from './presentation/controllers/gifts.controller';
 import { TrashSourcesModule } from '@/modules/guests/trash-sources.module';
 import { GiftTrashSource } from './application/gift-list/gift-trash.source';
 import { TrashGift } from './application/gift-list/trash-gift.use-case';
+import { GetPublicGifts } from './application/public/get-public-gifts.use-case';
+import { PublicGiftsController } from './presentation/controllers/public-gifts.controller';
 
 /** Contexto Presentes (F7): a chave Pix do casal, a lista, o código Pix e os informados. */
 @Module({
   imports: [AccessModule, SiteModule, TrashSourcesModule, producerQueue(PIX_KEY_NOTICES_QUEUE)],
-  controllers: [PixKeyController, PixKeyCancellationsController, GiftsController],
+  controllers: [
+    PixKeyController,
+    PixKeyCancellationsController,
+    GiftsController,
+    PublicGiftsController,
+  ],
   providers: [
     { provide: PIX_QR_IMAGE_READER, useClass: JsqrPixQrImageReader },
     { provide: PIX_QR_RENDERER, useClass: QrcodePixQrRenderer },
@@ -80,6 +87,7 @@ import { TrashGift } from './application/gift-list/trash-gift.use-case';
     TrashGift,
     // A Lixeira dos convidados recebe os presentes por esta fonte (RN07).
     GiftTrashSource,
+    GetPublicGifts,
   ],
   // A aba Geral do Backoffice (Chave Pix do casal RN12).
   exports: [GetAdminPixKey],

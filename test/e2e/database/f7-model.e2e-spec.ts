@@ -640,6 +640,38 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
       });
     });
 
+    it('Presentes no site RN01 e RN09 - a lista pública só sai com o site no ar, sem nada da chave; o grupo e o suporte não a chamam', async () => {
+      const { weddingId, rocha } = await scenario();
+      await db.section.updateMany({ where: { weddingId, type: 'gifts' }, data: { enabled: true } });
+      await pixKey(weddingId);
+      const call = async () =>
+        (
+          await api.query<{ list: { items: unknown[] } | null }>(
+            'SELECT site_gift_list($1, now()) AS list',
+            [weddingId],
+          )
+        ).rows[0].list;
+
+      const live = await call();
+      expect(live?.items.length).toBeGreaterThan(0);
+      expect(JSON.stringify(live)).not.toMatch(/keyMasked|holderName|keyEncrypted|keyHash/);
+      for (const data of [
+        { blockedAt: new Date() },
+        { blockedAt: null, status: 'expired' as const },
+        { status: 'draft' as const, publishedAt: null, publicationSource: null, endDate: null },
+      ]) {
+        await db.wedding.update({ where: { id: weddingId }, data });
+        expect(await call()).toBeNull();
+      }
+      await asParty(weddingId, rocha, () =>
+        rejects('SELECT site_gift_list($1, now())', [weddingId], DENIED),
+      );
+      for (const staff of [admin, support])
+        await asSupport(staff, weddingId, () =>
+          rejects('SELECT site_gift_list($1, now())', [weddingId], DENIED),
+        );
+    });
+
     it('RN01 - item com valor, cota com 1 a 4 sugestões, todos de R$ 1 a R$ 20.000', async () => {
       const { weddingId } = await scenario();
       const insert = (

@@ -14,6 +14,7 @@ import {
   GiftImageNotFoundError,
   GiftLimitReachedError,
   GiftNotFoundError,
+  GiftSectionUnavailableError,
   PixKeyCancelRateLimitedError,
   PixQrDynamicError,
   PixQrFileTypeError,
@@ -33,6 +34,12 @@ const unprocessable = (error: string, message: string) =>
 
 /** Erros dos presentes para HTTP; os de acesso seguem o mapa do Access. */
 export function toHttpError(error: unknown): unknown {
+  if (error instanceof GiftSectionUnavailableError)
+    return new NotFoundException({
+      statusCode: 404,
+      error: 'SECTION_UNAVAILABLE',
+      message: 'The gifts section is not available.',
+    });
   if (error instanceof GiftNotFoundError)
     return new NotFoundException({
       statusCode: 404,

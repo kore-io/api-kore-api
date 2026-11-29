@@ -55,7 +55,9 @@ class PublicContactResponse {
 }
 
 class PublicSectionResponse {
-  @ApiProperty({ enum: ['story', 'countdown', 'ceremony', 'lodging', 'dress_code', 'faq'] })
+  @ApiProperty({
+    enum: ['story', 'countdown', 'ceremony', 'lodging', 'dress_code', 'faq', 'gifts'],
+  })
   type: string;
   /** O título do menu (RN10); a contagem não tem. */
   @ApiProperty({ type: String, nullable: true, required: false }) title?: string | null;

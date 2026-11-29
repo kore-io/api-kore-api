@@ -1,16 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  SiteDraftError,
-  SiteExpiredError,
-  SiteLookupRateLimitedError,
-  SiteNotFoundError,
-  SiteUnavailableError,
-} from '@/modules/site/domain/site.errors';
-import { IpFailureLimit } from '@/shared/rate-limit/ip-failure-limit';
-import {
-  SITE_LOOKUP_FAILURES_PER_MINUTE,
-  SITE_LOOKUP_THROTTLER,
-} from '@/shared/rate-limit/rate-limits';
+import { SiteExpiredError, SiteUnavailableError } from '@/modules/site/domain/site.errors';
 import {
   OBJECT_STORAGE,
   type ObjectStorage,
@@ -20,17 +9,13 @@ import {
   evaluateAppearance,
   type BackgroundMode,
 } from '@/modules/site/domain/appearance';
-import { coupleNames, requireLiveSite } from '@/modules/site/domain/public-site';
+import { coupleNames } from '@/modules/site/domain/public-site';
 import {
   SITE_SECTION_TYPES,
   isSectionEmpty,
   sectionImageIds,
   type SectionContent,
 } from '@/modules/site/domain/site-sections';
-import {
-  PARTY_COOKIES,
-  type PartyCookies,
-} from '@/modules/site/application/ports/party-cookies.port';
 import {
   SITE_READER,
   type ReadySiteImage,
@@ -49,6 +34,13 @@ import {
   type PublicSiteReader,
   type PublicSiteRow,
 } from '@/modules/site/application/ports/public-site-reader.port';
+import { PublicSiteVisit } from '@/modules/site/application/public-site/public-site-visit.service';
+import {
+  PUBLIC_GIFTS_READER,
+  type PublicGiftList,
+  type PublicGiftsReader,
+} from '@/modules/site/application/ports/public-gifts-reader.port';
+import { giftSectionState } from '@/modules/site/domain/gift-section';
 
 export interface PublicImage {
   url: string;
@@ -116,23 +108,19 @@ type LiveSite = PublicSiteRow & { live: true };
  * os locais, o contato e o nome do grupo. Cookie que não vale mais (versão do
  * link, lixeira, outro casamento) é apagado e a leitura segue como visitante.
  * Rascunho é SITE_DRAFT sem dado nenhum; endereço que não existe ou casamento
- * fora do ar, SITE_NOT_FOUND. A prévia vem antes.
- *
- * O limite `site_lookup` (decisões 306(2) e 307(1)) vale só para o visitante
- * sem cookie válido: a prévia e o grupo do cookie assinado não são barrados nem
- * contam. Conta só o SITE_NOT_FOUND e o SITE_DRAFT; acima, 429. Expirado e
- * bloqueado não contam.
+ * fora do ar, SITE_NOT_FOUND. A prévia vem antes, sem o limite da visita
+ * (PublicSiteVisit).
  */
 @Injectable()
 export class GetPublicSite {
   constructor(
     @Inject(PUBLIC_SITE_READER) private readonly reader: PublicSiteReader,
-    @Inject(PARTY_COOKIES) private readonly partyCookies: PartyCookies,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly previews: PreviewSessions,
     @Inject(SITE_READER) private readonly siteReader: SiteReader,
     @Inject(SITE_PREVIEW_STORE) private readonly previewStore: SitePreviewStore,
-    private readonly failures: IpFailureLimit,
+    private readonly visit: PublicSiteVisit,
+    @Inject(PUBLIC_GIFTS_READER) private readonly gifts: PublicGiftsReader,
   ) {}
 
   async execute({
@@ -168,11 +156,12 @@ export class GetPublicSite {
         const images = await this.siteReader.readyImages({ weddingId, ids });
         // A prévia mostra a assinatura com as mesmas condições (Assinatura RN04).
         const plannerCredit = await this.reader.plannerCredit();
-        return { snapshot, images, party, plannerCredit };
+        const gifts = await this.gifts.forPreview({ weddingId, now });
+        return { snapshot, images, party, plannerCredit, gifts };
       },
     });
     if (preview) {
-      const { snapshot, images, party, plannerCredit } = preview.value;
+      const { snapshot, images, party, plannerCredit, gifts } = preview.value;
       const site = liveFromSnapshot({
         weddingId: preview.context.weddingId,
         snapshot,
@@ -180,7 +169,7 @@ export class GetPublicSite {
         plannerCredit,
       });
       const partyView = party && previewPartyView({ snapshot, partyName: party.name });
-      const view = this.view({ site, party: partyView });
+      const view = this.view({ site, party: partyView, gifts });
       return {
         view: {
           ...view,
@@ -198,55 +187,21 @@ export class GetPublicSite {
       };
     }
 
-    const site = await this.reader.bySlug({ slug });
-    const { party, cookieName, cookie } = await this.partyOf({ site, cookies });
+    const { site, party, staleCookie } = await this.visit.execute({ slug, cookies, ip });
 
-    // Só o visitante sem cookie válido entra no limite (decisão 307(1)).
-    if (!party) {
-      const limit = { throttler: SITE_LOOKUP_THROTTLER, ip };
-      if (await this.failures.isBlocked({ ...limit, limit: SITE_LOOKUP_FAILURES_PER_MINUTE }))
-        throw new SiteLookupRateLimitedError();
-      try {
-        requireLiveSite(site);
-      } catch (error) {
-        if (error instanceof SiteNotFoundError || error instanceof SiteDraftError)
-          await this.failures.recordFailure(limit);
-        throw error;
-      }
-    }
-    // Com o grupo, o site está no ar: a asserção é só para o tipo.
-    requireLiveSite(site);
-
-    return {
-      view: this.view({ site, party }),
-      staleCookie: cookie && !party ? cookieName : null,
-    };
+    const gifts = await this.gifts.forSite({ weddingId: site.weddingId, now });
+    return { view: this.view({ site, party, gifts }), staleCookie };
   }
 
-  /**
-   * O grupo do cookie assinado, se ainda vale (ADR-36, item 2). Só no site no
-   * ar: fora dele a leitura não traz o casamento, e o cookie não dá nada.
-   */
-  private async partyOf({
+  private view({
     site,
-    cookies,
+    party,
+    gifts,
   }: {
-    site: PublicSiteRow | null;
-    cookies: Record<string, string | undefined>;
-  }): Promise<{ party: PartySiteView | null; cookieName: string | null; cookie?: string }> {
-    if (!site?.live) return { party: null, cookieName: null };
-    const cookieName = this.partyCookies.name({ weddingId: site.weddingId });
-    const cookie = cookies[cookieName];
-    const claims = cookie
-      ? this.partyCookies.verify({ weddingId: site.weddingId, value: cookie })
-      : null;
-    const party = claims
-      ? await this.reader.partyView({ weddingId: site.weddingId, ...claims })
-      : null;
-    return { party, cookieName, cookie };
-  }
-
-  private view({ site, party }: { site: LiveSite; party: PartySiteView | null }): PublicSiteView {
+    site: LiveSite;
+    party: PartySiteView | null;
+    gifts: PublicGiftList | null;
+  }): PublicSiteView {
     const images = new Map(site.images.map((image) => [image.id, image]));
     const image = (id: string | null): PublicImage | null => {
       const found = id ? images.get(id) : undefined;
@@ -281,7 +236,8 @@ export class GetPublicSite {
         ? { kind: 'party', party: { name: party.partyName }, preview: null }
         : { kind: 'visitor', party: null, preview: null },
       contact: party ? { whatsapp: party.contactWhatsapp, email: party.contactEmail } : null,
-      sections: this.sections({ site, image, party }),
+      // Presentes vem depois da FAQ (Seções RN01; Presentes no site RN01).
+      sections: [...this.sections({ site, image, party }), ...giftsSection(gifts)],
       plannerCredit: site.plannerCredit ? { name: site.plannerCredit } : null,
     };
   }
@@ -394,6 +350,12 @@ export class GetSiteLinkPreview {
         : null,
     };
   }
+}
+
+/** A seção Presentes, quando aparece (Presentes no site RN02): o título e o estado. */
+function giftsSection(gifts: PublicGiftList | null): PublicSection[] {
+  const state = gifts && giftSectionState(gifts);
+  return gifts && state ? [{ type: 'gifts', title: gifts.title, content: { state } }] : [];
 }
 
 /**
