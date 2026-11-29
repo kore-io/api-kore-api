@@ -28319,6 +28319,25 @@
           "amountCents"
         ]
       },
+      "AdminReassignmentResponse": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "previousName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo quando não havia indicador antes.",
+            "example": "Juliana Prado"
+          }
+        },
+        "required": [
+          "at",
+          "previousName"
+        ]
+      },
       "AdminBlockResponse": {
         "type": "object",
         "properties": {
@@ -28461,6 +28480,21 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/AdminPendingPaymentResponse"
+              }
+            ]
+          },
+          "publicationPaidAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Quando a publicação foi paga (o Reatribuir desabilitado): só para o Admin.",
+            "format": "date-time"
+          },
+          "reassignment": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminReassignmentResponse"
               }
             ]
           },
