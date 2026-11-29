@@ -53,4 +53,23 @@ describe('Matriz de papéis (Papéis e permissões)', () => {
       false,
     );
   });
+
+  it('Lista de presentes RN04 - dono e colaboradora montam a lista (manage_gifts)', () => {
+    expect(roleAllows({ role: 'owner', action: 'manage_gifts' })).toBe(true);
+    expect(roleAllows({ role: 'collaborator', action: 'manage_gifts' })).toBe(true);
+  });
+
+  it.each<WeddingAction>([
+    'manage_pix_key',
+    'remove_declared_gift',
+    'view_declared_gift_details',
+    'export_declared_gifts',
+    'hide_declared_gifts',
+  ])(
+    'Chave Pix do casal RN01, Lista RN07 e Informados RN07 a RN09 - só o dono faz %s',
+    (action) => {
+      expect(roleAllows({ role: 'owner', action })).toBe(true);
+      expect(roleAllows({ role: 'collaborator', action })).toBe(false);
+    },
+  );
 });

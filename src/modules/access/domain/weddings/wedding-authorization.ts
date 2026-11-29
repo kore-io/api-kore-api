@@ -31,7 +31,26 @@ export type WeddingAction =
    * Cotar, pagar e ver os valores da cobrança (Preço e cotação RN04; Publicar
    * e pagar RN01; F3): só o dono. Inclui publicar (`publish_site`).
    */
-  | 'manage_billing';
+  | 'manage_billing'
+  /**
+   * Montar a lista de presentes: criar, editar, ordenar, encerrar, reabrir,
+   * remover sem informados e restaurar (Lista de presentes RN04; F7): qualquer
+   * vínculo.
+   */
+  | 'manage_gifts'
+  /**
+   * Cadastrar, trocar, testar e cancelar a chave Pix do casamento (Chave Pix do
+   * casal RN01; Papéis RN09; F7): só o dono.
+   */
+  | 'manage_pix_key'
+  /** Remover presente com informados (Lista de presentes RN07; F7): só o dono. */
+  | 'remove_declared_gift'
+  /** Ver o valor, a mensagem e quem assinou (Presentes informados RN08; F7): só o dono. */
+  | 'view_declared_gift_details'
+  /** Exportar os presentes informados (Presentes informados RN09; F7): só o dono. */
+  | 'export_declared_gifts'
+  /** Ocultar e reexibir um presente informado (Presentes informados RN07; F7): só o dono. */
+  | 'hide_declared_gifts';
 
 const OWNER_ONLY: ReadonlySet<WeddingAction> = new Set([
   'invite_partner',
@@ -42,6 +61,11 @@ const OWNER_ONLY: ReadonlySet<WeddingAction> = new Set([
   'edit_response_after_deadline',
   'manage_planner_credit',
   'manage_billing',
+  'manage_pix_key',
+  'remove_declared_gift',
+  'view_declared_gift_details',
+  'export_declared_gifts',
+  'hide_declared_gifts',
 ]);
 
 /**
