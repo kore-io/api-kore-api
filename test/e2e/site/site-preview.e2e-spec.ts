@@ -377,6 +377,11 @@ describe('Pré-visualização do site (banco real)', () => {
     expect(found.body).toMatchObject({ total: 2 });
     expect(all.headers['cache-control']).toBe('private, no-store');
     expect((await parties(wedding.slug).expect(401)).body.error).toBe('PREVIEW_REQUIRED');
+    // O byte nulo, que o Postgres recusaria num texto, para na validação.
+    const control = await parties(wedding.slug, cookie, `du${String.fromCharCode(0)}arte`).expect(
+      400,
+    );
+    expect(control.body.errors).toEqual([expect.objectContaining({ path: 'q', code: 'MATCHES' })]);
   });
 
   it('RN03 e RN05 - o cookie de outro casamento é ignorado; vencido ou sem vínculo, a leitura segue sem prévia', async () => {

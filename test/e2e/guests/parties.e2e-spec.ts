@@ -588,6 +588,18 @@ describe('Grupos e convidados (banco real)', () => {
       expect(response.body.summary.parties).toBe(3);
     });
 
+    it('RN13 - um caractere de controle na busca (o byte nulo): 400, antes de chegar ao banco', async () => {
+      const { ana, weddingId } = await moreiraWedding();
+
+      const refused = await list(ana.cookie, weddingId, {
+        q: `ce${String.fromCharCode(0)}lia`,
+      }).expect(400);
+
+      expect(refused.body.errors).toEqual([
+        expect.objectContaining({ path: 'q', code: 'MATCHES' }),
+      ]);
+    });
+
     it('RN13 - filtra pela tag de um convidado, por pendentes e por envio', async () => {
       const { ana, weddingId, pajens, padrinhos } = await moreiraWedding();
       await db.party.update({ where: { id: padrinhos.id }, data: { deliveryStatus: 'sent' } });
