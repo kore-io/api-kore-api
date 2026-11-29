@@ -185,6 +185,50 @@ describe('Backoffice: reatribuir o indicador (Backoffice - acesso RN07; banco re
     ).toMatchObject({ readAt: expect.any(Date) });
   });
 
+  /** O bloco Geral do detalhe do casamento, pelo papel. */
+  async function general(cookie: string, weddingId: string) {
+    const response = await request(app.getHttpServer())
+      .get(`/v1/admin/weddings/${weddingId}`)
+      .set('Cookie', cookie)
+      .expect(200);
+    return response.body.general as {
+      publicationPaidAt: string | null;
+      reassignment: { at: string; previousName: string | null } | null;
+    };
+  }
+
+  it('RN07 e decisão 395 - o Geral traz a última reatribuição com o nome de quem era antes; sem indicador antes, nulo; só ao Admin', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const support = await staffUser({ app, role: 'support' });
+    const juliana = await planner('Juliana Prado');
+    const fabiana = await planner('Fabiana Soares');
+    const { weddingId } = await draftWedding(juliana.referrerId);
+
+    expect(await general(admin.cookie, weddingId)).toMatchObject({
+      publicationPaidAt: null,
+      reassignment: null,
+    });
+    const before = Date.now();
+    await put(admin.cookie, weddingId, { referrerId: fabiana.referrerId, reason }).expect(200);
+    const first = (await general(admin.cookie, weddingId)).reassignment!;
+    expect(first.previousName).toBe('Juliana Prado');
+    expect(new Date(first.at).getTime()).toBeGreaterThanOrEqual(before - 1000);
+
+    // A última vale: tirando o indicador e pondo outro, quem era antes é ninguém.
+    await put(admin.cookie, weddingId, { referrerId: null, reason }).expect(200);
+    expect((await general(admin.cookie, weddingId)).reassignment).toMatchObject({
+      previousName: 'Fabiana Soares',
+    });
+    await put(admin.cookie, weddingId, { referrerId: juliana.referrerId, reason }).expect(200);
+    expect((await general(admin.cookie, weddingId)).reassignment).toMatchObject({
+      previousName: null,
+    });
+    expect(await general(support.cookie, weddingId)).toMatchObject({
+      publicationPaidAt: null,
+      reassignment: null,
+    });
+  });
+
   it('RN07 - depois da publicação paga: 409 ALREADY_PAID com a data; com pagamento pendente: 409 PAYMENT_PENDING', async () => {
     const admin = await staffUser({ app, role: 'admin' });
     const juliana = await planner('Juliana Prado');
@@ -196,6 +240,12 @@ describe('Backoffice: reatribuir o indicador (Backoffice - acesso RN07; banco re
       reason,
     }).expect(409);
     expect(refused.body).toMatchObject({ error: 'ALREADY_PAID', paidAt: expect.any(String) });
+    // A mesma data no Geral, para o motivo do botão (decisão 395); o suporte não a recebe.
+    expect((await general(admin.cookie, paid.weddingId)).publicationPaidAt).toBe(
+      (refused.body as { paidAt: string }).paidAt,
+    );
+    const support = await staffUser({ app, role: 'support' });
+    expect((await general(support.cookie, paid.weddingId)).publicationPaidAt).toBeNull();
 
     const pending = await draftWedding(juliana.referrerId);
     await publishByPayment({

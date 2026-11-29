@@ -187,6 +187,14 @@ class AdminBlockResponse {
 }
 
 /** A aba Geral (RN06), ou a lápide do casamento expurgado. */
+/** A última reatribuição do indicador (Backoffice - acesso RN07; decisão 395). */
+export class AdminReassignmentResponse {
+  @ApiProperty({ format: 'date-time' }) at: string;
+  /** Nulo quando não havia indicador antes. */
+  @ApiProperty({ type: String, nullable: true, example: 'Juliana Prado' })
+  previousName: string | null;
+}
+
 export class AdminWeddingGeneralResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({
@@ -221,6 +229,11 @@ export class AdminWeddingGeneralResponse {
   /** O Pix pendente: só para o Admin (RN02); para o suporte, sempre nulo. */
   @ApiProperty({ type: AdminPendingPaymentResponse, nullable: true, required: false })
   pendingPayment?: AdminPendingPaymentResponse | null;
+  /** Quando a publicação foi paga (o Reatribuir desabilitado): só para o Admin. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, required: false })
+  publicationPaidAt?: string | null;
+  @ApiProperty({ type: AdminReassignmentResponse, nullable: true, required: false })
+  reassignment?: AdminReassignmentResponse | null;
   @ApiProperty({ type: AdminBlockResponse, nullable: true, required: false })
   block?: AdminBlockResponse | null;
 
@@ -273,6 +286,11 @@ export class AdminWeddingGeneralResponse {
       pendingPayment: wedding.pendingPayment
         ? { ...wedding.pendingPayment, createdAt: wedding.pendingPayment.createdAt.toISOString() }
         : null,
+      publicationPaidAt: wedding.publicationPaidAt?.toISOString() ?? null,
+      reassignment: wedding.reassignment && {
+        at: wedding.reassignment.at.toISOString(),
+        previousName: wedding.reassignment.previousName,
+      },
       block: wedding.block
         ? {
             blockedAt: wedding.block.blockedAt.toISOString(),

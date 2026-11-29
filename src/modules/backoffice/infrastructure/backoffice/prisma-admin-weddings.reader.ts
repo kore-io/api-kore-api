@@ -188,6 +188,11 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
             select: { id: true, method: true, amountCents: true, createdAt: true },
           })
         : null;
+    // O Reatribuir é só do Admin (RN07; decisão 316(11)(a)).
+    const [publicationPaidAt, reassignment] =
+      role === 'admin'
+        ? await Promise.all([this.publicationPaidAt(weddingId), this.lastReassignment(weddingId)])
+        : [null, null];
     // O Dialog da troca do e-mail (RN09): a mesma conta da troca (316(11)(b)).
     const [paid, failures] = await Promise.all([
       this.db.payment.count({ where: { weddingId, paidAt: { not: null } } }),
@@ -251,8 +256,39 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
             createdAt: pending.createdAt,
           }
         : null,
+      publicationPaidAt,
+      reassignment,
       block,
     };
+  }
+
+  /** O primeiro pagamento da publicação, o mesmo que trava o Reatribuir (RN07). */
+  private async publicationPaidAt(weddingId: string): Promise<Date | null> {
+    const payment = await this.db.payment.findFirst({
+      where: { weddingId, kind: 'publication', paidAt: { not: null } },
+      orderBy: { paidAt: 'asc' },
+      select: { paidAt: true },
+    });
+    return payment?.paidAt ?? null;
+  }
+
+  /** Do log `wedding.referrer_reassigned`: a mais recente e o nome de quem era antes. */
+  private async lastReassignment(weddingId: string): Promise<AdminWeddingGeneral['reassignment']> {
+    const log = await this.db.applicationLog.findFirst({
+      where: { weddingId, action: 'wedding.referrer_reassigned' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { createdAt: true, data: true },
+    });
+    if (!log) return null;
+    const fromId = (log.data as { fromReferrerId?: unknown } | null)?.fromReferrerId;
+    const previous =
+      typeof fromId === 'string'
+        ? await this.db.referrer.findUnique({
+            where: { id: fromId },
+            select: ROW_SELECT.referrer.select,
+          })
+        : null;
+    return { at: log.createdAt, previousName: referrerOf(previous)?.name || null };
   }
 
   async numbers({ weddingId }: { weddingId: string }): Promise<AdminWeddingNumbers | null> {
