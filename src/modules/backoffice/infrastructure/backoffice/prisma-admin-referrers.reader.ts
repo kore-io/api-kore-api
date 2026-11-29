@@ -16,6 +16,7 @@ import type {
   AdminWeddingRow,
   Page,
 } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
+import { escapeLike } from './prisma-admin-insights.reader';
 import { ADMIN_PAGE_SIZE, ROW_SELECT, toRow } from './prisma-admin-weddings.reader';
 
 const STATEMENT_PAGE_SIZE = 50;
@@ -120,6 +121,12 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
         Prisma.sql`${query.hasPayout ? Prisma.empty : Prisma.sql`NOT`} EXISTS (SELECT 1 FROM payouts p
           WHERE p.referrer_id = r.id AND p.status = 'requested')`,
       );
+    // O nome ou o e-mail, sem acento e sem diferenciar maiúsculas (decisão 388).
+    if (query.q) {
+      const pattern = Prisma.sql`lower(f_unaccent(${`%${escapeLike(query.q)}%`}))`;
+      and.push(Prisma.sql`(lower(f_unaccent(coalesce(u.name, ''))) LIKE ${pattern} ESCAPE '\\'
+        OR lower(f_unaccent(u.email::text)) LIKE ${pattern} ESCAPE '\\')`);
+    }
     const where = Prisma.sql`WHERE ${Prisma.join(and, ' AND ')}`;
     const [counted, rows] = await Promise.all([
       this.db.$queryRaw<{ total: bigint }[]>`SELECT count(*) AS total ${FROM} ${where}`,

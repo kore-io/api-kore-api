@@ -7,6 +7,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -76,6 +77,8 @@ export class AdminSearchQuery {
   @IsString()
   @MinLength(2)
   @MaxLength(100)
+  // Sem caracteres de controle: o Postgres recusa o byte nulo num texto.
+  @Matches(/^\P{Cc}*$/u)
   q: string;
 }
 

@@ -52,6 +52,52 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
   const get = (cookie: string, path: string) =>
     http().get(`/v1/admin${path}`).set('Cookie', cookie).set('Origin', ORIGIN);
 
+  it('decisão 388 - a busca acha por um trecho do nome ou do e-mail, sem acento e sem caixa, para o Admin e o suporte', async () => {
+    // Um sobrenome só desta rodada: a lista do kore_test é compartilhada.
+    const token = randomUUID().slice(0, 8);
+    await seedReferrer({ db, kind: 'planner', name: `Andréia Gonçalves ${token}` });
+    const beatriz = await seedReferrer({ db, kind: 'planner', name: `Beatriz Lima ${token}` });
+    await db.user.update({
+      where: { id: beatriz.userId },
+      data: { email: `Contato.${token}@Assessoria.com.br` },
+    });
+    const ids = async (q: string, cookie = admin.cookie) => {
+      const response = await get(cookie, `/referrers?q=${encodeURIComponent(q)}`).expect(200);
+      const items = response.body.items as { name: string }[];
+      expect(response.body.total).toBe(items.length);
+      return items.map((item) => item.name.split(' ')[0]);
+    };
+
+    expect(await ids(`andreia goncalves ${token}`)).toEqual(['Andréia']);
+    expect(await ids(`ANDRÉIA GONÇALVES ${token.toUpperCase()}`)).toEqual(['Andréia']);
+    expect(await ids(`  ${token}  `)).toEqual(['Andréia', 'Beatriz']);
+    expect(await ids(`contato.${token}@assessoria`, support.cookie)).toEqual(['Beatriz']);
+    expect(await ids(`ninguem ${token}`)).toEqual([]);
+    // Os curingas do LIKE são texto.
+    expect(await ids(`%${token}`)).toEqual([]);
+    expect(await ids(`Lima_${token}`)).toEqual([]);
+    const filtered = await get(admin.cookie, `/referrers?q=${token}&status=active&page=2`).expect(
+      200,
+    );
+    expect(filtered.body).toMatchObject({ items: [], page: 2, total: 2 });
+  });
+
+  it('decisão 388 - com 1 caractere (também com espaços em volta) ou mais de 100: 400', async () => {
+    for (const q of ['a', '  a  ', '', 'a'.repeat(101)])
+      await get(admin.cookie, `/referrers?q=${encodeURIComponent(q)}`).expect(400);
+    await get(admin.cookie, '/referrers?q=an').expect(200);
+  });
+
+  it('decisão 388 - um caractere de controle no meio da busca ou da cidade (o byte nulo, uma quebra): 400', async () => {
+    for (const param of ['q', 'city'])
+      for (const value of ['ab%00cd', 'ab%0Acd', 'ab%7Fcd']) {
+        const refused = await get(admin.cookie, `/referrers?${param}=${value}`).expect(400);
+        expect(refused.body.errors).toEqual([
+          expect.objectContaining({ path: param, code: 'MATCHES' }),
+        ]);
+      }
+  });
+
   /**
    * Juliana com o CPF e a chave Pix, numa cidade só dela (a lista do
    * kore_test é compartilhada), um casamento indicado por comissão e, se

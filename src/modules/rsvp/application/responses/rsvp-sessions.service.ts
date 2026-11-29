@@ -92,6 +92,26 @@ export class RsvpSessions {
     return { weddingId, ...claims };
   }
 
+  /**
+   * A mesma transação para ler: se o site sai do ar entre a leitura do endereço
+   * e a transação, a recusa é a do site (410 SITE_EXPIRED · 423), como na
+   * chegada, e não a do envio (decisão 386(e)).
+   */
+  async asPartyToRead<T>({
+    session,
+    work,
+  }: {
+    session: RsvpPartySession;
+    work: (context: PartyTransactionContext) => Promise<T>;
+  }): Promise<T> {
+    try {
+      return await this.asParty({ session, work });
+    } catch (error) {
+      if (!(error instanceof RsvpSiteNotLiveError)) throw error;
+      throw error.state === 'expired' ? new SiteExpiredError() : new SiteUnavailableError();
+    }
+  }
+
   /** A transação do grupo; o grupo que deixou de valer (link, lixeira, fora do ar) é 401. */
   async asParty<T>({
     session,

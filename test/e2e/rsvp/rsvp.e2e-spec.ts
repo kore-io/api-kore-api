@@ -6,6 +6,7 @@ import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.ser
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import { NOTIFICATION_DISPATCHER } from '@/modules/notifications/application/ports/notification-dispatcher.port';
 import { createTestApp } from '../support/harness/create-test-app';
+import { RsvpSessions } from '@/modules/rsvp/application/responses/rsvp-sessions.service';
 import { signedInUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
 
@@ -403,6 +404,9 @@ describe('Confirmar presença (banco real)', () => {
     expect(await db.rsvpSubmission.count({ where: { partyId: party.id } })).toBe(3);
 
     // Enviar de novo sem mudança: nada é gravado e a versão fica.
+    const accesses = () =>
+      db.accessIpLog.count({ where: { partyId: party.id, action: 'rsvp.answered' } });
+    const before = await accesses();
     const same = await put(slug, moreira, {
       ...body,
       version: 4,
@@ -414,6 +418,8 @@ describe('Confirmar presença (banco real)', () => {
     }).expect(200);
     expect(same.body.party.version).toBe(4);
     expect(await db.rsvpSubmission.count({ where: { partyId: party.id } })).toBe(3);
+    // Nem o acesso é registrado (RN12; decisão 386(a)).
+    expect(await accesses()).toBe(before);
   });
 
   it('RN07 - duas pessoas do grupo ao mesmo tempo: a segunda recebe RSVP_CHANGED com as respostas atuais', async () => {
@@ -631,6 +637,22 @@ describe('Confirmar presença (banco real)', () => {
       signedByGuestId: carla.id,
       guests: [{ id: carla.id, status: 'confirmed' }],
     }).expect(401);
+  });
+
+  it('decisão 386(e) - o site que expira no meio da leitura dá 410 SITE_EXPIRED, como na chegada', async () => {
+    const { weddingId, slug, moreira } = await scenario();
+    const sessions = app.get(RsvpSessions);
+    const live = sessions.liveWedding.bind(sessions);
+    const spy = jest.spyOn(sessions, 'liveWedding').mockImplementationOnce(async (input) => {
+      const found = await live(input);
+      await db.wedding.update({ where: { id: weddingId }, data: { status: 'expired' } });
+      return found;
+    });
+
+    const response = await get(slug, moreira.cookie).expect(410);
+
+    expect(response.body.error).toBe('SITE_EXPIRED');
+    spy.mockRestore();
   });
 
   it('RN13 - PUT com o cookie do grupo e sem Origin: 403 ORIGIN_NOT_ALLOWED', async () => {

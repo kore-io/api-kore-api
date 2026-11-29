@@ -245,6 +245,17 @@ describe('Dashboard do casal (banco real)', () => {
           updatedAt: new Date(Date.UTC(2026, 8, 10 + index, 20)),
         },
       });
+    // Um aviso de cobrança, mais novo que as respostas, não entra (decisão 386(b)).
+    await db.notification.create({
+      data: {
+        userId: ana.userId,
+        weddingId,
+        type: 'billing',
+        groupKey: `billing:${weddingId}`,
+        payload: [{ event: 'payment_confirmed', at: '2026-09-30T20:00:00.000Z' }],
+        updatedAt: new Date(Date.UTC(2026, 8, 30, 20)),
+      },
+    });
     await db.rsvpSubmission.create({
       data: { weddingId, partyId: moreira.id, actor: 'party', confirmedCount: 1, declinedCount: 0 },
     });

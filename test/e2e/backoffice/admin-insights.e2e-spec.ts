@@ -111,6 +111,11 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       expect(JSON.stringify(log.data)).not.toContain(ana.email);
     }
     await get(support.cookie, '/search', { q: 'a' }).expect(400);
+    // O byte nulo, que o Postgres recusaria num texto, para na validação.
+    const control = await get(support.cookie, '/search', {
+      q: `ab${String.fromCharCode(0)}cd`,
+    }).expect(400);
+    expect(control.body.errors).toEqual([expect.objectContaining({ path: 'q', code: 'MATCHES' })]);
     // O % e o _ valem como letra: não listam os 10 mais recentes (sugestão do Crivo, 11b).
     for (const q of ['%%', '__']) {
       const wild = (await get(support.cookie, '/search', { q }).expect(200)).body as {

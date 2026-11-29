@@ -9,6 +9,8 @@ type SchemaObject = NonNullable<NonNullable<OpenAPIObject['components']>['schema
  */
 const ALLOWED_WHEN_BLOCKED = new Set(['post /v1/weddings/{weddingId}/site-previews']);
 const WRITE_METHODS = ['post', 'put', 'patch', 'delete'] as const;
+/** A marca do `@NotInSupportSession()` na operação; não fica no documento publicado. */
+export const NOT_IN_SUPPORT_SESSION_EXTENSION = 'x-not-in-support-session';
 
 /** Os mesmos nomes dos DTOs da cobrança (o mesmo formato): um schema só por erro. */
 const SCHEMAS: Record<string, SchemaObject> = {
@@ -87,7 +89,8 @@ function addError({
 /**
  * Toda rota de escrita com `{weddingId}` responde `403 WEDDING_BLOCKED` e `409
  * WEDDING_DELETION_SCHEDULED` (Casamento bloqueado RN02, "Contrato de API"),
- * pelo `WeddingWriteGuard`, e `403 SUPPORT_READ_ONLY` pelo `SupportSessionGuard`;
+ * pelo `WeddingWriteGuard`, e `403 SUPPORT_READ_ONLY` pelo `SupportSessionGuard`,
+ * que também fecha os GET marcados com `@NotInSupportSession()`;
  * toda rota com `{weddingId}`, `403 SUPPORT_SESSION_ENDED` (Backoffice -
  * acesso RN08; decisão 275). Documentado aqui, num ponto só, com a mesma regra.
  */
@@ -110,7 +113,9 @@ export function addWeddingWriteErrors(document: OpenAPIObject): OpenAPIObject {
         status: '403',
         ref: '#/components/schemas/SupportSessionEndedErrorBody',
       });
-      if (method !== 'get')
+      const closedRead = NOT_IN_SUPPORT_SESSION_EXTENSION in operation;
+      delete (operation as unknown as Record<string, unknown>)[NOT_IN_SUPPORT_SESSION_EXTENSION];
+      if (method !== 'get' || closedRead)
         addError({
           responses,
           status: '403',

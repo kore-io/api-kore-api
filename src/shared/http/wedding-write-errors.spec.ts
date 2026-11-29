@@ -34,6 +34,9 @@ describe('addWeddingWriteErrors (Casamento bloqueado RN02; Backoffice - acesso R
         },
       },
       '/v1/weddings/{weddingId}/site-previews': { post: { responses: {} } },
+      '/v1/weddings/{weddingId}/guests/export': {
+        get: { responses: {}, 'x-not-in-support-session': true } as never,
+      },
       '/v1/me': { get: { responses: {} }, post: { responses: {} } },
     },
   });
@@ -62,5 +65,16 @@ describe('addWeddingWriteErrors (Casamento bloqueado RN02; Backoffice - acesso R
       'SupportReadOnlyErrorBody',
     ]);
     expect((result.paths['/v1/me'] as { post: { responses: object } }).post.responses).toEqual({});
+  });
+
+  it('RN08 (decisão 386(d)) - o GET fechado ao Ver como o casal diz o 403 SUPPORT_READ_ONLY, sem a marca no documento', () => {
+    const result = addWeddingWriteErrors(document());
+    const path = '/v1/weddings/{weddingId}/guests/export';
+
+    expect(refsOf(result, path, 'get', '403')).toContain('SupportReadOnlyErrorBody');
+    expect(JSON.stringify(result.paths[path])).not.toContain('x-not-in-support-session');
+    expect(refsOf(result, '/v1/weddings/{weddingId}/parties', 'get', '403')).not.toContain(
+      'SupportReadOnlyErrorBody',
+    );
   });
 });
