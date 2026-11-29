@@ -7,7 +7,7 @@ import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.ser
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { messageText, waitForInbox } from '../support/harness/mailpit';
-import { openSession, signedInUser } from '../support/harness/sessions';
+import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
 import { randomCpf } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { seedWedding } from '../support/factories/weddings';
@@ -26,7 +26,10 @@ const emailKey = (key = randomEmail('ana')) => ({
   city: 'Campinas',
 });
 
-const SUBJECT = { first: 'Confirme a chave Pix dos presentes' };
+const SUBJECT = {
+  first: 'Confirme a chave Pix dos presentes',
+  change: 'Confirme a troca da chave Pix',
+};
 
 /**
  * A chave Pix do casal no Backoffice e o alerta de mesma chave quando é a de um
@@ -52,6 +55,7 @@ describe('Chave Pix do casal: Backoffice e mesma chave num indicador (banco real
   const http = () => request(app.getHttpServer());
   const post = (url: string, cookie: string, body: object = {}) =>
     http().post(url).set('Cookie', cookie).set('Origin', APP_ORIGIN).send(body);
+  const get = (url: string, cookie: string) => http().get(url).set('Cookie', cookie);
 
   async function couple() {
     const ana = await signedInUser({ app });
@@ -83,6 +87,19 @@ describe('Chave Pix do casal: Backoffice e mesma chave num indicador (banco real
     return key;
   }
 
+  /** O Detalhe do casamento › Geral, pelo papel. */
+  async function general(role: 'admin' | 'support', weddingId: string) {
+    const staff = await staffUser({ app, role });
+    const response = await get(`/v1/admin/weddings/${weddingId}`, staff.cookie).expect(200);
+    return response.body.general as {
+      pixKey: {
+        current: { keyMasked: string; holderName: string } | null;
+        history: { keyMasked: string; status: string; previousKeyMasked: string | null }[];
+      } | null;
+      pixKeyChangeInProgressUntil: string | null;
+    };
+  }
+
   /** Uma pessoa indicadora com CPF e a chave Pix confirmada. */
   async function referrer() {
     const seeded = await seedReferrer({ db, kind: 'planner', name: 'Juliana Prado' });
@@ -110,6 +127,89 @@ describe('Chave Pix do casal: Backoffice e mesma chave num indicador (banco real
   }
   const sharedAlerts = (weddingId: string) =>
     db.alert.findMany({ where: { weddingId, type: 'pix_key_shared' } });
+
+  describe('Detalhe do casamento › Geral (RN12)', () => {
+    it('RN12, RN15 e RN16 - o Admin vê a chave mascarada e o histórico; o suporte, só a data da troca', async () => {
+      const c = await couple();
+      const first = await withKey(c);
+      const next = randomEmail('nova');
+      await ask(c, emailKey(next));
+      await confirm(c, SUBJECT.change);
+
+      const asAdmin = await general('admin', c.weddingId);
+      const asSupport = await general('support', c.weddingId);
+
+      expect(asAdmin.pixKey?.current).toMatchObject({
+        keyMasked: 'ana***@gmail.com',
+        holderName: HOLDER,
+      });
+      expect(asAdmin.pixKey?.history).toEqual([
+        expect.objectContaining({
+          keyMasked: 'nov***@gmail.com',
+          previousKeyMasked: 'ana***@gmail.com',
+          status: 'pending_activation',
+        }),
+        expect.objectContaining({ keyMasked: 'ana***@gmail.com', status: 'active' }),
+      ]);
+      // A chave inteira não sai em nenhuma leitura.
+      for (const secret of [first, next]) expect(JSON.stringify(asAdmin)).not.toContain(secret);
+      expect(asSupport.pixKey).toBeNull();
+      for (const secret of ['***@gmail.com', HOLDER])
+        expect(JSON.stringify(asSupport)).not.toContain(secret);
+      const until = asAdmin.pixKeyChangeInProgressUntil!;
+      expect(new Date(until).getTime()).toBeGreaterThan(Date.now() + 47 * HOUR);
+      expect(asSupport.pixKeyChangeInProgressUntil).toBe(until);
+    });
+
+    it('RN12 - sem chave, o Admin vê a seção vazia; um cadastro esperando o link não é troca em andamento', async () => {
+      const c = await couple();
+
+      expect(await general('admin', c.weddingId)).toMatchObject({
+        pixKey: { current: null, history: [] },
+        pixKeyChangeInProgressUntil: null,
+      });
+      await ask(c, emailKey());
+      expect((await general('support', c.weddingId)).pixKeyChangeInProgressUntil).toBeNull();
+    });
+
+    it('RN12 e RN18 - o alerta e as linhas pix_key.* do log são só do Admin', async () => {
+      const c = await couple();
+      await withKey(c);
+      const { id } = await ask(c, emailKey(randomEmail('nova')));
+      // A outra pessoa cancela no app: abre o alerta (RN13).
+      await http()
+        .delete(`${base(c.weddingId)}/${id}`)
+        .set('Cookie', c.marcos.cookie)
+        .set('Origin', APP_ORIGIN)
+        .expect(204);
+      const read = async (role: 'admin' | 'support') => {
+        const staff = await staffUser({ app, role });
+        const alerts = await get('/v1/admin/alerts', staff.cookie).expect(200);
+        const log = await get(`/v1/admin/weddings/${c.weddingId}?tab=log`, staff.cookie).expect(
+          200,
+        );
+        const global = await get(`/v1/admin/logs?weddingId=${c.weddingId}`, staff.cookie).expect(
+          200,
+        );
+        return {
+          alerts: (alerts.body.items as { weddingId: string; type: string }[])
+            .filter((item) => item.weddingId === c.weddingId)
+            .map((item) => item.type),
+          actions: [
+            ...(log.body.log.items as { action: string }[]),
+            ...(global.body.items as { action: string }[]),
+          ].filter((item) => item.action.startsWith('pix_key.')),
+        };
+      };
+
+      const asAdmin = await read('admin');
+      const asSupport = await read('support');
+
+      expect(asAdmin.alerts).toEqual(['pix_key_change_canceled']);
+      expect(asAdmin.actions.length).toBeGreaterThan(0);
+      expect(asSupport).toEqual({ alerts: [], actions: [] });
+    });
+  });
 
   describe('A mesma chave num indicador que passa a valer (RN13)', () => {
     it('RN13 - a primeira chave do indicador abre um alerta no casamento, sem a chave e sem o hash; um só em aberto', async () => {

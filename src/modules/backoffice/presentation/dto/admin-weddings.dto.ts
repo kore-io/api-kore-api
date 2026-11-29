@@ -42,6 +42,13 @@ import {
   type AdminWeddingTab,
 } from '@/modules/backoffice/application/admin-weddings.use-cases';
 import { AdminLogActorResponse } from './admin-log-actor.dto';
+import type { AdminPixKey } from '@/modules/gifts/application/pix-key/get-admin-pix-key.use-case';
+import {
+  WeddingPixKeyHistoryItem,
+  WeddingPixKeyShown,
+  pixKeyHistoryResponse,
+  pixKeyShownResponse,
+} from '@/modules/gifts/presentation/dto/pix-key.dto';
 
 class PageQuery {
   /** A página, a partir de 1. */
@@ -187,6 +194,13 @@ class AdminBlockResponse {
 }
 
 /** A aba Geral (RN06), ou a lápide do casamento expurgado. */
+/** A chave Pix dos presentes, sempre mascarada (Chave Pix do casal RN12 e RN16). */
+export class AdminWeddingPixKeyResponse {
+  @ApiProperty({ type: WeddingPixKeyShown, nullable: true }) current: WeddingPixKeyShown | null;
+  /** O Histórico de trocas (RN15), do mais novo ao mais antigo. */
+  @ApiProperty({ type: [WeddingPixKeyHistoryItem] }) history: WeddingPixKeyHistoryItem[];
+}
+
 export class AdminWeddingGeneralResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({
@@ -223,11 +237,17 @@ export class AdminWeddingGeneralResponse {
   pendingPayment?: AdminPendingPaymentResponse | null;
   @ApiProperty({ type: AdminBlockResponse, nullable: true, required: false })
   block?: AdminBlockResponse | null;
+  /** A chave Pix dos presentes: só para o Admin (RN12); para o suporte, sempre nula. */
+  @ApiProperty({ type: AdminWeddingPixKeyResponse, nullable: true, required: false })
+  pixKey?: AdminWeddingPixKeyResponse | null;
+  /** "Troca da chave Pix em andamento até {data}", para o Admin e o suporte. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, required: false })
+  pixKeyChangeInProgressUntil?: string | null;
 
   static from({
     general,
   }: {
-    general: AdminWeddingGeneral | AdminWeddingTombstone;
+    general: (AdminWeddingGeneral & { pixKey: AdminPixKey }) | AdminWeddingTombstone;
   }): AdminWeddingGeneralResponse {
     if (general.status === 'purged') {
       const tombstone = general as AdminWeddingTombstone;
@@ -240,7 +260,8 @@ export class AdminWeddingGeneralResponse {
         createdAt: tombstone.createdAt.toISOString(),
       };
     }
-    const wedding = general as AdminWeddingGeneral;
+    const wedding = general as AdminWeddingGeneral & { pixKey: AdminPixKey };
+    const { key, changeInProgressUntil } = wedding.pixKey;
     return {
       id: wedding.id,
       status: wedding.status,
@@ -280,6 +301,11 @@ export class AdminWeddingGeneralResponse {
             reason: wedding.block.reason,
           }
         : null,
+      pixKey: key && {
+        current: key.current && pixKeyShownResponse(key.current),
+        history: key.history.map(pixKeyHistoryResponse),
+      },
+      pixKeyChangeInProgressUntil: changeInProgressUntil?.toISOString() ?? null,
     };
   }
 }

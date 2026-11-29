@@ -13,6 +13,10 @@ import { brCodeText } from '@/shared/kernel/pix/br-code';
 import { cleanLine } from '@/shared/kernel/text/clean-line';
 import { normalizePixKey, PIX_KEY_TYPES, type PixKeyType } from '@/shared/kernel/pix/pix-key';
 import { PIX_CITY_MAX, PIX_HOLDER_NAME_MAX } from '@/modules/gifts/domain/pix-key-data';
+import type {
+  PixKeyScreen,
+  PixKeyShown,
+} from '@/modules/gifts/application/pix-key/get-pix-key.use-case';
 
 /** O teto de um payload EMV, com folga para o que vier colado em volta. */
 const COPY_PASTE_MAX = 1000;
@@ -191,6 +195,32 @@ export class WeddingPixKeyHistoryItem extends WeddingPixKeyShown {
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) canceledAt: string | null;
   @ApiProperty({ enum: PIX_KEY_CANCEL_REASONS, nullable: true })
   cancelReason: (typeof PIX_KEY_CANCEL_REASONS)[number] | null;
+}
+
+const iso = (date: Date | null) => date?.toISOString() ?? null;
+
+export function pixKeyShownResponse(current: PixKeyShown): WeddingPixKeyShown {
+  return { ...current, activeFrom: iso(current.activeFrom) };
+}
+
+export function pixKeyHistoryResponse(
+  row: NonNullable<PixKeyScreen['history']>[number],
+): WeddingPixKeyHistoryItem {
+  return {
+    id: row.id,
+    requestedAt: row.createdAt.toISOString(),
+    requestedByName: row.requestedByName,
+    kind: row.kind,
+    status: row.effectiveStatus,
+    keyType: row.keyType,
+    keyMasked: row.keyMasked,
+    previousKeyMasked: row.previousKeyMasked,
+    holderName: row.holderName,
+    city: row.city,
+    activeFrom: iso(row.activeFrom),
+    canceledAt: iso(row.canceledAt),
+    cancelReason: row.cancelReason,
+  };
 }
 
 export class WeddingPixKeyResponse {

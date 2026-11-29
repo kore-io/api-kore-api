@@ -29,6 +29,10 @@ import {
   type AdminWeddingTombstone,
   type Page,
 } from './ports/admin-weddings.reader.port';
+import {
+  GetAdminPixKey,
+  type AdminPixKey,
+} from '@/modules/gifts/application/pix-key/get-admin-pix-key.use-case';
 
 /** O log do staff pela conexão do backoffice (as rotas /v1/admin não têm casamento na transação). */
 export const ADMIN_LOG_WRITER = Symbol('AdminLogWriter');
@@ -43,7 +47,10 @@ export const ADMIN_WEDDING_TABS: readonly AdminWeddingTab[] = [
 ];
 
 export type AdminWeddingDetail =
-  | { tab: 'general'; general: AdminWeddingGeneral | AdminWeddingTombstone }
+  | {
+      tab: 'general';
+      general: (AdminWeddingGeneral & { pixKey: AdminPixKey }) | AdminWeddingTombstone;
+    }
   | { tab: 'numbers'; numbers: AdminWeddingNumbers }
   | { tab: 'guests'; guests: Page<AdminWeddingGuest> }
   | { tab: 'log'; log: Page<AdminWeddingLogEntry> }
@@ -61,6 +68,7 @@ export class AdminWeddings {
     @Inject(ADMIN_PAYMENTS_READER) private readonly payments: AdminPaymentsReader,
     private readonly blocks: BlockWedding,
     private readonly ipHasher: IpHasher,
+    private readonly pixKey: GetAdminPixKey,
   ) {}
 
   list({ query }: { query: AdminWeddingListQuery }): Promise<Page<AdminWeddingRow>> {
@@ -78,19 +86,24 @@ export class AdminWeddings {
     tab,
     page,
     ip,
+    now,
   }: {
     staff: StaffMember;
     weddingId: string;
     tab: AdminWeddingTab;
     page: number;
     ip: string | null;
+    now: Date;
   }): Promise<AdminWeddingDetail> {
     switch (tab) {
       case 'general': {
         const general = await this.reader.general({ weddingId, role: staff.role });
         if (!general) throw new AdminWeddingNotFoundError();
         await this.record({ staff, weddingId, action: 'admin.wedding_viewed', ip, data: { tab } });
-        return { tab, general };
+        // A lápide não tem chave: o expurgo apagou.
+        if (!('people' in general)) return { tab, general };
+        const pixKey = await this.pixKey.execute({ weddingId, role: staff.role, now });
+        return { tab, general: { ...general, pixKey } };
       }
       case 'numbers': {
         const numbers = await this.reader.numbers({ weddingId });

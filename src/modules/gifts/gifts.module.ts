@@ -27,6 +27,9 @@ import { PIX_KEY_LINK_CANCELLATION } from './application/ports/pix-key-link-canc
 import { PrismaPixKeyLinkCancellation } from './infrastructure/backoffice/prisma-pix-key-link-cancellation';
 import { ipHasherProvider } from '@/modules/logs/infrastructure/providers/ip-hasher.provider';
 import { ipFailureLimitProviders } from '@/shared/rate-limit/ip-failure-limit';
+import { ADMIN_PIX_KEY_READER } from './application/ports/admin-pix-key.reader.port';
+import { GetAdminPixKey } from './application/pix-key/get-admin-pix-key.use-case';
+import { PrismaAdminPixKeyReader } from './infrastructure/backoffice/prisma-admin-pix-key.reader';
 
 /** Contexto Presentes (F7): a chave Pix do casal, a lista, o código Pix e os informados. */
 @Module({
@@ -50,6 +53,10 @@ import { ipFailureLimitProviders } from '@/shared/rate-limit/ip-failure-limit';
     { provide: PIX_KEY_LINK_CANCELLATION, useClass: PrismaPixKeyLinkCancellation },
     ipHasherProvider,
     ...ipFailureLimitProviders,
+    { provide: ADMIN_PIX_KEY_READER, useClass: PrismaAdminPixKeyReader },
+    GetAdminPixKey,
   ],
+  // A aba Geral do Backoffice (Chave Pix do casal RN12).
+  exports: [GetAdminPixKey],
 })
 export class GiftsModule {}
