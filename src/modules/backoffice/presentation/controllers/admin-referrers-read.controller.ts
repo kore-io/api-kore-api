@@ -54,6 +54,7 @@ export class AdminReferrersReadController {
           status: query.status,
           hasPayout: query.hasPayout === undefined ? undefined : query.hasPayout === 'true',
           city: query.city,
+          q: query.q,
           page: query.page ?? 1,
         },
       });
