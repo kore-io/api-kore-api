@@ -14,7 +14,7 @@ const overview = (weddingsCreated: number): AdminOverview => ({
   plannersNew: 0,
   rsvpAveragePercent: null,
   openAlerts: 0,
-  charts: { created: [], published: [] },
+  charts: { created: [], published: [], activated: [] },
 });
 
 describe('AdminInsights (Backoffice - acesso RN04 e RN12)', () => {

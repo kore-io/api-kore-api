@@ -17,14 +17,20 @@ export interface AdminOverview {
   month: string;
   weddingsCreated: number;
   weddingsPublished: number;
-  /** Publicados no mês ÷ criados no mês, 0 a 100; nulo sem criados. */
+  /** Dos criados no mês corrente, os que já publicaram, 0 a 100; nulo sem criados. */
   activationPercent: number | null;
   plannersActive: number;
   plannersNew: number;
   /** A média da taxa de resposta dos casamentos no ar com convidados; nula sem eles. */
   rsvpAveragePercent: number | null;
   openAlerts: number;
-  charts: { created: MonthPoint[]; published: MonthPoint[]; revenueCents?: MonthPoint[] };
+  charts: {
+    created: MonthPoint[];
+    published: MonthPoint[];
+    /** Dos criados em cada mês, quantos já publicaram (a Ativação; decisão 374(1)). */
+    activated: MonthPoint[];
+    revenueCents?: MonthPoint[];
+  };
   /** Só para o Admin: sem os juros do cartão e sem cortesia, só pagamentos aplicados. */
   revenue?: { publicationsCents: number; extensionsCents: number };
   payoutsRequested?: { count: number; amountCents: number };

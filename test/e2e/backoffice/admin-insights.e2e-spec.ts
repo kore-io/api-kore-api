@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { randomInt, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
+import { purgeWeddingData } from '@/modules/access/infrastructure/backoffice/wedding-purge';
 import { addMonths } from '@/modules/billing/domain/payments/pricing';
 import {
   ADMIN_INSIGHTS_READER,
@@ -57,7 +58,7 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       revenue: { publicationsCents: expect.any(Number), extensionsCents: expect.any(Number) },
       payoutsRequested: { count: expect.any(Number), amountCents: expect.any(Number) },
     });
-    for (const chart of ['created', 'published', 'revenueCents'])
+    for (const chart of ['created', 'published', 'activated', 'revenueCents'])
       expect(asAdmin.body.charts[chart]).toHaveLength(12);
     const created = asAdmin.body.charts.created as { month: string }[];
     expect(created[created.length - 1].month).toBe(asAdmin.body.month);
@@ -67,6 +68,7 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     expect(asSupport.body).not.toHaveProperty('payoutsRequested');
     expect(asSupport.body.charts).not.toHaveProperty('revenueCents');
     expect(asSupport.body.charts.created).toHaveLength(12);
+    expect(asSupport.body.charts.activated).toHaveLength(12);
   });
 
   it('RN03 - a busca acha o casamento pelo slug, pelo nome e pelo e-mail, e o indicador pelo código; o termo vai ao log só em hash', async () => {
@@ -209,7 +211,7 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     // gravam em paralelo. O gráfico é o mês fechado: é por ele que se mede.
     const point = (
       overview: typeof after,
-      chart: 'created' | 'published' | 'revenueCents',
+      chart: 'created' | 'published' | 'activated' | 'revenueCents',
       at: number,
     ) => overview.charts[chart]!.at(at)!.value;
     expect(point(after, 'created', -1) - point(before, 'created', -1)).toBe(2);
@@ -225,10 +227,57 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     expect(
       after.revenue!.publicationsCents - before.revenue!.publicationsCents,
     ).toBeGreaterThanOrEqual(payment.amountCents - payment.installmentInterestCents);
-    // A Ativação é publicados sobre criados do mês, com uma casa.
+    // A Ativação é a coorte do mês sobre os criados nele, com uma casa.
+    expect(point(after, 'activated', -1) - point(before, 'activated', -1)).toBe(1);
     expect(after.activationPercent).toBe(
-      Math.round((after.weddingsPublished / after.weddingsCreated) * 1000) / 10,
+      Math.round((point(after, 'activated', -1) / point(after, 'created', -1)) * 1000) / 10,
     );
+  });
+
+  it('RN04 (decisão 374(1)) - a Ativação é a coorte da criação: dos criados no mês, os que já publicaram, mesmo depois e mesmo expurgados; nunca passa de 100%', async () => {
+    // Outra faixa de anos antigos que a do caso acima, medida pela diferença.
+    const year = 1950 + randomInt(30);
+    const month = 5 + randomInt(4); // maio a agosto: o mês seguinte também fica em -03
+    const at = (monthNumber: number, day: number) =>
+      new Date(Date.UTC(year, monthNumber - 1, day, 15));
+    const now = at(month + 1, 15);
+    const reader = app.get<AdminInsightsReader>(ADMIN_INSIGHTS_READER);
+    const before = await reader.overview({ role: 'support', now });
+
+    const ana = await signedInUser({ app });
+    const wedding = async (createdAt: Date, publishedAt: Date | null) => {
+      const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+      await db.wedding.update({ where: { id: weddingId }, data: { createdAt, publishedAt } });
+      return weddingId;
+    };
+    // A coorte do mês: um publicado no mês seguinte, um expurgado que publicou, um que não.
+    await wedding(at(month, 10), at(month + 1, 5));
+    const purged = await wedding(at(month, 11), at(month, 20));
+    await wedding(at(month, 12), null);
+    await db.$transaction((tx) => purgeWeddingData({ tx, weddingId: purged, now }));
+    // Criados no mês anterior e publicados neste e no seguinte: não são desta coorte.
+    await wedding(at(month - 1, 10), at(month, 5));
+    await wedding(at(month - 1, 11), at(month + 1, 5));
+
+    const after = await reader.overview({ role: 'support', now });
+    const delta = (chart: 'created' | 'published' | 'activated', index: number) =>
+      after.charts[chart].at(index)!.value - before.charts[chart].at(index)!.value;
+    expect([delta('created', -2), delta('activated', -2)]).toEqual([3, 2]);
+    expect([delta('created', -3), delta('activated', -3)]).toEqual([2, 2]);
+    // O mês corrente publicou dois, sem criar nenhum: a barra conta, a coorte não.
+    expect([delta('published', -1), delta('created', -1), delta('activated', -1)]).toEqual([
+      2, 0, 0,
+    ]);
+    for (const [index, point] of after.charts.activated.entries())
+      expect(point.value).toBeLessThanOrEqual(after.charts.created[index].value);
+    // O cartão é a coorte do mês corrente: aqui, o próprio mês dos três criados.
+    const closed = await reader.overview({ role: 'support', now: at(month, 28) });
+    const [created, activated] = [
+      closed.charts.created.at(-1)!.value,
+      closed.charts.activated.at(-1)!.value,
+    ];
+    expect(closed.activationPercent).toBe(Math.round((activated / created) * 1000) / 10);
+    expect(closed.activationPercent).toBeLessThanOrEqual(100);
   });
 
   it('RN04 - a taxa de resposta média: só os casamentos no ar (publicado, pós-evento e carência), com convidados e não bloqueados, com uma casa', async () => {

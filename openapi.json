@@ -29366,6 +29366,13 @@
               "$ref": "#/components/schemas/MonthPointResponse"
             }
           },
+          "activated": {
+            "description": "Dos criados em cada mês, quantos já publicaram: a Ativação é activated ÷ created.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthPointResponse"
+            }
+          },
           "revenueCents": {
             "description": "Só para o Admin.",
             "type": "array",
@@ -29376,7 +29383,8 @@
         },
         "required": [
           "created",
-          "published"
+          "published",
+          "activated"
         ]
       },
       "OverviewRevenueResponse": {
@@ -29418,7 +29426,8 @@
           },
           "activationPercent": {
             "type": "number",
-            "nullable": true
+            "nullable": true,
+            "description": "Dos casamentos criados no mês corrente, os que já publicaram (0 a 100)."
           },
           "rsvpAveragePercent": {
             "type": "number",
