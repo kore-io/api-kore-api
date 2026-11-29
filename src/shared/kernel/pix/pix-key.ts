@@ -61,3 +61,29 @@ export function maskPixKey({ type, value }: { type: PixKeyType; value: string })
       return `${value.slice(0, 4)}…${value.slice(-4)}`;
   }
 }
+
+/**
+ * O tipo e a chave lida de um código Pix (Chave Pix do casal RN03): no código, o
+ * celular vem com "+55", então 11 dígitos são um CPF. Nulo se não for chave de
+ * nenhum tipo.
+ */
+export function detectPixKey({
+  value,
+}: {
+  value: string;
+}): { type: PixKeyType; key: string } | null {
+  const raw = value.trim();
+  const type = detectType(raw);
+  if (!type) return null;
+  const key = normalizePixKey({ type, value: raw });
+  return key ? { type, key } : null;
+}
+
+function detectType(value: string): PixKeyType | null {
+  if (value.includes('@')) return 'email';
+  if (value.startsWith('+')) return 'phone';
+  if (RANDOM_KEY.test(value.toLowerCase())) return 'random';
+  if (/^\d{11}$/.test(value)) return 'cpf';
+  if (/^[0-9A-Za-z]{12}\d{2}$/.test(value)) return 'cnpj';
+  return null;
+}
