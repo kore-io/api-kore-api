@@ -160,15 +160,29 @@ describe('Chave Pix do casal: ler e testar o QR (banco real)', () => {
     it('RN03 (decisão 381(9)) - sem QR legível, arquivo corrompido ou pixels demais: 422 PIX_QR_UNREADABLE', async () => {
       const { weddingId, ana } = await wedding();
 
-      for (const content of [
-        await blank(400, 400),
-        (await png(STATIC)).subarray(0, 40),
-        // 30 milhões de pixels num arquivo pequeno.
-        await blank(6000, 5000),
-      ]) {
+      for (const content of [await blank(400, 400), (await png(STATIC)).subarray(0, 40)]) {
         const refused = await upload(weddingId, ana.cookie, content).expect(422);
         expect(refused.body.error).toBe('PIX_QR_UNREADABLE');
       }
+    });
+
+    it('RN03 - o mesmo QR é lido numa imagem logo abaixo de 25 milhões de pixels e recusado acima', async () => {
+      const { weddingId, ana } = await wedding();
+      const qr = await sharp(await png(STATIC))
+        .resize(2000, 2000, { kernel: 'nearest' })
+        .toBuffer();
+      // Arquivos pequenos: quase tudo branco.
+      const photo = (width: number) =>
+        sharp({ create: { width, height: 5000, channels: 3, background: '#ffffff' } })
+          .composite([{ input: qr, gravity: 'centre' }])
+          .png()
+          .toBuffer();
+
+      expect((await upload(weddingId, ana.cookie, await photo(4990)).expect(200)).body).toEqual(
+        filled,
+      );
+      const refused = await upload(weddingId, ana.cookie, await photo(5010)).expect(422);
+      expect(refused.body.error).toBe('PIX_QR_UNREADABLE');
     });
 
     it('RN03 - acima de 4 MB: 413; outro formato pelos bytes, mesmo com nome .png: 400', async () => {
