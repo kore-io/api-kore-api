@@ -3,14 +3,15 @@ import { Client } from 'pg';
 import './load-test-env';
 
 /**
- * Prepara o banco real dos testes: cria o kore_test se não existir, aplica as
+ * Prepara o banco real dos testes: cria o do .env.test se não existir, aplica as
  * migrations, cria o usuário da API e os buckets do MinIO. Requer o docker
  * compose no ar.
  */
 export default async function globalSetup(): Promise<void> {
   const migrationUrl = new URL(process.env.DATABASE_MIGRATION_URL ?? '');
   const testDatabase = migrationUrl.pathname.slice(1);
-  if (!testDatabase.endsWith('_test')) {
+  // kore_test; na branch de integração f7, kore_test_f7 (decisão 382).
+  if (!/_test(_f\d+)?$/.test(testDatabase)) {
     throw new Error(`Os testes só rodam num banco *_test (atual: "${testDatabase}").`);
   }
 

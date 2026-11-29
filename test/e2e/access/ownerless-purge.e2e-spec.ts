@@ -201,6 +201,8 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
   const PURGED_TABLES = [
     'access_invitations',
     'billing_notice_logs',
+    'declared_gifts',
+    'gifts',
     'guest_responses',
     'guest_tags',
     'guests',
@@ -213,6 +215,8 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
     'partners',
     'party_deliveries',
     'party_tags',
+    'pix_key_cancel_tokens',
+    'pix_keys',
     'rsvp_submissions',
     'section_contents',
     'sections',
@@ -340,6 +344,47 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
       // F3: um aviso de saída do ar já mandado (Retenção RN03).
       await db.billingNoticeLog.create({
         data: { weddingId, notice: 'end_date_in_7_days', endDate: new Date('2015-02-14') },
+      });
+      // F7: a chave Pix com um link de cancelar, um presente com foto e um informado.
+      const pixKey = await db.pixKey.create({
+        data: {
+          weddingId,
+          keyType: 'email',
+          kind: 'first',
+          keyEncrypted: 'cifrado',
+          keyHash: randomUUID(),
+          keyMasked: 'ana***@gmail.com',
+          holderName: 'Ana Beatriz Moreira',
+          city: 'Campinas',
+          status: 'active',
+          requestedByUserId: owner.userId,
+        },
+      });
+      await db.pixKeyCancelToken.create({
+        data: { weddingId, pixKeyId: pixKey.id, userId: owner.userId, tokenHash: randomUUID() },
+      });
+      const gift = await db.gift.create({
+        data: {
+          weddingId,
+          kind: 'item',
+          title: 'Jogo de panelas',
+          amountCents: 45_000,
+          imageId,
+          position: 1,
+        },
+      });
+      await db.declaredGift.create({
+        data: {
+          weddingId,
+          giftId: gift.id,
+          giftTitle: gift.title,
+          partyId: party.id,
+          signedByGuestId: luiz.id,
+          amountCents: 45_000,
+          message: 'Aproveitem muito!',
+          idempotencyKey: randomUUID(),
+          requestHash: 'corpo',
+        },
       });
       await db.wedding.update({
         where: { id: weddingId },

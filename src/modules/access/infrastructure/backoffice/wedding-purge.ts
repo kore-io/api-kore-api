@@ -33,6 +33,12 @@ export async function purgeWeddingData({
   await tx.rsvpSubmission.deleteMany({ where: { weddingId } });
   await tx.partyDelivery.deleteMany({ where: { weddingId } });
   await tx.messageTemplate.deleteMany({ where: { weddingId } });
+  // F7 (Retenção RN03; Chave Pix do casal RN19): os tokens antes das chaves, e
+  // os presentes informados antes de convidados e grupos. Os alertas ficam, sem
+  // a chave.
+  await tx.pixKeyCancelToken.deleteMany({ where: { weddingId } });
+  await tx.pixKey.deleteMany({ where: { weddingId } });
+  await tx.declaredGift.deleteMany({ where: { weddingId } });
   await tx.guestTag.deleteMany({ where: { weddingId } });
   await tx.partyTag.deleteMany({ where: { weddingId } });
   await tx.guest.deleteMany({ where: { weddingId } });
@@ -59,6 +65,8 @@ export async function purgeWeddingData({
   await tx.sitePreviewToken.deleteMany({ where: { weddingId } });
   await tx.sectionContent.deleteMany({ where: { weddingId } });
   await tx.section.deleteMany({ where: { weddingId } });
+  // Os presentes antes das imagens deles (F7).
+  await tx.gift.deleteMany({ where: { weddingId } });
   const images = await tx.siteImage.findMany({ where: { weddingId }, select: { keyToken: true } });
   await tx.siteImage.deleteMany({ where: { weddingId } });
   // Lápide (Modelo de Dados): ficam id, status, purgedAt, o indicador e createdAt.
