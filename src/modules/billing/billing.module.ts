@@ -64,6 +64,7 @@ import { WeddingDeletionController } from './presentation/controllers/wedding-de
 import { ChangeEndDate } from './application/wedding-lifecycle/change-end-date.use-case';
 import { PrismaRefundRequestStore } from './infrastructure/persistence/prisma-refund-request.store';
 import { PAYMENT_REFUNDS_QUEUE } from './infrastructure/jobs/refunds.queue';
+import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
 
 /**
  * Cobrança e publicação (F3), do lado da API: a porta do gateway, o webhook, o
@@ -72,6 +73,7 @@ import { PAYMENT_REFUNDS_QUEUE } from './infrastructure/jobs/refunds.queue';
 @Module({
   imports: [
     AccessModule,
+    PixKeyDropModule,
     BullModule.registerQueue({ name: GATEWAY_EVENTS_QUEUE }),
     // O push da cobrança: a mesma fila produtora, sem fila offline (Central RN02).
     producerQueue(NOTIFICATIONS_QUEUE),

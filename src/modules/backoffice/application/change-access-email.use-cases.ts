@@ -16,6 +16,7 @@ import {
 } from '@/modules/backoffice/domain/backoffice.errors';
 import type { StaffMember } from '@/modules/backoffice/domain/staff';
 import { ACCESS_EMAIL_CHANGES, type AccessEmailChanges } from './ports/access-email-changes.port';
+import { DropPixKeyBySystem } from '@/modules/gifts/application/pix-key/drop-pix-key-by-system.use-case';
 
 const logger = new Logger('ChangeAccessEmail');
 
@@ -31,6 +32,7 @@ export class ChangeAccessEmail {
     @Inject(ACCESS_EMAIL_CHANGES) private readonly changes: AccessEmailChanges,
     private readonly notices: SendAccessEmailChanged,
     private readonly ipHasher: IpHasher,
+    private readonly pixKeys: DropPixKeyBySystem,
   ) {}
 
   async execute({
@@ -64,6 +66,12 @@ export class ChangeAccessEmail {
       reason,
       ipHash: ip ? this.ipHasher.hash({ ip }) : null,
       now,
+      // O pedido da chave Pix cai em todos os casamentos em que a pessoa é dona
+      // (Chave Pix do casal RN11).
+      onChanged: async ({ weddingIds }) => {
+        for (const owned of weddingIds)
+          await this.pixKeys.execute({ weddingId: owned, reason: 'access_email_changed', now });
+      },
     });
     switch (outcome.result) {
       case 'changed':

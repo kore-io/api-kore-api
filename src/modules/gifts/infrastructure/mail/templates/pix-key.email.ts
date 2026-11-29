@@ -5,7 +5,9 @@ import {
   SUPPORT_LINE,
   type EmailBlock,
 } from '@/modules/access/infrastructure/mail/templates/email-layout';
+import type { PixKeyDropReason } from '@/modules/gifts/application/ports/pix-key-drop.port';
 import type { PixKeyNotice } from '@/modules/gifts/application/ports/pix-key-emails.port';
+import type { PixKeyKind } from '@/modules/gifts/domain/pix-key-view';
 
 /** Os rodapés (RN14), cada um com o motivo do envio. */
 const FOOTER = {
@@ -20,7 +22,32 @@ const FOOTER = {
     'Você recebeu este e-mail porque o cadastro de uma chave Pix foi cancelado no casamento de vocês no Kore.',
   holderCanceled:
     'Você recebeu este e-mail porque a mudança do nome ou da cidade da chave Pix foi cancelada no Kore.',
+  systemCanceled:
+    'Você recebeu este e-mail porque um pedido sobre a chave Pix dos presentes foi cancelado no Kore.',
 } as const;
+
+/** O e-mail 7: o motivo da queda em palavras e o que ela desfez (RN14). */
+const DROP_REASON: Record<PixKeyDropReason, string> = {
+  blocked: 'O site de vocês foi bloqueado.',
+  deletion_scheduled: 'A exclusão do casamento foi agendada.',
+  requester_removed: 'Quem fez o pedido não está mais no casamento no Kore.',
+  access_email_changed: 'O suporte trocou o e-mail de acesso de uma das pessoas do casal.',
+};
+
+const DROPPED: Record<PixKeyKind, { subject: string; result: string }> = {
+  change: {
+    subject: 'Troca da chave Pix cancelada',
+    result: 'Por isso, a troca da chave Pix foi cancelada. A chave atual continua valendo.',
+  },
+  first: {
+    subject: 'Cadastro da chave Pix cancelado',
+    result: 'Por isso, o cadastro da chave Pix foi cancelado.',
+  },
+  holder: {
+    subject: 'Mudança na chave Pix cancelada',
+    result: 'Por isso, a mudança foi cancelada. O nome e a cidade atuais continuam.',
+  },
+};
 
 /** A linha de segurança de todo aviso de cancelamento. */
 const NEITHER_CANCELED =
@@ -172,6 +199,18 @@ function content(notice: PixKeyNotice): Content {
         ],
         security: 'Se nenhuma das duas pessoas do casal pediu, escreva para suporte@kore.com.br.',
         footer: FOOTER.holder,
+      };
+    case 'system_canceled':
+      return {
+        subject: DROPPED[notice.kind].subject,
+        preheader: 'Veja o motivo neste e-mail.',
+        blocks: [
+          paragraph(DROP_REASON[notice.reason]),
+          paragraph(DROPPED[notice.kind].result),
+          button('Ver a chave Pix', notice.screenUrl),
+        ],
+        security: 'Se tiver dúvidas sobre o motivo, escreva para suporte@kore.com.br.',
+        footer: FOOTER.systemCanceled,
       };
     case 'change_canceled':
       return {

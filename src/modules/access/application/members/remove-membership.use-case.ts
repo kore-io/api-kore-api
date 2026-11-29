@@ -29,6 +29,7 @@ import {
 } from '@/modules/access/application/ports/wedding-write-state.port';
 import { requireNoRecentAccessChange } from '@/modules/access/domain/members/recent-access-change';
 import { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
+import { DropLeavingOwnerPixKey } from '@/modules/gifts/application/pix-key/drop-leaving-owner-pix-key.use-case';
 
 /**
  * Encerra um vínculo e corta o acesso na hora (RN06, RN07 e RN10 de Papéis). O
@@ -46,6 +47,7 @@ export class RemoveMembership {
     @Inject(COLLABORATION_NOTICE_MAILER) private readonly mailer: CollaborationNoticeMailer,
     @Inject(AFTER_COMMIT) private readonly afterCommit: AfterCommit,
     @Inject(WEDDING_WRITE_STATE) private readonly writeState: WeddingWriteState,
+    private readonly pixKeys: DropLeavingOwnerPixKey,
   ) {}
 
   async execute({
@@ -102,6 +104,9 @@ export class RemoveMembership {
       (await this.writeState.blockOf({ userId, weddingId })) !== 'blocked'
         ? await this.store.plannerLeftNotices({ weddingId, userId })
         : [];
+    // Quem sai leva o pedido da chave Pix que fez (Chave Pix do casal RN11), na
+    // mesma transação e ainda como pessoa dona.
+    if (leaving && target.role === 'owner') await this.pixKeys.execute({ weddingId, userId, now });
     await this.store.remove({ membershipId, removedByUserId: userId, now });
     if (leaving && target.role === 'owner') await this.store.releasePartnerLogin({ weddingId });
     // Notificações da cerimonialista RN04: o dono removeu a colaboradora; quando

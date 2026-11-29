@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
+import { DropPixKeyBySystem } from '@/modules/gifts/application/pix-key/drop-pix-key-by-system.use-case';
 import {
   REFUND_QUEUE,
   type RefundQueue,
@@ -27,6 +28,7 @@ export class BlockWedding {
     private readonly transaction: BackofficeTransaction,
     @Inject(WEDDING_BLOCKS) private readonly blocks: WeddingBlocks,
     @Inject(REFUND_QUEUE) private readonly queue: RefundQueue,
+    private readonly pixKeys: DropPixKeyBySystem,
   ) {}
 
   block({
@@ -45,6 +47,9 @@ export class BlockWedding {
     return this.transaction.run(async () => {
       const result = await this.blocks.block({ weddingId, byUserId, reason, ipHash, now });
       if (result !== 'blocked') return result;
+      // O pedido da chave Pix cai: congelar entregaria a chave de um invasor no
+      // desbloqueio (Chave Pix do casal RN11).
+      await this.pixKeys.execute({ weddingId, reason: 'blocked', now });
       for (const paymentId of await this.blocks.pendingPaymentIds({ weddingId }))
         this.transaction.schedule(() => this.queue.enqueueCancel({ paymentId }));
       return result;

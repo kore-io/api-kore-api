@@ -10,6 +10,12 @@ export interface AccessEmailChangeInput {
   reason: string;
   ipHash: string | null;
   now: Date;
+  /**
+   * Chamado na mesma transação, depois de gravada a troca, com os casamentos em
+   * que a pessoa é dona ativa, já travados em ordem de id (Chave Pix do casal
+   * RN05 e RN11).
+   */
+  onChanged: (input: { weddingIds: string[] }) => Promise<void>;
 }
 
 export type AccessEmailChangeResult =

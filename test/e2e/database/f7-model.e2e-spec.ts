@@ -526,6 +526,57 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
         );
     });
 
+    const dropAll = (weddingId: string) =>
+      [
+        "SELECT * FROM drop_pix_key_pending($1, 'blocked', NULL, now(), $2)",
+        [weddingId, uuidV7()],
+      ] as const;
+    const dropMine = (weddingId: string) =>
+      ['SELECT kind FROM drop_my_pix_key_pending($1, now(), $2)', [weddingId, uuidV7()]] as const;
+
+    it('RN11 - pelo app, o pedido só cai por quem o fez, como pessoa dona; a queda pelo sistema não é do app', async () => {
+      const s = await withRequest();
+      const marcos = (await db.user.create({ data: { email: `${randomUUID()}@kore.local` } })).id;
+      await db.membership.create({
+        data: { weddingId: s.weddingId, userId: marcos, role: 'owner' },
+      });
+      await db.pixKey.update({ where: { id: s.pending.id }, data: { requestedByUserId: ana } });
+      const { weddingId: theirs } = await seedWedding({ db, ownerId: stranger });
+      await pixKey(theirs, {
+        kind: 'first',
+        status: 'pending_confirmation',
+        confirmTokenHash: randomUUID(),
+        confirmExpiresAt: new Date(Date.now() + HOUR),
+        confirmedAt: null,
+        activeFrom: null,
+        requestedByUserId: ana,
+      });
+
+      // A colaboradora, quem é de fora e a outra pessoa dona (não pediu): nada cai.
+      for (const userId of [juliana, stranger, marcos])
+        await as(userId, async () => {
+          expect((await run(dropMine(s.weddingId))).rows).toEqual([]);
+          const [sql, params] = dropAll(s.weddingId);
+          await rejects(sql, [...params], DENIED);
+        });
+      await as(ana, async () => {
+        // Um casamento de que não é dona, mesmo com um pedido no nome dela.
+        expect((await run(dropMine(theirs))).rows).toEqual([]);
+        const [sql, params] = dropAll(s.weddingId);
+        await rejects(sql, [...params], DENIED);
+        expect((await run(dropMine(s.weddingId))).rows).toEqual([{ kind: 'change' }]);
+      });
+      await asParty(s.weddingId, s.rocha, async () => {
+        for (const [sql, params] of [dropMine(s.weddingId), dropAll(s.weddingId)])
+          await rejects(sql, [...params], DENIED);
+      });
+      for (const staff of [admin, support])
+        await asSupport(staff, s.weddingId, async () => {
+          for (const [sql, params] of [dropMine(s.weddingId), dropAll(s.weddingId)])
+            await rejects(sql, [...params], DENIED);
+        });
+    });
+
     it('RN16 - as funções internas não são do app, e o grupo e o suporte não executam nenhuma', async () => {
       const s = await withRequest();
       const internal = [

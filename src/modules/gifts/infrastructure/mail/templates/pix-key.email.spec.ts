@@ -134,4 +134,57 @@ describe('Os e-mails da chave Pix do casal (RN10 e RN14; decisões 380 e 383)', 
     expect(confirm.text).toContain(`Cancelar a troca: ${cancelUrl}`);
     expect(confirm.html).toContain('href="http://app/cancelar-troca-pix#t=x"');
   });
+
+  const REASONS = {
+    blocked: 'O site de vocês foi bloqueado.',
+    deletion_scheduled: 'A exclusão do casamento foi agendada.',
+    requester_removed: 'Quem fez o pedido não está mais no casamento no Kore.',
+    access_email_changed: 'O suporte trocou o e-mail de acesso de uma das pessoas do casal.',
+  } as const;
+  const RESULTS = [
+    [
+      'change',
+      'Troca da chave Pix cancelada',
+      'Por isso, a troca da chave Pix foi cancelada. A chave atual continua valendo.',
+    ],
+    [
+      'first',
+      'Cadastro da chave Pix cancelado',
+      'Por isso, o cadastro da chave Pix foi cancelado.',
+    ],
+    [
+      'holder',
+      'Mudança na chave Pix cancelada',
+      'Por isso, a mudança foi cancelada. O nome e a cidade atuais continuam.',
+    ],
+  ] as const;
+
+  it.each(RESULTS)(
+    'RN11 e RN14 - e-mail 7 do pedido %s: o assunto, o motivo em palavras e o que a queda desfez',
+    (kind, subject, result) => {
+      for (const [reason, words] of Object.entries(REASONS)) {
+        const message = pixKeyEmail({
+          notice: {
+            ...common,
+            email: 'system_canceled',
+            kind,
+            reason: reason as keyof typeof REASONS,
+            screenUrl,
+          },
+        });
+        expect(message.subject).toBe(subject);
+        expect(message.html).toContain('>Veja o motivo neste e-mail.</span>');
+        expect(message.text).toContain(`${words}\n\n${result}`);
+        expect(message.text).toContain(`Ver a chave Pix: ${screenUrl}`);
+        expect(message.text).toContain(
+          'Se tiver dúvidas sobre o motivo, escreva para suporte@kore.com.br.',
+        );
+        expect(
+          message.text.endsWith(
+            `${FOOTER} um pedido sobre a chave Pix dos presentes foi cancelado no Kore.`,
+          ),
+        ).toBe(true);
+      }
+    },
+  );
 });
