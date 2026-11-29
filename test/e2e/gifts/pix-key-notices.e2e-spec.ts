@@ -105,7 +105,9 @@ describe('Chave Pix do casal: a caixa de saída dos avisos (banco real)', () => 
     ]);
     for (const notice of waiting) {
       const stored = notice.messageEncrypted!;
-      for (const secret of [data.key, c.ana.email, c.marcos.email, 'cancelar-troca-pix', 'Ana'])
+      // Trechos com espaço ou arroba, ou longos: o texto cifrado é aleatório, e três
+      // letras apareceriam nele ao acaso.
+      for (const secret of [data.key, c.ana.email, c.marcos.email, data.holderName])
         expect(stored).not.toContain(secret);
     }
 
