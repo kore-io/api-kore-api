@@ -16,6 +16,8 @@ const RESIZE_TIMEOUT_SECONDS = 5;
 const SEARCH_TIMEOUT_MS = 3000;
 /** No máximo 2 leituras por instância, em fila: cada uma ocupa um núcleo. */
 const MAX_CONCURRENT = 2;
+/** O teto de memória da thread: sem ele, ela poderia crescer até o limite do processo. */
+const WORKER_MAX_HEAP_MB = 256;
 
 /** O corpo da thread: o jsQR sobre os pixels, e o texto de volta. */
 const SEARCH_SOURCE = `
@@ -82,6 +84,7 @@ export class JsqrPixQrImageReader implements PixQrImageReader {
         eval: true,
         // Sem as opções do processo (inspeção, --env-file): a thread só procura o QR.
         execArgv: [],
+        resourceLimits: { maxOldGenerationSizeMb: WORKER_MAX_HEAP_MB },
         workerData: { library: require.resolve('jsqr'), pixels: pixels.buffer, width, height },
         transferList: [pixels.buffer],
       });

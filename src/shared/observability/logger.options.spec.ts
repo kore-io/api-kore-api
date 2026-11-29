@@ -155,8 +155,9 @@ describe('REDACTED_PATHS', () => {
     });
     const logger = pino({ redact: { paths: REDACTED_PATHS } }, stream);
 
+    // O corpo da prévia e o da resposta da leitura do QR.
     logger.info(
-      { body: { pixKey: 'ana@kore.com.br', copyPaste: '00020126br', holderName: 'Ana Moreira' } },
+      { body: { key: 'ana@kore.com.br', copyPaste: '00020126br', holderName: 'Ana Moreira' } },
       'x',
     );
 
