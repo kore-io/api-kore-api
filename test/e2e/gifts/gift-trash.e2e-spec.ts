@@ -298,6 +298,18 @@ describe('Lista de presentes: a lixeira (banco real)', () => {
     );
   });
 
+  it('RN04 - quem é de fora não restaura: o casamento não existe, e o presente fica na lixeira', async () => {
+    const { weddingId, ana } = await couple();
+    const gift = await create(ana.cookie, weddingId, 'Um');
+    await remove(ana.cookie, weddingId, gift.id).expect(204);
+    const stranger = await signedInUser({ app });
+
+    const refused = await restore(stranger.cookie, weddingId, gift.id).expect(404);
+
+    expect(refused.body.error).toBe('WEDDING_NOT_FOUND');
+    expect(await trash(ana.cookie, weddingId)).toHaveLength(1);
+  });
+
   it('RN09 e Backoffice - acesso RN08 - bloqueado, exclusão agendada e Ver como o casal não removem nem restauram', async () => {
     const { weddingId, ana } = await couple();
     const gift = await create(ana.cookie, weddingId, 'Um');
