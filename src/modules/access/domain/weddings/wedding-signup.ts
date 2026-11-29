@@ -81,6 +81,9 @@ export const RESERVED_SLUG_LIST = [
   'sessao-expirada',
   // Link do e-mail da chave Pix, fora da área do cerimonialista (PAYOUT_DATA_PATH).
   'dados-para-receber',
+  // Links dos e-mails da chave Pix do casal (decisão 381(11)).
+  'chave-pix',
+  'cancelar-troca-pix',
   // Marca e técnicos do bundle.
   'kore',
   'www',

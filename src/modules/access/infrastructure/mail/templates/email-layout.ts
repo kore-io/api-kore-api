@@ -13,7 +13,7 @@ export function escapeHtml({ text }: { text: string }): string {
 }
 
 export interface EmailBlock {
-  kind: 'paragraph' | 'highlight' | 'button' | 'quote';
+  kind: 'paragraph' | 'highlight' | 'button' | 'link' | 'quote';
   text: string;
   href?: string;
 }
@@ -40,6 +40,10 @@ export function renderEmailHtml({
       if (block.kind === 'button') {
         const href = escapeHtml({ text: block.href ?? '' });
         return `<p style="margin:24px 0"><a href="${href}" style="display:inline-block;padding:12px 24px;border-radius:8px;background:${EMAIL_THEME.buttonBackground};color:${EMAIL_THEME.buttonText};text-decoration:none">${text}</a></p>`;
+      }
+      if (block.kind === 'link') {
+        const href = escapeHtml({ text: block.href ?? '' });
+        return `<p style="margin:0 0 16px"><a href="${href}" style="color:${EMAIL_THEME.text}">${text}</a></p>`;
       }
       return `<p style="margin:0 0 16px">${text}</p>`;
     })

@@ -4,26 +4,10 @@ import {
   SUPPORT_LINE,
   type EmailBlock,
 } from '@/modules/access/infrastructure/mail/templates/email-layout';
+import { formatDayAndHour } from '@/shared/kernel/time/day-and-hour';
 
+/** Os e-mails da chave do indicador usam o fuso de São Paulo. */
 const TIMEZONE = 'America/Sao_Paulo';
-
-/** "28 de set. às 14h" (ou "às 14h30"), no fuso de São Paulo. */
-export function formatDayAndHour(at: Date): string {
-  const day = new Intl.DateTimeFormat('pt-BR', {
-    day: 'numeric',
-    month: 'short',
-    timeZone: TIMEZONE,
-  }).format(at);
-  const [hour, minute] = new Intl.DateTimeFormat('pt-BR', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone: TIMEZONE,
-  })
-    .format(at)
-    .split(':');
-  return `${day} às ${Number(hour)}h${minute === '00' ? '' : minute}`;
-}
 
 /**
  * Cada e-mail da chave tem a sua linha de segurança e o seu rodapé (decisão
@@ -136,7 +120,7 @@ export function pixKeyChangeConfirmedEmail({
       { kind: 'paragraph', text: hello(firstName) },
       {
         kind: 'paragraph',
-        text: `A nova chave Pix ${keyMasked} vale a partir de ${formatDayAndHour(activeFrom)}. Até lá, os repasses ficam em espera.`,
+        text: `A nova chave Pix ${keyMasked} vale a partir de ${formatDayAndHour({ at: activeFrom, timezone: TIMEZONE })}. Até lá, os repasses ficam em espera.`,
       },
       { kind: 'button', text: 'Ver dados para receber', href: url },
     ],

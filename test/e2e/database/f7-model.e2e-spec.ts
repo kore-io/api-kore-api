@@ -323,6 +323,170 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
         await rejects('SELECT 1 FROM pix_key_cancel_tokens', [], DENIED);
       });
     });
+
+    it('RN12 - a sessão de Admin encerrada, ou de outro casamento, não lê a chave', async () => {
+      const { weddingId } = await scenario();
+      await pixKey(weddingId);
+      const { weddingId: other } = await scenario();
+      await pixKey(other);
+      const session = (wedding: string, endedAt: Date | null) =>
+        db.supportSession.create({
+          data: {
+            id: uuidV7(),
+            adminUserId: admin,
+            weddingId: wedding,
+            reason: 'Casal não achou a chave Pix.',
+            startedAt: new Date(),
+            lastSeenAt: new Date(),
+            endedAt,
+            endReason: endedAt ? 'exit' : null,
+          },
+        });
+      const ended = await session(weddingId, new Date());
+      const elsewhere = await session(other, null);
+
+      for (const { id } of [ended, elsewhere]) {
+        await transaction(
+          { 'app.wedding_id': weddingId, 'app.support_session_id': id },
+          'kore_support',
+          async () => {
+            expect((await api.query('SELECT id FROM pix_keys')).rows).toEqual([]);
+          },
+        );
+      }
+    });
+  });
+
+  describe('Funções da chave: a barreira de dentro (RN01 e RN16)', () => {
+    const REFUSED = /pix key cancel token refused/;
+    const request = (weddingId: string) =>
+      [
+        `SELECT result FROM request_wedding_pix_key($1, $2, false, 'email', 'cifrado', $3,
+           'x***@a.bc', 'Fulano', 'Campinas', $4, now() + interval '30 minutes', now(), $5)`,
+        [uuidV7(), weddingId, `hash-${randomUUID()}`, randomUUID(), uuidV7()],
+      ] as const;
+    const confirm = (weddingId: string, tokenHash: string) =>
+      [
+        'SELECT result FROM confirm_wedding_pix_key($1, $2, now(), $3)',
+        [weddingId, tokenHash, uuidV7()],
+      ] as const;
+    const token = (weddingId: string, pixKeyId: string, userId: string) =>
+      [
+        'SELECT add_pix_key_cancel_token($1, $2, $3, $4, $5, now())',
+        [uuidV7(), weddingId, pixKeyId, userId, randomUUID()],
+      ] as const;
+    const view = (weddingId: string) =>
+      [
+        'SELECT key_masked FROM member_pix_key_view($1, now()) WHERE key_masked IS NOT NULL',
+        [weddingId],
+      ] as const;
+    const lock = (weddingId: string) =>
+      ['SELECT cause FROM my_pix_key_access_lock($1, now(), true)', [weddingId]] as const;
+
+    const run = ([sql, params]: readonly [string, readonly unknown[]]) =>
+      api.query<Record<string, string>>(sql, [...params]);
+    const result = async (call: readonly [string, readonly unknown[]]) =>
+      (await run(call)).rows[0]?.result;
+
+    /** O casamento com a chave ativa, um pedido de Ana esperando o link e uma trava. */
+    async function withRequest() {
+      const s = await scenario();
+      const active = await pixKey(s.weddingId);
+      const tokenHash = randomUUID();
+      const pending = await pixKey(s.weddingId, {
+        kind: 'change',
+        status: 'pending_confirmation',
+        confirmTokenHash: tokenHash,
+        confirmExpiresAt: new Date(Date.now() + HOUR),
+        confirmedAt: null,
+        activeFrom: null,
+      });
+      // Uma pessoa dona que saiu agora: a trava existe para quem pode vê-la.
+      const former = await db.user.create({ data: { email: `${randomUUID()}@kore.local` } });
+      await db.membership.create({
+        data: { weddingId: s.weddingId, userId: former.id, role: 'owner', removedAt: new Date() },
+      });
+      return { ...s, active, pending, tokenHash };
+    }
+
+    it('RN01 - a colaboradora e quem é de fora não pedem, não confirmam, não criam link e não veem a trava', async () => {
+      const s = await withRequest();
+
+      for (const userId of [juliana, stranger])
+        await as(userId, async () => {
+          expect(await result(request(s.weddingId))).toBe('not_owner');
+          expect(await result(confirm(s.weddingId, s.tokenHash))).toBe('not_owner');
+          const [sql, params] = token(s.weddingId, s.pending.id, ana);
+          await rejects(sql, [...params], REFUSED);
+          expect((await run(lock(s.weddingId))).rows).toEqual([]);
+        });
+      // A leitura mascarada é da colaboradora; de fora, nada.
+      await as(juliana, async () => expect((await run(view(s.weddingId))).rowCount).toBe(1));
+      await as(stranger, async () => expect((await run(view(s.weddingId))).rows).toEqual([]));
+      // A pessoa dona passa pelas mesmas chamadas.
+      await as(ana, async () => {
+        expect((await run(lock(s.weddingId))).rows).toEqual([{ cause: 'owners' }]);
+        await run(token(s.weddingId, s.pending.id, ana));
+        expect(await result(confirm(s.weddingId, s.tokenHash))).toBe('recent_access_change');
+      });
+    });
+
+    it('RN16 - ser dona de um casamento não abre o de outro, e o link só vai a uma pessoa dona, de um pedido em andamento', async () => {
+      const s = await withRequest();
+      const marcos = (await db.user.create({ data: { email: `${randomUUID()}@kore.local` } })).id;
+      const { weddingId: theirs } = await seedWedding({ db, ownerId: marcos });
+      const tokenHash = randomUUID();
+      const foreign = await pixKey(theirs, {
+        kind: 'first',
+        status: 'pending_confirmation',
+        confirmTokenHash: tokenHash,
+        confirmExpiresAt: new Date(Date.now() + HOUR),
+        confirmedAt: null,
+        activeFrom: null,
+      });
+
+      await as(ana, async () => {
+        expect(await result(request(theirs))).toBe('not_owner');
+        expect(await result(confirm(theirs, tokenHash))).toBe('not_owner');
+        expect((await run(view(theirs))).rows).toEqual([]);
+        expect((await run(lock(theirs))).rows).toEqual([]);
+        for (const [sql, params] of [
+          token(theirs, foreign.id, marcos),
+          token(s.weddingId, foreign.id, ana),
+          token(s.weddingId, s.pending.id, juliana),
+          token(s.weddingId, s.pending.id, marcos),
+          token(s.weddingId, s.active.id, ana),
+        ])
+          await rejects(sql, [...params], REFUSED);
+      });
+    });
+
+    it('RN16 - as funções internas não são do app, e o grupo e o suporte não executam nenhuma', async () => {
+      const s = await withRequest();
+      const internal = [
+        ['SELECT activate_due_pix_key($1, now(), $2)', [s.weddingId, uuidV7()]],
+        ['SELECT * FROM pix_key_access_lock($1, now(), true)', [s.weddingId]],
+        [
+          'SELECT open_shared_pix_key_alert($1, $2, now(), $3)',
+          [s.weddingId, s.active.keyHash, uuidV7()],
+        ],
+      ] as const;
+      const appCalls = [
+        request(s.weddingId),
+        confirm(s.weddingId, s.tokenHash),
+        token(s.weddingId, s.pending.id, ana),
+        view(s.weddingId),
+        lock(s.weddingId),
+      ];
+      const denied = async (calls: readonly (readonly [string, readonly unknown[]])[]) => {
+        for (const [sql, params] of calls) await rejects(sql, [...params], DENIED);
+      };
+
+      for (const userId of [ana, juliana]) await as(userId, () => denied(internal));
+      await asParty(s.weddingId, s.rocha, () => denied([...internal, ...appCalls]));
+      for (const staff of [admin, support])
+        await asSupport(staff, s.weddingId, () => denied([...internal, ...appCalls]));
+    });
   });
 
   describe('Lista de presentes', () => {

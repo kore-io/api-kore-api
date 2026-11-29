@@ -1,4 +1,9 @@
 import {
+  PIX_KEY_CANCEL_PATH,
+  PIX_KEY_CONFIRM_PATH,
+  PIX_KEY_SCREEN_PATH,
+} from '@/modules/gifts/domain/pix-key-links';
+import {
   BRAZILIAN_STATES,
   cleanText,
   isValidSlugFormat,
@@ -99,6 +104,9 @@ describe('isReservedSlug (Dados básicos RN07; decisão 205, D19)', () => {
       PLANNER_COMMISSIONS_PATH,
       PLANNER_NOTIFICATION_SETTINGS_PATH,
       plannerWeddingPath('w'),
+      PIX_KEY_CONFIRM_PATH,
+      PIX_KEY_CANCEL_PATH,
+      PIX_KEY_SCREEN_PATH,
     ];
     const roots = paths.map((path) => new URL(path, 'http://app').pathname.split('/')[1] ?? '');
     expect(roots.filter((slug) => !isReservedSlug({ slug }))).toEqual([]);

@@ -28,3 +28,37 @@ export class PixQrInvalidErrorBody {
   @ApiProperty({ enum: ['PIX_QR_INVALID'] }) error: 'PIX_QR_INVALID';
   @ApiProperty() message: string;
 }
+
+export class WeddingPixKeyPendingErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['PIX_KEY_CHANGE_PENDING'] }) error: 'PIX_KEY_CHANGE_PENDING';
+  @ApiProperty() message: string;
+  @ApiProperty({ format: 'date-time' }) requestedAt: string;
+  /** Só na troca já confirmada: quando a chave nova vale. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) activeFrom: string | null;
+}
+
+export class WeddingPixKeyLockedErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['RECENT_ACCESS_CHANGE'] }) error: 'RECENT_ACCESS_CHANGE';
+  @ApiProperty() message: string;
+  @ApiProperty({ format: 'date-time' }) availableAt: string;
+  /** O e-mail de acesso trocado, ou a entrada ou saída de uma pessoa do casal. */
+  @ApiProperty({ enum: ['access_email', 'owners'] }) cause: 'access_email' | 'owners';
+}
+
+export class WeddingPixKeyNotFoundErrorBody {
+  static readonly status = 404;
+  @ApiProperty({ enum: [404] }) statusCode: 404;
+  @ApiProperty({ enum: ['PIX_KEY_NOT_FOUND'] }) error: 'PIX_KEY_NOT_FOUND';
+  @ApiProperty() message: string;
+}
+
+export class WeddingPixKeyLinkExpiredErrorBody {
+  static readonly status = 410;
+  @ApiProperty({ enum: [410] }) statusCode: 410;
+  @ApiProperty({ enum: ['PIX_KEY_LINK_EXPIRED'] }) error: 'PIX_KEY_LINK_EXPIRED';
+  @ApiProperty() message: string;
+}

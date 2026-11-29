@@ -45,6 +45,8 @@ describe('Chave Pix no formato do DICT (Chave Pix do casal RN02 e RN16; Repasse 
     ['(19) 89999-3310', '11 dígitos sem o 9'],
     ['+55 19 3234-5678', 'fixo com +55'],
     ['(10) 99999-3310', 'DDD com zero'],
+    ['(23) 99999-3310', 'DDD que não existe'],
+    ['(52) 99999-3310', 'DDD que não existe'],
     ['99999-3310', 'sem DDD'],
     ['199999933100', '12 dígitos'],
     ['+19999993310', '"+" sem o 55'],
