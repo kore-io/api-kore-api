@@ -85,6 +85,11 @@ export class TrashItemNotFoundError extends Error {
   override name = 'TrashItemNotFoundError';
 }
 
+/** A lista para onde o presente voltaria está cheia (409 GIFT_LIMIT_REACHED; Lixeira RN01). */
+export class TrashSourceFullError extends Error {
+  override name = 'TrashSourceFullError';
+}
+
 /** Mais de 1.000 convidados na importação (422 TOO_MANY_GUESTS; Importação RN10). */
 export class TooManyGuestsError extends Error {
   override name = 'TooManyGuestsError';

@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   GoneException,
   HttpException,
   HttpStatus,
@@ -9,6 +10,7 @@ import {
 import { toHttpError as toAccessHttpError } from '@/modules/access/presentation/errors/access-http-errors';
 import {
   GiftFieldsInvalidError,
+  GiftHasDeclarationsError,
   GiftImageNotFoundError,
   GiftLimitReachedError,
   GiftNotFoundError,
@@ -42,6 +44,12 @@ export function toHttpError(error: unknown): unknown {
       statusCode: 404,
       error: 'IMAGE_NOT_FOUND',
       message: 'Image not found or not ready.',
+    });
+  if (error instanceof GiftHasDeclarationsError)
+    return new ForbiddenException({
+      statusCode: 403,
+      error: 'GIFT_HAS_DECLARATIONS',
+      message: 'Only the couple can remove a declared gift.',
     });
   if (error instanceof GiftLimitReachedError)
     return new ConflictException({

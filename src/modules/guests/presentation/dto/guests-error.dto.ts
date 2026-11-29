@@ -133,3 +133,11 @@ export class NothingToExportErrorBody {
   @ApiProperty({ enum: ['NOTHING_TO_EXPORT'] }) error: 'NOTHING_TO_EXPORT';
   @ApiProperty() message: string;
 }
+
+/** Restaurar um presente com a lista cheia (Lista de presentes RN03). */
+export class TrashGiftLimitErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['GIFT_LIMIT_REACHED'] }) error: 'GIFT_LIMIT_REACHED';
+  @ApiProperty() message: string;
+}

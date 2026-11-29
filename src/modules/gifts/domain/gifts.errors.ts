@@ -72,6 +72,11 @@ export class GiftNotFoundError extends Error {
   override name = 'GiftNotFoundError';
 }
 
+/** A colaboradora não remove presente com informados (RN07). */
+export class GiftHasDeclarationsError extends Error {
+  override name = 'GiftHasDeclarationsError';
+}
+
 /** A lista chegou a 100, contando os encerrados (RN03). */
 export class GiftLimitReachedError extends Error {
   override name = 'GiftLimitReachedError';

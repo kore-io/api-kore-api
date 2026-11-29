@@ -139,6 +139,18 @@ describe('Lista de presentes (banco real)', () => {
   const unusedSince = async (id: string) =>
     (await db.siteImage.findUniqueOrThrow({ where: { id } })).unusedSince;
 
+  /** A limpeza diária de imagens, só neste casamento, 30 dias à frente. */
+  async function cleanNow(weddingId: string) {
+    const cleanup = worker.get<SiteImageCleanup>(SITE_IMAGE_CLEANUP);
+    const candidates = cleanup.weddingsWithCandidates.bind(cleanup);
+    jest
+      .spyOn(cleanup, 'weddingsWithCandidates')
+      .mockImplementationOnce(async (args) =>
+        (await candidates(args)).filter((candidate) => candidate === weddingId),
+      );
+    await worker.get(CleanSiteImages).execute({ now: new Date(Date.now() + 30 * 24 * HOUR) });
+  }
+
   describe('O presente (RN01)', () => {
     it('RN01 e RN05 - o item entra no fim da lista; a cota guarda as sugestões em ordem', async () => {
       const { weddingId, ana } = await couple();
@@ -236,6 +248,13 @@ describe('Lista de presentes (banco real)', () => {
       );
 
       expect(max).toMatchObject({ title: 'Máximo <b>', description: null });
+      // O título é de uma linha; a descrição guarda as quebras.
+      const lines = await create(
+        ana.cookie,
+        weddingId,
+        item('Jogo\nde\tpanelas', { description: 'Inox\n5 peças' }),
+      );
+      expect(lines).toMatchObject({ title: 'Jogo de panelas', description: 'Inox\n5 peças' });
     });
 
     it('RN01 - o item vira cota sem mudar o informado; a volta pede o valor', async () => {
@@ -338,7 +357,9 @@ describe('Lista de presentes (banco real)', () => {
       const url = (gift: Gift, action: string) => `${base(weddingId)}/${gift.id}/${action}`;
 
       const closed = await send('post', url(coffee, 'close'), juliana.cookie).expect(200);
-      await send('post', url(coffee, 'close'), juliana.cookie).expect(200);
+      const again = await send('post', url(coffee, 'close'), juliana.cookie).expect(200);
+      // Encerrar de novo não muda a data.
+      expect(again.body.closedAt).toBe(closed.body.closedAt);
       const moved = await send('post', url(pots, 'move'), juliana.cookie, {
         direction: 'down',
       }).expect(200);
@@ -387,18 +408,32 @@ describe('Lista de presentes (banco real)', () => {
         enabled: false,
         content: { items: [] },
       }).expect(200);
-      const cleanup = worker.get<SiteImageCleanup>(SITE_IMAGE_CLEANUP);
-      const candidates = cleanup.weddingsWithCandidates.bind(cleanup);
-      jest
-        .spyOn(cleanup, 'weddingsWithCandidates')
-        .mockImplementationOnce(async (args) =>
-          (await candidates(args)).filter((candidate) => candidate === weddingId),
-        );
-      await worker.get(CleanSiteImages).execute({ now: new Date(Date.now() + 30 * 24 * HOUR) });
+      await cleanNow(weddingId);
 
       for (const id of [shown, trashed]) expect(await unusedSince(id)).toBeNull();
       // A que ninguém usa saiu na mesma rodada.
       expect(await db.siteImage.count({ where: { id: replaced } })).toBe(0);
+    });
+
+    it('RN02 - o presente criado já com a foto a põe em uso: a limpeza diária não a apaga', async () => {
+      const { weddingId, ana } = await couple();
+      const image = await readyImage(weddingId);
+      await create(ana.cookie, weddingId, item('Panelas', { imageId: image }));
+
+      await cleanNow(weddingId);
+
+      expect(await unusedSince(image)).toBeNull();
+    });
+
+    it('RN05 - o presente novo vai depois de todos, também dos que estão na lixeira', async () => {
+      const { weddingId, ana } = await couple();
+      await create(ana.cookie, weddingId, item('Um'));
+      const trashed = await create(ana.cookie, weddingId, item('Dois'));
+      await db.gift.update({ where: { id: trashed.id }, data: { deletedAt: new Date() } });
+
+      const next = await create(ana.cookie, weddingId, item('Três'));
+
+      expect(next.position).toBeGreaterThan(trashed.position);
     });
 
     it('RN02 - trocar e remover a foto solta a anterior; foto de outro casamento ou ainda não pronta, IMAGE_NOT_FOUND', async () => {

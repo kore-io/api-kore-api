@@ -17,10 +17,12 @@ import {
   WeddingStatsRecomputeProcessor,
   WeddingStatsRecomputeScheduler,
 } from './infrastructure/jobs/wedding-stats-recompute.job';
+import { TrashSourcesModule } from './trash-sources.module';
 
 /** Rotinas do contexto Convidados, do lado do worker. */
 @Module({
   imports: [
+    TrashSourcesModule,
     BullModule.registerQueue({ name: WEDDING_STATS_RECOMPUTE_QUEUE }, { name: TRASH_PURGE_QUEUE }),
     // O log da aplicação pela conexão do backoffice (registro da execução).
     LogsWorkerModule,

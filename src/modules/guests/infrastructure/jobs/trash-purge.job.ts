@@ -2,8 +2,10 @@ import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullm
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { upsertDailyScheduler } from '@/shared/jobs/daily-scheduler';
-import type { PurgeCounts } from '@/modules/guests/application/ports/trash-purge.port';
-import { PurgeTrash } from '@/modules/guests/application/trash/purge-trash.use-case';
+import {
+  PurgeTrash,
+  type TrashPurgeResult,
+} from '@/modules/guests/application/trash/purge-trash.use-case';
 
 export const TRASH_PURGE_QUEUE = 'trash-purge';
 export const TRASH_PURGE_SCHEDULER_ID = 'purge-trash';
@@ -19,10 +21,10 @@ export class TrashPurgeProcessor extends WorkerHost {
     super();
   }
 
-  async process(): Promise<PurgeCounts> {
+  async process(): Promise<TrashPurgeResult> {
     const counts = await this.purge.execute({ now: new Date() });
     logger.log(
-      `Expurgo: ${counts.parties} grupos, ${counts.guests} convidados e ${counts.tags} tags.`,
+      `Expurgo: ${counts.parties} grupos, ${counts.guests} convidados, ${counts.tags} tags e ${counts.gifts ?? 0} presentes.`,
     );
     return counts;
   }

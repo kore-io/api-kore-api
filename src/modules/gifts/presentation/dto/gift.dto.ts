@@ -15,6 +15,7 @@ import {
   Min,
 } from 'class-validator';
 import { OptionalNotNull } from '@/shared/http/optional-not-null';
+import { cleanLine } from '@/shared/kernel/text/clean-line';
 import { normalizeSiteText } from '@/modules/site/domain/site-sections';
 import { SiteImageRefResponse } from '@/modules/site/presentation/dto/site.dto';
 import type { GiftList } from '@/modules/gifts/application/gift-list/list-gifts.use-case';
@@ -29,13 +30,13 @@ import {
   type GiftKind,
 } from '@/modules/gifts/domain/gift';
 
-/** Texto puro, nas regras das seções (RN01; Seções RN04). */
-const text = ({ value }: TransformFnParams): unknown =>
-  typeof value === 'string' ? normalizeSiteText({ value }) : value;
-/** A descrição em branco é nenhuma. */
-const optionalText = (params: TransformFnParams): unknown => {
-  const value = text(params);
-  return value === '' ? null : value;
+/** Texto puro, nas regras das seções (RN01; Seções RN04): o título numa linha só. */
+const line = ({ value }: TransformFnParams): unknown =>
+  typeof value === 'string' ? cleanLine({ value }) : value;
+/** A descrição guarda as quebras; em branco, é nenhuma. */
+const optionalText = ({ value }: TransformFnParams): unknown => {
+  if (typeof value !== 'string') return value;
+  return normalizeSiteText({ value }) || null;
 };
 
 /** Os campos que criar e editar têm em comum (RN01 e RN02). */
@@ -82,7 +83,7 @@ export class CreateGiftBody extends GiftOptionalFields {
   @ApiProperty({ enum: GIFT_KINDS }) @IsIn(GIFT_KINDS) kind: GiftKind;
 
   @ApiProperty({ example: 'Jogo de panelas', maxLength: GIFT_TITLE_MAX })
-  @Transform(text)
+  @Transform(line)
   @IsString()
   @IsNotEmpty()
   @MaxLength(GIFT_TITLE_MAX)
@@ -97,7 +98,7 @@ export class UpdateGiftBody extends GiftOptionalFields {
   kind?: GiftKind;
 
   @ApiPropertyOptional({ example: 'Jogo de panelas', maxLength: GIFT_TITLE_MAX })
-  @Transform(text)
+  @Transform(line)
   @OptionalNotNull()
   @IsString()
   @IsNotEmpty()

@@ -7,6 +7,7 @@ import type {
   SiteBasicsChanges,
   SiteStore,
 } from '@/modules/site/application/ports/site-store.port';
+import { recalculateImageUsage } from '@/modules/site/infrastructure/persistence/recalculate-image-usage';
 
 /** O endereço repetido bate no índice único (migration weddings). */
 function isSlugTaken(error: unknown): boolean {
@@ -136,24 +137,7 @@ export class PrismaSiteStore implements SiteStore {
     });
   }
 
-  async markImageUsage({
-    weddingId,
-    inUse,
-    now,
-  }: {
-    weddingId: string;
-    inUse: ReadonlySet<string>;
-    now: Date;
-  }): Promise<void> {
-    const ids = [...inUse];
-    const tx = this.tenant.client();
-    await tx.siteImage.updateMany({
-      where: { weddingId, status: 'ready', id: { in: ids }, unusedSince: { not: null } },
-      data: { unusedSince: null },
-    });
-    await tx.siteImage.updateMany({
-      where: { weddingId, status: 'ready', id: { notIn: ids }, unusedSince: null },
-      data: { unusedSince: now },
-    });
+  recalculateImageUsage({ weddingId, now }: { weddingId: string; now: Date }): Promise<void> {
+    return recalculateImageUsage({ client: this.tenant.client(), weddingId, now });
   }
 }

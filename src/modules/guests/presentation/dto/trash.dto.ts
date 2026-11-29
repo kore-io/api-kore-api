@@ -2,10 +2,11 @@ import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsUUID } from 'class-validator';
 import type { RestoreResult } from '@/modules/guests/application/trash/trash.use-cases';
 import type { TrashListRow } from '@/modules/guests/application/ports/trash-store.port';
+import type { TrashSourceRow } from '@/modules/guests/application/trash/trash-sources';
 
 /** Seleção múltipla: até 200 grupos por pedido (contrato). */
 const TRASH_MAX = 200;
-export const TRASH_ITEM_TYPES = ['party', 'guest', 'tag'] as const;
+export const TRASH_ITEM_TYPES = ['party', 'guest', 'tag', 'gift'] as const;
 type TrashItemType = (typeof TRASH_ITEM_TYPES)[number];
 
 const date = { type: String, format: 'date-time' } as const;
@@ -86,7 +87,18 @@ export class TrashTagItem {
   @ApiProperty(purgeDay) purgeAt: string;
 }
 
-@ApiExtraModels(TrashPartyItem, TrashGuestItem, TrashTagItem)
+/** "Presente · {título}" (Lista de presentes RN07). */
+export class TrashGiftItem {
+  @ApiProperty({ enum: ['gift'] }) type: 'gift';
+  id: string;
+  name: string;
+  /** Encerrado: restaurar o devolve aos Encerrados. */
+  closed: boolean;
+  @ApiProperty(date) deletedAt: string;
+  @ApiProperty(purgeDay) purgeAt: string;
+}
+
+@ApiExtraModels(TrashPartyItem, TrashGuestItem, TrashTagItem, TrashGiftItem)
 export class TrashListResponse {
   /** Do mais novo para o mais antigo (RN08). */
   @ApiProperty({
@@ -96,13 +108,18 @@ export class TrashListResponse {
         { $ref: getSchemaPath(TrashPartyItem) },
         { $ref: getSchemaPath(TrashGuestItem) },
         { $ref: getSchemaPath(TrashTagItem) },
+        { $ref: getSchemaPath(TrashGiftItem) },
       ],
       discriminator: { propertyName: 'type' },
     },
   })
-  data: (TrashPartyItem | TrashGuestItem | TrashTagItem)[];
+  data: (TrashPartyItem | TrashGuestItem | TrashTagItem | TrashGiftItem)[];
 
-  static from({ rows }: { rows: (TrashListRow & { purgeAt: string })[] }): TrashListResponse {
+  static from({
+    rows,
+  }: {
+    rows: ((TrashListRow | TrashSourceRow) & { purgeAt: string })[];
+  }): TrashListResponse {
     return { data: rows.map((row) => ({ ...row, deletedAt: row.deletedAt.toISOString() })) };
   }
 }
@@ -123,6 +140,8 @@ export class RestoreTrashItemResponse {
   name: string;
   /** Só quando o grupo voltou junto com o convidado. */
   @ApiProperty({ type: RestoredPartyRef, required: false }) restoredParty?: RestoredPartyRef;
+  /** Só no presente: voltou para os Encerrados. */
+  @ApiProperty({ required: false }) closed?: boolean;
 
   static from({ result }: { result: RestoreResult }): RestoreTrashItemResponse {
     return result;

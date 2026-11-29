@@ -4661,6 +4661,9 @@
                       "$ref": "#/components/schemas/TagNameTakenErrorBody"
                     },
                     {
+                      "$ref": "#/components/schemas/TrashGiftLimitErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
                     }
                   ]
@@ -6671,6 +6674,112 @@
           }
         },
         "summary": "Editar: só o que vem muda (RN01 e RN02).",
+        "tags": [
+          "gifts"
+        ]
+      },
+      "delete": {
+        "operationId": "GiftsController_remove_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "giftId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GiftHasDeclarationsErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportSessionEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportReadOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingBlockedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GiftNotFoundErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Remover: para a lixeira por 30 dias (RN07 e RN10).",
         "tags": [
           "gifts"
         ]
@@ -21475,6 +21584,44 @@
           "guests"
         ]
       },
+      "TrashGiftItem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "gift"
+            ]
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "purgeAt": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-06"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "Encerrado: restaurar o devolve aos Encerrados."
+          }
+        },
+        "required": [
+          "type",
+          "deletedAt",
+          "purgeAt",
+          "id",
+          "name",
+          "closed"
+        ]
+      },
       "TrashListResponse": {
         "type": "object",
         "properties": {
@@ -21491,6 +21638,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/TrashTagItem"
+                },
+                {
+                  "$ref": "#/components/schemas/TrashGiftItem"
                 }
               ],
               "discriminator": {
@@ -21528,6 +21678,31 @@
           "message"
         ]
       },
+      "TrashGiftLimitErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "GIFT_LIMIT_REACHED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
       "RestoreTrashItemBody": {
         "type": "object",
         "properties": {
@@ -21535,7 +21710,8 @@
             "enum": [
               "party",
               "guest",
-              "tag"
+              "tag",
+              "gift"
             ],
             "type": "string"
           },
@@ -21571,7 +21747,8 @@
             "enum": [
               "party",
               "guest",
-              "tag"
+              "tag",
+              "gift"
             ],
             "type": "string"
           },
@@ -21582,6 +21759,10 @@
                 "$ref": "#/components/schemas/RestoredPartyRef"
               }
             ]
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "Só no presente: voltou para os Encerrados."
           },
           "id": {
             "type": "string"
@@ -23185,6 +23366,31 @@
             "example": "Jogo de panelas"
           }
         }
+      },
+      "GiftHasDeclarationsErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              403
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "GIFT_HAS_DECLARATIONS"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
       },
       "MoveGiftBody": {
         "type": "object",

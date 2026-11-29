@@ -20,6 +20,8 @@ import {
   WeddingPixKeyActivationProcessor,
   WeddingPixKeyActivationScheduler,
 } from './infrastructure/jobs/pix-key-activation.job';
+import { TrashSourcesModule } from '@/modules/guests/trash-sources.module';
+import { PrismaGiftTrashPurge } from './infrastructure/backoffice/prisma-gift-trash-purge';
 
 /** Rotinas dos presentes, do lado do worker: a ativação e os avisos da chave do casal. */
 @Module({
@@ -27,6 +29,7 @@ import {
     BullModule.registerQueue({ name: WEDDING_PIX_KEY_ACTIVATION_QUEUE }),
     BullModule.registerQueue({ name: PIX_KEY_NOTICES_QUEUE }),
     EmailQueuesModule,
+    TrashSourcesModule,
   ],
   providers: [
     { provide: PIX_KEY_ACTIVATION_STORE, useClass: PrismaPixKeyActivationStore },
@@ -39,6 +42,8 @@ import {
     PixKeyNoticesProcessor,
     PixKeyNoticesScheduler,
     PixKeyNoticeDeliveryHandler,
+    // O expurgo da Lixeira apaga os presentes (Lista de presentes RN07).
+    PrismaGiftTrashPurge,
   ],
 })
 export class GiftsWorkerModule {}

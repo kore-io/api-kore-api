@@ -5,6 +5,7 @@ import type {
   GiftData,
   GiftRow,
   GiftStore,
+  TrashedGift,
 } from '@/modules/gifts/application/ports/gift-store.port';
 
 const SELECT = {
@@ -76,6 +77,26 @@ export class PrismaGiftStore implements GiftStore {
       where: { weddingId, id: giftId },
       data: { closedAt, updatedAt: now },
     });
+  }
+
+  async setDeleted({ weddingId, giftId, deletedAt, now }: Parameters<GiftStore['setDeleted']>[0]) {
+    await this.tenant.client().gift.updateMany({
+      where: { weddingId, id: giftId },
+      data: { deletedAt, updatedAt: now },
+    });
+  }
+
+  async listTrashed({ weddingId }: { weddingId: string }): Promise<TrashedGift[]> {
+    const rows = await this.tenant.client().gift.findMany({
+      where: { weddingId, deletedAt: { not: null } },
+      orderBy: [{ deletedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, title: true, closedAt: true, deletedAt: true },
+    });
+    return rows.map((row) => ({ ...row, deletedAt: row.deletedAt as Date }));
+  }
+
+  countListed({ weddingId }: { weddingId: string }): Promise<number> {
+    return this.tenant.client().gift.count({ where: { weddingId, deletedAt: null } });
   }
 
   async setPosition({ weddingId, giftId, position, now }: Parameters<GiftStore['setPosition']>[0]) {

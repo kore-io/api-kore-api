@@ -76,3 +76,10 @@ export class GiftLimitReachedErrorBody {
   @ApiProperty({ enum: ['GIFT_LIMIT_REACHED'] }) error: 'GIFT_LIMIT_REACHED';
   @ApiProperty() message: string;
 }
+
+export class GiftHasDeclarationsErrorBody {
+  static readonly status = 403;
+  @ApiProperty({ enum: [403] }) statusCode: 403;
+  @ApiProperty({ enum: ['GIFT_HAS_DECLARATIONS'] }) error: 'GIFT_HAS_DECLARATIONS';
+  @ApiProperty() message: string;
+}
