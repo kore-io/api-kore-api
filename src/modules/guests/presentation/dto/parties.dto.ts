@@ -34,6 +34,7 @@ import {
   type TagColor,
 } from '@/modules/guests/domain/parties/party';
 import { OptionalNotNull } from '@/shared/http/optional-not-null';
+import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
 
 /** Nome sem espaços nas pontas (RN04). */
 const trim = ({ value }: { value: unknown }): unknown =>
@@ -216,7 +217,12 @@ export class MoveGuestResponse {
 
 export class ListPartiesQuery {
   /** Nome do grupo ou de um convidado, sem diferenciar maiúsculas nem acentos (RN13). */
-  @IsOptional() @Transform(trimOptional) @IsString() @MaxLength(80) q?: string;
+  @IsOptional()
+  @Transform(trimOptional)
+  @IsString()
+  @MaxLength(80)
+  @NoControlCharacters()
+  q?: string;
 
   @ApiProperty({ enum: RSVP_STATUSES, required: false })
   @IsOptional()

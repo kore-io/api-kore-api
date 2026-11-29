@@ -7,7 +7,6 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Matches,
   Max,
   MaxLength,
   Min,
@@ -23,6 +22,7 @@ import type { Page } from '@/modules/backoffice/application/ports/admin-weddings
 import { ALERT_TYPES } from '@/modules/backoffice/application/admin-insights.use-cases';
 import { AdminLogActorResponse } from './admin-log-actor.dto';
 import { AdminWeddingRowResponse } from './admin-weddings.dto';
+import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
 
 class MonthPointResponse {
   @ApiProperty({ example: '2026-11' }) month: string;
@@ -77,8 +77,7 @@ export class AdminSearchQuery {
   @IsString()
   @MinLength(2)
   @MaxLength(100)
-  // Sem caracteres de controle: o Postgres recusa o byte nulo num texto.
-  @Matches(/^\P{Cc}*$/u)
+  @NoControlCharacters()
   q: string;
 }
 
@@ -115,6 +114,7 @@ export class AdminLogsQuery extends PageQuery {
   @IsOptional()
   @IsString()
   @MaxLength(100)
+  @NoControlCharacters()
   action?: string;
 
   @ApiProperty({ required: false, format: 'uuid' }) @IsOptional() @IsUUID() userId?: string;

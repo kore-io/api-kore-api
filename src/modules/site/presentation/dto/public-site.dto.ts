@@ -9,6 +9,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { PREVIEW_MODES, type PreviewMode } from '@/modules/site/domain/site-preview';
+import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
 
 class PublicAppearanceResponse {
   fontPairKey: string;
@@ -162,7 +163,12 @@ export class PreviewModeResponse {
 
 export class PreviewPartiesQuery {
   /** Busca pelo nome, sem acento e sem diferenciar maiúsculas (decisão 186(2)). */
-  @ApiProperty({ required: false }) @IsOptional() @IsString() @MaxLength(80) q?: string;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  @NoControlCharacters()
+  q?: string;
 }
 
 export class PreviewPartiesResponse {
