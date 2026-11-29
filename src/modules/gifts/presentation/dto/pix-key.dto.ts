@@ -104,6 +104,11 @@ export class ReadPixQrBody {
   copyPaste?: string;
 }
 
+/** O arquivo da imagem do QR, no `multipart` (RN03). */
+export class ReadPixQrFileBody {
+  @ApiProperty({ type: 'string', format: 'binary' }) file: unknown;
+}
+
 export class ReadPixQrResponse {
   @ApiProperty({ enum: PIX_KEY_TYPES }) keyType: PixKeyType;
   /** A chave que a própria pessoa enviou, no formato do DICT. */

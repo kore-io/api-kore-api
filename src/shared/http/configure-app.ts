@@ -1,3 +1,4 @@
+import { addRequestBodiesByContent } from './request-body-by-content';
 import { addWeddingWriteErrors } from './wedding-write-errors';
 import { HttpAdapterHost } from '@nestjs/core';
 import { NoStoreGoneFilter } from './no-store-gone.filter';
@@ -135,7 +136,7 @@ export function buildOpenApiDocument({ app }: { app: INestApplication }): OpenAP
     schemas: { ...document.components?.schemas, ...OPENAPI_CONSTANT_SCHEMAS },
   };
   // Casamento bloqueado RN02: o 403 e o 409 do guard em toda escrita do casamento.
-  return addWeddingWriteErrors(document);
+  return addRequestBodiesByContent(addWeddingWriteErrors(document));
 }
 
 /** O provider, quando o módulo dele está no app (o teste do configureApp não tem). */
