@@ -241,6 +241,26 @@ describe('Chave Pix do casal: Backoffice e mesma chave num indicador (banco real
       expect(await sharedAlerts(other.weddingId)).toEqual([]);
     });
 
+    it('RN13 - a chave que não está em vigor no casamento (substituída ou cancelada) não alerta', async () => {
+      const c = await couple();
+      const before = await withKey(c);
+      const canceled = randomEmail('nova');
+      const { id } = await ask(c, emailKey(canceled));
+      await http()
+        .delete(`${base(c.weddingId)}/${id}`)
+        .set('Cookie', c.ana.cookie)
+        .set('Origin', APP_ORIGIN)
+        .expect(204);
+      await db.pixKey.updateMany({
+        where: { weddingId: c.weddingId, status: 'active' },
+        data: { status: 'replaced', replacedAt: new Date() },
+      });
+
+      for (const key of [before, canceled]) await referrerKey(await referrer(), key);
+
+      expect(await sharedAlerts(c.weddingId)).toEqual([]);
+    });
+
     it('RN13 e Repasse RN03 - a troca do indicador só alerta quando passa a valer', async () => {
       const c = await couple();
       const key = await withKey(c);
