@@ -68,10 +68,11 @@ export class PrismaGuestErasure implements GuestErasure {
       });
       const declaredIds = declared.map((row) => row.id);
       if (declaredIds.length > 0) {
-        await tx.declaredGift.deleteMany({ where: { id: { in: declaredIds } } });
-        // E as entradas deles na central das pessoas donas, também as lidas.
+        // E as entradas deles na central das pessoas donas, também as lidas: antes
+        // de apagar, para a conta achar o aviso que o teto já tirou do payload.
         await tx.$executeRaw`
           SELECT gift_notifications_forget(${weddingId}::uuid, ${declaredIds}::uuid[])`;
+        await tx.declaredGift.deleteMany({ where: { id: { in: declaredIds } } });
       }
       // As respostas do convidado saem pelo cascade; o histórico do grupo fica,
       // sem quem assinou (SET NULL).
