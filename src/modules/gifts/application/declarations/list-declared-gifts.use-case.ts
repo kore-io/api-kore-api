@@ -15,10 +15,10 @@ import { DeclarationCursorInvalidError } from '@/modules/gifts/domain/gifts.erro
 export const DECLARED_GIFTS_PAGE_SIZE = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const encodeCursor = ({ createdAt, id }: DeclaredGiftCursor) =>
+export const encodeCursor = ({ createdAt, id }: DeclaredGiftCursor) =>
   Buffer.from(`${createdAt.toISOString()}|${id}`).toString('base64url');
 
-function decodeCursor({ cursor }: { cursor: string }): DeclaredGiftCursor {
+export function decodeCursor({ cursor }: { cursor: string }): DeclaredGiftCursor {
   const [at, id] = Buffer.from(cursor, 'base64url').toString().split('|');
   const createdAt = new Date(at ?? '');
   if (Number.isNaN(createdAt.getTime()) || !UUID.test(id ?? ''))

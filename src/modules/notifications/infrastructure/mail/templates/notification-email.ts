@@ -4,6 +4,7 @@ import {
   SUPPORT_LINE,
   type EmailBlock,
 } from '@/modules/access/infrastructure/mail/templates/email-layout';
+import { amountInReais } from '@/shared/kernel/money/amount-in-reais';
 
 /** Um grupo do payload da notificação (Central RN04). */
 export interface EmailGroup {
@@ -44,7 +45,7 @@ export function pendingGroups({
 }
 
 /** O `at` mais novo entre os grupos mandados: o novo `emailedThrough`. */
-export function newestAt({ groups }: { groups: readonly EmailGroup[] }): Date {
+export function newestAt({ groups }: { groups: readonly { at: string }[] }): Date {
   return new Date(Math.max(...groups.map((group) => Date.parse(group.at))));
 }
 
@@ -152,7 +153,12 @@ export function immediateEmail({ context }: { context: EmailContext }): EmailMes
   });
 }
 
-/** O Resumo diário às 20h (RN04; Pena). */
+const digestIntro = ({ count }: { count: number }) =>
+  count === 1
+    ? 'Hoje, 1 grupo respondeu o convite:'
+    : `Hoje, ${count} grupos responderam o convite:`;
+
+/** O Resumo diário às 20h só com respostas (RN04; Pena). */
 export function digestEmail({ context }: { context: EmailContext }): EmailMessage {
   const count = context.groups.length;
   return message({
@@ -162,12 +168,8 @@ export function digestEmail({ context }: { context: EmailContext }): EmailMessag
         ? 'Resumo do dia: 1 grupo respondeu'
         : `Resumo do dia: ${count} grupos responderam`,
     preheader: 'As respostas de hoje ao convite.',
-    intro:
-      count === 1
-        ? 'Hoje, 1 grupo respondeu o convite:'
-        : `Hoje, ${count} grupos responderam o convite:`,
-    footer:
-      'Você recebe este resumo porque escolheu o resumo diário. Para mudar, abra Configurações › Notificações no Kore.',
+    intro: digestIntro({ count }),
+    footer: DIGEST_FOOTER,
   });
 }
 
@@ -180,6 +182,172 @@ export function localHour({ at, timezone }: { at: Date; timezone: string }): num
       hourCycle: 'h23',
     }).format(at),
   );
+}
+
+/** Um presente informado do payload da notificação (Presentes informados RN10). */
+export interface EmailGift {
+  declaredGiftId: string;
+  /** Nulo: o grupo foi expurgado (RN13). */
+  name: string | null;
+  amountCents: number;
+  /** ISO 8601. */
+  at: string;
+}
+
+/** Os avisos do payload com `at > giftEmailedThrough`, na ordem em que chegaram. */
+export function pendingGifts({
+  payloads,
+  emailedThrough,
+}: {
+  payloads: readonly unknown[];
+  emailedThrough: Date | null;
+}): EmailGift[] {
+  const entries = new Map<string, EmailGift>();
+  for (const payload of payloads)
+    for (const entry of Array.isArray(payload) ? (payload as EmailGift[]) : []) {
+      const at = Date.parse(entry.at);
+      if (Number.isNaN(at) || (emailedThrough && at <= emailedThrough.getTime())) continue;
+      entries.set(entry.declaredGiftId, entry);
+    }
+  return [...entries.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+const REMOVED_PARTY = 'Um grupo removido';
+const CHECK_STATEMENT = 'Confira cada valor no seu extrato.';
+const GIFTS_BUTTON = 'Ver presentes informados';
+
+/** "Família Rocha informou um presente de R$ 500" (RN11): o grupo e o valor, sem a mensagem. */
+export function giftLine({ gift }: { gift: EmailGift }): string {
+  const amount = amountInReais({ amountCents: gift.amountCents });
+  return `${gift.name ?? REMOVED_PARTY} informou um presente de ${amount}`;
+}
+
+/** O que os e-mails dos presentes levam. */
+export interface GiftEmailContext {
+  to: string;
+  firstName: string | null;
+  gifts: readonly EmailGift[];
+  /** APP_URL/app/presentes/informados. */
+  giftsUrl: string;
+  settingsUrl: string;
+}
+
+function compose({
+  to,
+  subject,
+  preheader,
+  blocks,
+  footer,
+  settingsUrl,
+}: {
+  to: string;
+  subject: string;
+  preheader: string;
+  blocks: EmailBlock[];
+  footer: string;
+  settingsUrl: string;
+}): EmailMessage {
+  const footerWithLink = `${footer} ${settingsUrl}`;
+  const text = [
+    ...blocks.map((block) =>
+      block.kind === 'button' ? `${block.text}: ${block.href ?? ''}` : block.text,
+    ),
+    SUPPORT_LINE,
+    footerWithLink,
+  ].join('\n\n');
+  return {
+    to,
+    subject: oneLine(subject),
+    text,
+    html: renderEmailHtml({ preheader, blocks, footer: footerWithLink }),
+  };
+}
+
+const greeting = (firstName: string | null): EmailBlock => ({
+  kind: 'paragraph',
+  text: firstName ? `Olá, ${firstName}.` : 'Olá!',
+});
+const paragraph = (text: string): EmailBlock => ({ kind: 'paragraph', text });
+const giftBlocks = (gifts: readonly EmailGift[]): EmailBlock[] => [
+  ...gifts.map((gift) => paragraph(giftLine({ gift }))),
+  paragraph(CHECK_STATEMENT),
+];
+
+const DIGEST_FOOTER =
+  'Você recebe este resumo porque escolheu o resumo diário. Para mudar, abra Configurações › Notificações no Kore.';
+
+/** O e-mail "Na hora" dos presentes (RN11; Pena): o assunto e o pré-cabeçalho sem valor. */
+export function immediateGiftEmail({ context }: { context: GiftEmailContext }): EmailMessage {
+  const { gifts } = context;
+  const [first] = gifts;
+  const one = gifts.length === 1;
+  return compose({
+    to: context.to,
+    subject: one
+      ? `${first.name ?? REMOVED_PARTY} informou um presente`
+      : `${gifts.length} presentes informados`,
+    preheader: 'Confira no seu extrato.',
+    blocks: [
+      greeting(context.firstName),
+      ...(one
+        ? [paragraph(`${giftLine({ gift: first })} — confira no seu extrato.`)]
+        : [paragraph('Novos presentes foram informados:'), ...giftBlocks(gifts)]),
+      { kind: 'button', text: GIFTS_BUTTON, href: context.giftsUrl },
+    ],
+    footer:
+      'Você recebe este e-mail porque escolheu os avisos de presentes informados na hora. Para mudar, abra Configurações › Notificações no Kore.',
+    settingsUrl: context.settingsUrl,
+  });
+}
+
+/** O Resumo diário só com presentes (RN11). */
+export function giftDigestEmail({ context }: { context: GiftEmailContext }): EmailMessage {
+  const count = context.gifts.length;
+  const one = count === 1;
+  return compose({
+    to: context.to,
+    subject: `Resumo do dia: ${one ? '1 presente informado' : `${count} presentes informados`}`,
+    preheader: 'Os presentes informados hoje.',
+    blocks: [
+      greeting(context.firstName),
+      paragraph(
+        one ? 'Hoje, 1 presente foi informado:' : `Hoje, ${count} presentes foram informados:`,
+      ),
+      ...giftBlocks(context.gifts),
+      { kind: 'button', text: GIFTS_BUTTON, href: context.giftsUrl },
+    ],
+    footer: DIGEST_FOOTER,
+    settingsUrl: context.settingsUrl,
+  });
+}
+
+/** O Resumo diário único com as respostas e os presentes (RN11; decisão 380). */
+export function combinedDigestEmail({
+  context,
+  gifts,
+  giftsUrl,
+}: {
+  context: EmailContext;
+  gifts: readonly EmailGift[];
+  giftsUrl: string;
+}): EmailMessage {
+  return compose({
+    to: context.to,
+    subject: 'Resumo do dia: respostas e presentes',
+    preheader: 'As respostas e os presentes informados hoje.',
+    blocks: [
+      greeting(context.firstName),
+      paragraph(digestIntro({ count: context.groups.length })),
+      ...context.groups.map((group) => paragraph(groupLine({ group }))),
+      paragraph(totalsLine(context.totals)),
+      paragraph('Presentes informados hoje:'),
+      ...giftBlocks(gifts),
+      { kind: 'button', text: 'Ver a lista de convidados', href: context.guestsUrl },
+      { kind: 'button', text: GIFTS_BUTTON, href: giftsUrl },
+    ],
+    footer: DIGEST_FOOTER,
+    settingsUrl: context.settingsUrl,
+  });
 }
 
 /** "Ana e Marcos" (os textos da cerimonialista; Pena). */

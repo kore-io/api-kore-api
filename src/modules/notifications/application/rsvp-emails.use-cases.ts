@@ -9,8 +9,14 @@ import {
 import {
   DIGEST_HOUR,
   IMMEDIATE_WINDOW_MS,
+  combinedDigestEmail,
   digestEmail,
+  giftDigestEmail,
   immediateEmail,
+  immediateGiftEmail,
+  pendingGifts,
+  type EmailGift,
+  type GiftEmailContext,
   plannerImmediateEmail,
   localHour,
   newestAt,
@@ -19,6 +25,8 @@ import {
 } from '@/modules/notifications/infrastructure/mail/templates/notification-email';
 import {
   NOTIFICATION_EMAIL_STORE,
+  type EmailStateChange,
+  type EmailTopic,
   type LockedEmailState,
   type NotificationEmailStore,
 } from './ports/notification-email-store.port';
@@ -29,6 +37,9 @@ const logger = new Logger('RsvpEmails');
 export const NOTIFICATION_SETTINGS_PATH = '/app/configuracoes/notificacoes';
 /** As Configurações › Notificações da cerimonialista (Cadastro e perfil RN07). */
 export const PLANNER_NOTIFICATION_SETTINGS_PATH = '/cerimonialista/configuracoes/notificacoes';
+
+/** A tela Informados do casal (Presentes informados RN11; decisão 381(11)). */
+export const DECLARED_GIFTS_PATH = '/app/presentes/informados';
 
 /** A tela Comissões do app da cerimonialista (Comissões do indicador RN07). */
 export const PLANNER_COMMISSIONS_PATH = '/cerimonialista/comissoes';
@@ -43,8 +54,8 @@ export type EmailMode = 'immediate' | 'catch_up' | 'digest';
 export type SendResult = { kind: 'sent' } | { kind: 'skipped' } | { kind: 'later'; at: Date };
 
 /**
- * Os e-mails das respostas (E-mail e push RN01 a RN06 e RN09), do lado do
- * worker. Na hora de mandar, confere de novo o vínculo e a preferência. O
+ * Os e-mails das respostas (E-mail e push RN01 a RN06 e RN09) e dos presentes
+ * informados (Presentes informados RN11), do lado do worker. Na hora de mandar, confere de novo o vínculo e a preferência. O
  * e-mail leva os grupos com `at > emailedThrough`, e o cursor avança só
  * depois de o servidor de e-mail aceitar, na mesma transação do estado.
  */
@@ -69,13 +80,20 @@ export class RsvpEmails {
   async immediateAt({
     userId,
     weddingId,
+    type = 'rsvp',
     now,
   }: {
     userId: string;
     weddingId: string;
+    /** As respostas ou os presentes, cada um com a própria janela. */
+    type?: EmailTopic;
     now: Date;
   }): Promise<Date | null> {
-    const { frequency, lastImmediateAt } = await this.store.peek({ userId, weddingId });
+    const { frequency, lastImmediateAt } = await this.store.peek({
+      userId,
+      weddingId,
+      topic: type,
+    });
     if (frequency !== 'immediate') return null;
     const next = lastImmediateAt ? lastImmediateAt.getTime() + IMMEDIATE_WINDOW_MS : 0;
     return new Date(Math.max(now.getTime(), next));
@@ -85,11 +103,14 @@ export class RsvpEmails {
     userId,
     weddingId,
     mode,
+    type = 'rsvp',
     now,
   }: {
     userId: string;
     weddingId: string;
     mode: EmailMode;
+    /** O "Na hora" e a rede de segurança de qual aviso; o Resumo leva os dois. */
+    type?: EmailTopic;
     now: Date;
   }): Promise<SendResult> {
     let result: SendResult = { kind: 'skipped' };
@@ -99,64 +120,167 @@ export class RsvpEmails {
       work: async (state) => {
         // Casamento bloqueado RN06: nada sai, e o cursor não anda (retoma no desbloqueio).
         if (!state.member || state.blocked) return null;
-        const groups = pendingGroups({
-          payloads: state.payloads,
-          emailedThrough: state.emailedThrough,
-        });
-        if (groups.length === 0) return null;
-        const context: EmailContext = {
-          to: state.email,
-          firstName: state.firstName,
-          groups,
-          totals: state.totals,
-          guestsUrl: `${this.appUrl}/app/convidados`,
-          settingsUrl: `${this.appUrl}${NOTIFICATION_SETTINGS_PATH}`,
-        };
-        // A cerimonialista recebe o Resumo agrupado por pessoa (PlannerDigest),
-        // não um por casamento (Notificações da cerimonialista RN07).
-        if (mode === 'digest' && state.role === 'planner') return null;
-        if (mode === 'digest') {
-          const today = localDate({ at: now, timezone: state.timezone });
-          if (
-            state.frequency !== 'daily' ||
-            localHour({ at: now, timezone: state.timezone }) < DIGEST_HOUR ||
-            state.lastDigestDate === today
-          )
-            return null;
-          await this.sender.send({ message: digestEmail({ context }) });
-          result = { kind: 'sent' };
-          return { emailedThrough: newestAt({ groups }), lastDigestDate: today };
-        }
-        if (state.frequency !== 'immediate') return null;
-        const later = this.notBefore({ state, now });
-        if (later) {
-          result = { kind: 'later', at: later };
+        const change =
+          mode === 'digest'
+            ? await this.digest({ state, now })
+            : type === 'gift'
+              ? await this.immediateGifts({ state, mode, now })
+              : await this.immediateResponses({ state, weddingId, mode, now });
+        if (!change) return null;
+        if ('later' in change) {
+          result = { kind: 'later', at: change.later };
           return null;
         }
-        // A rede de segurança só manda o que esperou mais de 15 minutos.
-        if (mode === 'catch_up' && Date.parse(groups[0].at) > now.getTime() - IMMEDIATE_WINDOW_MS)
-          return null;
-        await this.sender.send({
-          message:
-            state.role === 'planner'
-              ? plannerImmediateEmail({
-                  context: {
-                    to: state.email,
-                    firstName: state.firstName,
-                    partnerNames: state.partnerNames,
-                    groupCount: groups.length,
-                    totals: state.totals,
-                    weddingUrl: `${this.appUrl}/cerimonialista/casamentos/${weddingId}`,
-                    settingsUrl: `${this.appUrl}${PLANNER_NOTIFICATION_SETTINGS_PATH}`,
-                  },
-                })
-              : immediateEmail({ context }),
-        });
         result = { kind: 'sent' };
-        return { emailedThrough: newestAt({ groups }), lastImmediateAt: now };
+        return change;
       },
     });
     return result;
+  }
+
+  private context({ state }: { state: LockedEmailState }): EmailContext {
+    return {
+      to: state.email,
+      firstName: state.firstName,
+      groups: pendingGroups({ payloads: state.payloads, emailedThrough: state.emailedThrough }),
+      totals: state.totals,
+      guestsUrl: `${this.appUrl}/app/convidados`,
+      settingsUrl: `${this.appUrl}${NOTIFICATION_SETTINGS_PATH}`,
+    };
+  }
+
+  /**
+   * Os presentes que esperam o e-mail: os que ainda valem vão no texto; o
+   * cursor passa por todos, para o oculto não voltar no envio seguinte (RN07).
+   */
+  private gifts({ state }: { state: LockedEmailState }): {
+    shown: EmailGift[];
+    newest: Date | null;
+  } {
+    const pending = pendingGifts({
+      payloads: state.gifts.payloads,
+      emailedThrough: state.gifts.emailedThrough,
+    });
+    return {
+      shown: pending.filter((gift) => state.gifts.activeIds.has(gift.declaredGiftId)),
+      newest: pending.length > 0 ? newestAt({ groups: pending }) : null,
+    };
+  }
+
+  private giftContext({
+    state,
+    gifts,
+  }: {
+    state: LockedEmailState;
+    gifts: readonly EmailGift[];
+  }): GiftEmailContext {
+    return {
+      to: state.email,
+      firstName: state.firstName,
+      gifts,
+      giftsUrl: `${this.appUrl}${DECLARED_GIFTS_PATH}`,
+      settingsUrl: `${this.appUrl}${NOTIFICATION_SETTINGS_PATH}`,
+    };
+  }
+
+  /**
+   * O Resumo diário às 20h (RN04; Presentes informados RN11): um por casamento
+   * por dia, com o que a pessoa escolheu receber no resumo.
+   */
+  private async digest({
+    state,
+    now,
+  }: {
+    state: LockedEmailState;
+    now: Date;
+  }): Promise<EmailStateChange | null> {
+    // A cerimonialista recebe o Resumo agrupado por pessoa (PlannerDigest), não
+    // um por casamento (Notificações da cerimonialista RN07).
+    if (state.role === 'planner') return null;
+    const today = localDate({ at: now, timezone: state.timezone });
+    if (
+      localHour({ at: now, timezone: state.timezone }) < DIGEST_HOUR ||
+      state.lastDigestDate === today
+    )
+      return null;
+    const context = this.context({ state });
+    const groups = state.frequency === 'daily' ? context.groups : [];
+    const gifts = this.gifts({ state });
+    const shown = state.gifts.frequency === 'daily' ? gifts.shown : [];
+    if (groups.length === 0 && shown.length === 0) return null;
+    const giftContext = this.giftContext({ state, gifts: shown });
+    await this.sender.send({
+      message:
+        shown.length === 0
+          ? digestEmail({ context })
+          : groups.length === 0
+            ? giftDigestEmail({ context: giftContext })
+            : combinedDigestEmail({ context, gifts: shown, giftsUrl: giftContext.giftsUrl }),
+    });
+    return {
+      lastDigestDate: today,
+      ...(groups.length > 0 ? { emailedThrough: newestAt({ groups }) } : {}),
+      ...(shown.length > 0 ? { giftEmailedThrough: gifts.newest! } : {}),
+    };
+  }
+
+  private async immediateResponses({
+    state,
+    weddingId,
+    mode,
+    now,
+  }: {
+    state: LockedEmailState;
+    weddingId: string;
+    mode: 'immediate' | 'catch_up';
+    now: Date;
+  }): Promise<EmailStateChange | { later: Date } | null> {
+    const context = this.context({ state });
+    const { groups } = context;
+    if (groups.length === 0 || state.frequency !== 'immediate') return null;
+    const later = this.notBefore({ lastImmediateAt: state.lastImmediateAt, now });
+    if (later) return { later };
+    // A rede de segurança só manda o que esperou mais de 15 minutos.
+    if (mode === 'catch_up' && Date.parse(groups[0].at) > now.getTime() - IMMEDIATE_WINDOW_MS)
+      return null;
+    await this.sender.send({
+      message:
+        state.role === 'planner'
+          ? plannerImmediateEmail({
+              context: {
+                to: state.email,
+                firstName: state.firstName,
+                partnerNames: state.partnerNames,
+                groupCount: groups.length,
+                totals: state.totals,
+                weddingUrl: `${this.appUrl}/cerimonialista/casamentos/${weddingId}`,
+                settingsUrl: `${this.appUrl}${PLANNER_NOTIFICATION_SETTINGS_PATH}`,
+              },
+            })
+          : immediateEmail({ context }),
+    });
+    return { emailedThrough: newestAt({ groups }), lastImmediateAt: now };
+  }
+
+  private async immediateGifts({
+    state,
+    mode,
+    now,
+  }: {
+    state: LockedEmailState;
+    mode: 'immediate' | 'catch_up';
+    now: Date;
+  }): Promise<EmailStateChange | { later: Date } | null> {
+    const { shown, newest } = this.gifts({ state });
+    if (shown.length === 0 || state.gifts.frequency !== 'immediate') return null;
+    const later = this.notBefore({ lastImmediateAt: state.gifts.lastImmediateAt, now });
+    if (later) return { later };
+    if (mode === 'catch_up' && Date.parse(shown[0].at) > now.getTime() - IMMEDIATE_WINDOW_MS)
+      return null;
+    await this.sender.send({
+      message: immediateGiftEmail({ context: this.giftContext({ state, gifts: shown }) }),
+    });
+    return { giftEmailedThrough: newest!, giftLastImmediateAt: now };
   }
 
   /**
@@ -176,9 +300,13 @@ export class RsvpEmails {
     let failed = 0;
     const failures: { userId: string; weddingId: string }[] = [];
     for (const { userId, weddingId } of await this.store.candidates({ weddingId: only })) {
-      for (const mode of ['digest', 'catch_up'] as const) {
+      for (const [mode, type] of [
+        ['digest', 'rsvp'],
+        ['catch_up', 'rsvp'],
+        ['catch_up', 'gift'],
+      ] as const) {
         try {
-          if ((await this.send({ userId, weddingId, mode, now })).kind === 'sent') sent++;
+          if ((await this.send({ userId, weddingId, mode, type, now })).kind === 'sent') sent++;
         } catch (error) {
           failed++;
           failures.push({ userId, weddingId });
@@ -205,9 +333,15 @@ export class RsvpEmails {
     });
   }
 
-  private notBefore({ state, now }: { state: LockedEmailState; now: Date }): Date | null {
-    if (!state.lastImmediateAt) return null;
-    const next = state.lastImmediateAt.getTime() + IMMEDIATE_WINDOW_MS;
+  private notBefore({
+    lastImmediateAt,
+    now,
+  }: {
+    lastImmediateAt: Date | null;
+    now: Date;
+  }): Date | null {
+    if (!lastImmediateAt) return null;
+    const next = lastImmediateAt.getTime() + IMMEDIATE_WINDOW_MS;
     return next > now.getTime() ? new Date(next) : null;
   }
 }

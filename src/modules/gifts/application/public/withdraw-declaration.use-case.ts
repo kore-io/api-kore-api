@@ -64,6 +64,7 @@ export class WithdrawDeclaration {
         if (!gift.hasKey) throw new PixKeyUnavailableError();
         if (!(await this.store.withdraw({ declarationId, now })))
           throw new DeclarationNotFoundError();
+        await this.store.forgetNotification({ declarationId });
       },
     });
   }

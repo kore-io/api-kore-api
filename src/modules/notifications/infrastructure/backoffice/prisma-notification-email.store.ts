@@ -5,6 +5,7 @@ import { DEFAULT_TIMEZONE } from '@/shared/kernel/time/local-date';
 import type {
   EmailCandidate,
   EmailStateChange,
+  EmailTopic,
   LockedEmailState,
   NotificationEmailStore,
 } from '@/modules/notifications/application/ports/notification-email-store.port';
@@ -39,9 +40,12 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
             emailed_through: Date | null;
             last_immediate_at: Date | null;
             last_digest_date: string | null;
+            gift_emailed_through: Date | null;
+            gift_last_immediate_at: Date | null;
           }[]
         >`
-          SELECT emailed_through, last_immediate_at, to_char(last_digest_date, 'YYYY-MM-DD') AS last_digest_date
+          SELECT emailed_through, last_immediate_at, to_char(last_digest_date, 'YYYY-MM-DD') AS last_digest_date,
+                 gift_emailed_through, gift_last_immediate_at
           FROM notification_email_states
           WHERE user_id = ${userId}::uuid AND wedding_id = ${weddingId}::uuid FOR UPDATE`;
         const role = await recipientRole({ db: tx, userId, weddingId });
@@ -74,7 +78,19 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
             select: { payload: true },
           }),
         ];
+        const gifts = await this.gifts({
+          db: tx,
+          owner: role === 'owner',
+          userId,
+          weddingId,
+          emailedThrough: state.gift_emailed_through,
+        });
         const change = await work({
+          gifts: {
+            ...gifts,
+            emailedThrough: state.gift_emailed_through,
+            lastImmediateAt: state.gift_last_immediate_at,
+          },
           member: role !== null,
           blocked: wedding.blockedAt !== null,
           role,
@@ -99,6 +115,10 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
             ...(change.lastDigestDate
               ? { lastDigestDate: new Date(`${change.lastDigestDate}T00:00:00Z`) }
               : {}),
+            ...(change.giftEmailedThrough ? { giftEmailedThrough: change.giftEmailedThrough } : {}),
+            ...(change.giftLastImmediateAt
+              ? { giftLastImmediateAt: change.giftLastImmediateAt }
+              : {}),
           },
         });
       },
@@ -106,29 +126,75 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
     );
   }
 
+  /** Os presentes de uma pessoa dona: a preferência, as notificações e o que ainda vale. */
+  private async gifts({
+    db,
+    owner,
+    userId,
+    weddingId,
+    emailedThrough,
+  }: {
+    db: Prisma.TransactionClient;
+    owner: boolean;
+    userId: string;
+    weddingId: string;
+    emailedThrough: Date | null;
+  }) {
+    if (!owner) return { frequency: 'off' as const, payloads: [], activeIds: new Set<string>() };
+    const preference = await db.notificationPreference.findFirst({
+      where: { userId, weddingId, type: 'gift' },
+      select: { email: true },
+    });
+    const notifications = await db.notification.findMany({
+      where: {
+        userId,
+        weddingId,
+        type: 'gift',
+        ...(emailedThrough ? { updatedAt: { gt: emailedThrough } } : {}),
+      },
+      select: { payload: true },
+    });
+    const ids = notifications.flatMap(({ payload }) =>
+      (payload as { declaredGiftId: string }[]).map((entry) => entry.declaredGiftId),
+    );
+    const active = await db.declaredGift.findMany({
+      where: { weddingId, id: { in: ids }, withdrawnAt: null, hiddenAt: null },
+      select: { id: true },
+    });
+    return {
+      frequency: preference?.email ?? ('daily' as const),
+      payloads: notifications.map((row) => row.payload),
+      activeIds: new Set(active.map((row) => row.id)),
+    };
+  }
+
   async peek({
     userId,
     weddingId,
+    topic,
   }: {
     userId: string;
     weddingId: string;
+    topic: EmailTopic;
   }): Promise<{ frequency: EmailFrequency; lastImmediateAt: Date | null }> {
-    const role = await recipientRole({ db: this.prisma, userId, weddingId });
+    const found = await recipientRole({ db: this.prisma, userId, weddingId });
+    const role = topic === 'gift' && found !== 'owner' ? null : found;
     const [preference, state] = await Promise.all([
       role
         ? this.prisma.notificationPreference.findFirst({
-            where: preferenceWhere({ role, userId, weddingId, type: 'rsvp' }),
+            where: preferenceWhere({ role, userId, weddingId, type: topic }),
             select: { email: true },
           })
         : null,
       this.prisma.notificationEmailState.findUnique({
         where: { userId_weddingId: { userId, weddingId } },
-        select: { lastImmediateAt: true },
+        select: { lastImmediateAt: true, giftLastImmediateAt: true },
       }),
     ]);
+    const last = topic === 'gift' ? state?.giftLastImmediateAt : state?.lastImmediateAt;
     return {
-      frequency: preference?.email ?? 'daily',
-      lastImmediateAt: state?.lastImmediateAt ?? null,
+      frequency: role ? (preference?.email ?? 'daily') : 'off',
+      lastImmediateAt: last ?? null,
     };
   }
 
@@ -149,14 +215,17 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
       JOIN weddings w ON w.id = n.wedding_id AND w.blocked_at IS NULL
       LEFT JOIN notification_email_states s
         ON s.user_id = n.user_id AND s.wedding_id = n.wedding_id
-      WHERE n.type = 'rsvp' ${only}
-        AND (s.emailed_through IS NULL OR n.updated_at > s.emailed_through)
+      WHERE n.type IN ('rsvp', 'gift') ${only}
+        -- Cada tipo com o próprio cursor (Presentes informados RN11).
+        AND CASE WHEN n.type = 'gift'
+              THEN s.gift_emailed_through IS NULL OR n.updated_at > s.gift_emailed_through
+              ELSE s.emailed_through IS NULL OR n.updated_at > s.emailed_through END
         AND (
           (m.role = 'owner' AND COALESCE((
             SELECT p.email::text FROM notification_preferences p
-            WHERE p.user_id = n.user_id AND p.wedding_id = n.wedding_id AND p.type = 'rsvp'
+            WHERE p.user_id = n.user_id AND p.wedding_id = n.wedding_id AND p.type = n.type
           ), 'daily') <> 'off')
-          OR (m.role = 'collaborator'
+          OR (m.role = 'collaborator' AND n.type = 'rsvp'
             AND EXISTS (
               SELECT 1 FROM referrers r JOIN planners pl ON pl.referrer_id = r.id
               WHERE r.user_id = n.user_id AND r.kind = 'planner' AND r.status = 'active')
@@ -190,10 +259,14 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
         -- 20h só mandaria o Resumo no dia seguinte (revisão do Crivo no PR (C)).
         AND w.blocked_at IS NULL
         AND extract(hour FROM ${now}::timestamptz AT TIME ZONE COALESCE(w.timezone, 'America/Sao_Paulo')) >= 20
-        AND COALESCE((
-          SELECT p.email::text FROM notification_preferences p
-          WHERE p.user_id = m.user_id AND p.wedding_id = m.wedding_id AND p.type = 'rsvp'
-        ), 'daily') = 'daily'
+        -- O resumo é um só: fecha para quem tem as respostas ou os presentes nele.
+        AND EXISTS (
+          SELECT 1 FROM unnest(ARRAY['rsvp', 'gift']) AS topic
+          WHERE COALESCE((
+            SELECT p.email::text FROM notification_preferences p
+            WHERE p.user_id = m.user_id AND p.wedding_id = m.wedding_id
+              AND p.type::text = topic
+          ), 'daily') = 'daily')
         AND NOT EXISTS (
           SELECT 1 FROM unnest(${skipUsers}::uuid[], ${skipWeddings}::uuid[]) AS f(u, w2)
           WHERE f.u = m.user_id AND f.w2 = m.wedding_id)

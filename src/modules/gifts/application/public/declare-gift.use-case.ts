@@ -9,6 +9,10 @@ import {
   PRODUCT_EVENT_RECORDER,
   type ProductEventRecorder,
 } from '@/modules/product-events/application/ports/product-event-recorder.port';
+import {
+  NOTIFICATION_DISPATCHER,
+  type NotificationDispatcher,
+} from '@/modules/notifications/application/ports/notification-dispatcher.port';
 import { RsvpSessions } from '@/modules/rsvp/application/responses/rsvp-sessions.service';
 import { PartySessionInvalidError, PreviewReadOnlyError } from '@/modules/rsvp/domain/rsvp.errors';
 import {
@@ -30,6 +34,11 @@ import {
 } from '@/modules/gifts/domain/gifts.errors';
 
 const HOUR_MS = 60 * 60 * 1000;
+/**
+ * Ids das notificações novas por aviso, uma por pessoa dona: até os 2 noivos
+ * (chk_partners_slot), com a folga da troca de dono no meio, como no RSVP.
+ */
+const NOTIFICATION_IDS = 4;
 
 /**
  * POST /v1/sites/{slug}/gifts/{giftId}/declarations (Presentes informados RN01
@@ -40,8 +49,9 @@ const HOUR_MS = 60 * 60 * 1000;
  *   chave é 422;
  * - 10 por grupo por hora, contados no banco, com os desfeitos;
  * - o presente na lista e a chave em vigor; quem assina é do grupo;
- * - grava o aviso com o título do presente; depois do commit, o AccessIpLog e,
- *   no primeiro do casamento, `primeiro_presente_informado`.
+ * - grava o aviso com o título do presente e a notificação das pessoas donas
+ *   (RN10); depois do commit, o e-mail e o push, o AccessIpLog e, no primeiro
+ *   do casamento, `primeiro_presente_informado`.
  */
 @Injectable()
 export class DeclareGift {
@@ -51,6 +61,7 @@ export class DeclareGift {
     @Inject(ACCESS_IP_LOG_WRITER) private readonly ipLog: AccessIpLogWriter,
     @Inject(PRODUCT_EVENT_RECORDER) private readonly productEvents: ProductEventRecorder,
     @Inject(AFTER_COMMIT) private readonly afterCommit: AfterCommit,
+    @Inject(NOTIFICATION_DISPATCHER) private readonly dispatcher: NotificationDispatcher,
   ) {}
 
   async execute({
@@ -127,6 +138,16 @@ export class DeclareGift {
         });
         // A chave é de um aviso de outro grupo, que este não lê.
         if (!created) throw new DeclarationKeyReusedError();
+        const owners = await this.store.notify({
+          declarationId: declaration.id,
+          notificationIds: Array.from({ length: NOTIFICATION_IDS }, (_, index) =>
+            uuidV7({ now: now.getTime() + index }),
+          ),
+        });
+        // E-mail e push saem por job depois do commit (RN11).
+        this.afterCommit.schedule(() =>
+          this.dispatcher.notified({ weddingId, userIds: owners, type: 'gift' }),
+        );
         if (await this.store.markFirstDeclaration({ weddingId, now }))
           this.afterCommit.schedule(() =>
             this.productEvents.record({

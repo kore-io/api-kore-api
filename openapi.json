@@ -9493,6 +9493,694 @@
         ]
       }
     },
+    "/v1/me/notifications": {
+      "get": {
+        "operationId": "NotificationsController_list_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "planner"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Filtro por tipo (casal: Respostas e Cobrança; cerimonialista: os 3 dela).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "rsvp",
+                "wedding_published",
+                "membership_removed",
+                "commission",
+                "referrer_reassigned",
+                "gift",
+                "billing"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "O `nextCursor` da página anterior.",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileNotOwnedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "A página Notificações do casamento ativo (Central RN06), ou a da\ncerimonialista com `scope=planner` (Notificações da cerimonialista RN05).",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/me/notifications/unread-count": {
+      "get": {
+        "operationId": "NotificationsController_unread_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "planner"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileNotOwnedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "O contador do sino, a cada 60 s com a aba visível (Central RN06; R7-5).",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/me/notifications/read-all": {
+      "post": {
+        "operationId": "NotificationsController_readAll_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "planner"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileNotOwnedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Marcar todas como lidas (Central RN06).",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/me/notifications/{id}/read": {
+      "post": {
+        "operationId": "NotificationsController_read_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Abrir marca como lida (Central RN05).",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/me/notification-preferences": {
+      "get": {
+        "operationId": "NotificationsController_getPreferences_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileNotOwnedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Configurações › Notificações (Central RN07). Sem `weddingId`, a preferência\ngeral da cerimonialista (Notificações da cerimonialista RN06).",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "put": {
+        "operationId": "NotificationsController_savePreference_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePreferenceBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferenceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProfileNotOwnedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Grava o e-mail de um tipo, na hora (Central RN07).",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/v1/me/push-subscriptions": {
+      "post": {
+        "operationId": "PushSubscriptionsController_subscribe_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushSubscriptionBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PushEndpointNotAllowedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Liga o push neste aparelho: grava ou atualiza pelo endpoint, presa à sessão atual.",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "delete": {
+        "operationId": "PushSubscriptionsController_unsubscribe_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushUnsubscribeBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Desliga o push neste aparelho.",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/v1/sites/{slug}/rsvp": {
       "get": {
         "operationId": "RsvpController_get_v1",
@@ -10909,690 +11597,6 @@
         "summary": "Os cartões, o Checklist e a Atividade recente, numa chamada; sem cache (RN08).",
         "tags": [
           "rsvp"
-        ]
-      }
-    },
-    "/v1/me/notifications": {
-      "get": {
-        "operationId": "NotificationsController_list_v1",
-        "parameters": [
-          {
-            "name": "weddingId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "scope",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "planner"
-              ]
-            }
-          },
-          {
-            "name": "type",
-            "required": false,
-            "in": "query",
-            "description": "Filtro por tipo (casal: Respostas e Cobrança; cerimonialista: os 3 dela).",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "rsvp",
-                "wedding_published",
-                "membership_removed",
-                "commission",
-                "referrer_reassigned",
-                "billing"
-              ]
-            }
-          },
-          {
-            "name": "cursor",
-            "required": false,
-            "in": "query",
-            "description": "O `nextCursor` da página anterior.",
-            "schema": {
-              "maxLength": 200,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotificationsResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileNotOwnedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "A página Notificações do casamento ativo (Central RN06), ou a da\ncerimonialista com `scope=planner` (Notificações da cerimonialista RN05).",
-        "tags": [
-          "notifications"
-        ]
-      }
-    },
-    "/v1/me/notifications/unread-count": {
-      "get": {
-        "operationId": "NotificationsController_unread_v1",
-        "parameters": [
-          {
-            "name": "weddingId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "scope",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "planner"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnreadCountResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileNotOwnedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "O contador do sino, a cada 60 s com a aba visível (Central RN06; R7-5).",
-        "tags": [
-          "notifications"
-        ]
-      }
-    },
-    "/v1/me/notifications/read-all": {
-      "post": {
-        "operationId": "NotificationsController_readAll_v1",
-        "parameters": [
-          {
-            "name": "weddingId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "scope",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "planner"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ProfileNotOwnedErrorBody"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": ""
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Marcar todas como lidas (Central RN06).",
-        "tags": [
-          "notifications"
-        ]
-      }
-    },
-    "/v1/me/notifications/{id}/read": {
-      "post": {
-        "operationId": "NotificationsController_read_v1",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotificationNotFoundErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Abrir marca como lida (Central RN05).",
-        "tags": [
-          "notifications"
-        ]
-      }
-    },
-    "/v1/me/notification-preferences": {
-      "get": {
-        "operationId": "NotificationsController_getPreferences_v1",
-        "parameters": [
-          {
-            "name": "weddingId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PreferencesResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileNotOwnedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Configurações › Notificações (Central RN07). Sem `weddingId`, a preferência\ngeral da cerimonialista (Notificações da cerimonialista RN06).",
-        "tags": [
-          "notifications"
-        ]
-      },
-      "put": {
-        "operationId": "NotificationsController_savePreference_v1",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SavePreferenceBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PreferenceResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ProfileNotOwnedErrorBody"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": ""
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Grava o e-mail de um tipo, na hora (Central RN07).",
-        "tags": [
-          "notifications"
-        ]
-      }
-    },
-    "/v1/me/push-subscriptions": {
-      "post": {
-        "operationId": "PushSubscriptionsController_subscribe_v1",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PushSubscriptionBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ValidationErrorBody"
-                    },
-                    {
-                      "$ref": "#/components/schemas/PushEndpointNotAllowedErrorBody"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Liga o push neste aparelho: grava ou atualiza pelo endpoint, presa à sessão atual.",
-        "tags": [
-          "notifications"
-        ]
-      },
-      "delete": {
-        "operationId": "PushSubscriptionsController_unsubscribe_v1",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PushUnsubscribeBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedErrorBody"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "Desliga o push neste aparelho.",
-        "tags": [
-          "notifications"
         ]
       }
     },
@@ -26391,6 +26395,570 @@
           "url"
         ]
       },
+      "NotificationEntryResponse": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "partyId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "O nome do grupo."
+          },
+          "confirmed": {
+            "type": "number"
+          },
+          "declined": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "at",
+          "partyId",
+          "name",
+          "confirmed",
+          "declined"
+        ]
+      },
+      "CoupleEntryResponse": {
+        "type": "object",
+        "properties": {
+          "partnerNames": {
+            "description": "Os primeiros nomes do casal; o app junta.",
+            "example": [
+              "Ana",
+              "Marcos"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "partnerNames"
+        ]
+      },
+      "CommissionEntryResponse": {
+        "type": "object",
+        "properties": {
+          "commissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "number",
+            "example": 6742
+          },
+          "partnerNames": {
+            "example": [
+              "Ana",
+              "Marcos"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "at": {
+            "type": "string",
+            "description": "Quando a comissão ficou disponível.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "commissionId",
+          "amountCents",
+          "partnerNames",
+          "at"
+        ]
+      },
+      "ReferrerReassignedEntryResponse": {
+        "type": "object",
+        "properties": {
+          "partnerNames": {
+            "example": [
+              "Ana",
+              "Marcos"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "direction": {
+            "enum": [
+              "lost",
+              "gained"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "partnerNames",
+          "direction"
+        ]
+      },
+      "BillingEntryResponse": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "O pagamento confirmado (Publicar e pagar RN13) ou o reembolso concluído (Pagamentos e arrependimento RN07).",
+            "enum": [
+              "payment_confirmed",
+              "refund_completed",
+              "end_date_soon",
+              "grace",
+              "expired",
+              "purge_soon",
+              "courtesy"
+            ],
+            "type": "string"
+          },
+          "paymentId": {
+            "type": "string",
+            "description": "Só nos avisos de pagamento.",
+            "format": "uuid"
+          },
+          "daysLeft": {
+            "type": "number",
+            "description": "Os avisos de saída do ar (Data de saída do ar RN03): os dias até a endDate.",
+            "example": 7
+          },
+          "day": {
+            "description": "Carência: o 1º ou o 5º dia, e o último dia no ar.",
+            "enum": [
+              1,
+              5
+            ],
+            "type": "number"
+          },
+          "graceUntil": {
+            "type": "string",
+            "example": "2027-02-21"
+          },
+          "expiredAt": {
+            "type": "string",
+            "description": "Expirado: desde quando e até quando dá para renovar.",
+            "example": "2027-02-22"
+          },
+          "renewUntil": {
+            "type": "string",
+            "nullable": true,
+            "description": "Expirado: até quando dá para renovar (12 meses depois do casamento); nulo\nsem data possível dentro do limite, o expirado sem renovação (Data de saída\ndo ar RN03; decisão 338(2)).",
+            "example": "2027-11-14"
+          },
+          "paidThrough": {
+            "type": "string",
+            "nullable": true,
+            "description": "Expirado, versão B (Data de saída do ar RN03; decisão 293(7)): o\npaidThrough quando é depois do expiredAt (\"Vocês já pagaram até 14 de\nfev.: voltem o site ao ar, sem custo\"); nulo ou ausente na versão A.",
+            "example": "2027-02-14"
+          },
+          "purgeAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "O dia em que os dados são apagados, AAAA-MM-DD (Retenção e expurgo RN02):\nno purge_soon e no expired (\"Os dados ficam guardados até…\", decisão\n336(3)). No expired, nulo quando o casamento não tem e ausente nas\nnotificações gravadas antes do campo.",
+            "example": "2027-08-22"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "A data de saída do ar, AAAA-MM-DD: a paga no payment_confirmed e a nova na\ncourtesy (a Cortesia do Admin; Backoffice - cobrança RN06)."
+          },
+          "amountCents": {
+            "type": "number",
+            "example": 33710
+          },
+          "method": {
+            "enum": [
+              "pix",
+              "card"
+            ],
+            "type": "string"
+          },
+          "installments": {
+            "type": "number"
+          },
+          "cardLast4": {
+            "type": "string",
+            "nullable": true,
+            "example": "4821"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "kind",
+          "at"
+        ]
+      },
+      "GiftEntryResponse": {
+        "type": "object",
+        "properties": {
+          "declaredGiftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo: \"Um grupo removido informou…\" (RN13)."
+          },
+          "amountCents": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "giftTitle": {
+            "type": "string",
+            "description": "O título no momento do aviso."
+          }
+        },
+        "required": [
+          "declaredGiftId",
+          "partyId",
+          "name",
+          "amountCents",
+          "at",
+          "giftTitle"
+        ]
+      },
+      "NotificationResponse": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "rsvp",
+              "wedding_published",
+              "membership_removed",
+              "commission",
+              "referrer_reassigned",
+              "gift",
+              "billing"
+            ],
+            "type": "string"
+          },
+          "partnerNames": {
+            "description": "Os primeiros nomes do casal; o app junta.",
+            "example": [
+              "Ana",
+              "Marcos"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "payload": {
+            "type": "array",
+            "description": "O formato de cada item depende do `type` (decisões 275 e 316(13)):\n- rsvp: `NotificationEntryResponse`, por grupo, sem restrição, música nem\n  nome de convidado (Central RN04);\n- wedding_published e membership_removed: `CoupleEntryResponse` (C8-3);\n- commission: `CommissionEntryResponse` (Comissões do indicador RN09);\n- referrer_reassigned: `ReferrerReassignedEntryResponse` (Backoffice - acesso RN07);\n- billing: `BillingEntryResponse`, um item por aviso, com o valor só no\n  detalhe (Publicar e pagar RN13);\n- gift: `GiftEntryResponse`, um item por aviso, do mais antigo para o mais\n  novo; `count` é o número de avisos (Presentes informados RN10).",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/NotificationEntryResponse"
+                },
+                {
+                  "$ref": "#/components/schemas/CoupleEntryResponse"
+                },
+                {
+                  "$ref": "#/components/schemas/CommissionEntryResponse"
+                },
+                {
+                  "$ref": "#/components/schemas/ReferrerReassignedEntryResponse"
+                },
+                {
+                  "$ref": "#/components/schemas/BillingEntryResponse"
+                },
+                {
+                  "$ref": "#/components/schemas/GiftEntryResponse"
+                }
+              ]
+            }
+          },
+          "readAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "weddingId": {
+            "type": "string",
+            "description": "A central da cerimonialista junta vários casamentos (revisão C8-5)."
+          },
+          "count": {
+            "type": "number",
+            "description": "Grupos distintos (1: \"Família Moreira respondeu o convite\"; mais: \"{n} grupos responderam\")."
+          }
+        },
+        "required": [
+          "type",
+          "partnerNames",
+          "payload",
+          "readAt",
+          "updatedAt",
+          "id",
+          "weddingId",
+          "count"
+        ]
+      },
+      "NotificationsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Mais novas primeiro (pelo `updatedAt`), 20 por vez.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationResponse"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "UnreadCountResponse": {
+        "type": "object",
+        "properties": {
+          "unreadCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "unreadCount"
+        ]
+      },
+      "NotificationNotFoundErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              404
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "NOTIFICATION_NOT_FOUND"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "PreferenceResponse": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "rsvp",
+              "wedding_published",
+              "membership_removed",
+              "commission",
+              "referrer_reassigned",
+              "gift",
+              "billing"
+            ],
+            "type": "string"
+          },
+          "email": {
+            "description": "`always`: Cobrança e pagamentos, sempre por e-mail e sem seletor (decisão 236).",
+            "enum": [
+              "off",
+              "immediate",
+              "daily",
+              "always"
+            ],
+            "type": "string"
+          },
+          "inApp": {
+            "type": "boolean",
+            "description": "Sempre ligada no casal."
+          },
+          "emailEditable": {
+            "type": "boolean",
+            "description": "O app mostra o seletor de e-mail só quando é editável (decisão 236)."
+          },
+          "push": {
+            "type": "boolean",
+            "description": "Vai a false só quando sai a última assinatura da pessoa (RN07; 217(8))."
+          }
+        },
+        "required": [
+          "type",
+          "email",
+          "inApp",
+          "emailEditable",
+          "push"
+        ]
+      },
+      "PushStateResponse": {
+        "type": "object",
+        "properties": {
+          "vapidPublicKey": {
+            "type": "string",
+            "nullable": true,
+            "description": "A chave pública VAPID; nula com o push desligado no ambiente."
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "Este aparelho tem assinatura de push."
+          }
+        },
+        "required": [
+          "vapidPublicKey",
+          "subscribed"
+        ]
+      },
+      "PreferencesResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreferenceResponse"
+            }
+          },
+          "push": {
+            "$ref": "#/components/schemas/PushStateResponse"
+          }
+        },
+        "required": [
+          "items",
+          "push"
+        ]
+      },
+      "SavePreferenceBody": {
+        "type": "object",
+        "properties": {
+          "weddingId": {
+            "type": "string",
+            "description": "Sem `weddingId`, a preferência geral da cerimonialista (RN06).",
+            "format": "uuid"
+          },
+          "type": {
+            "description": "No casamento, `rsvp` ou `gift`; sem casamento, os tipos da cerimonialista.",
+            "enum": [
+              "rsvp",
+              "wedding_published",
+              "membership_removed",
+              "commission",
+              "gift"
+            ],
+            "type": "string"
+          },
+          "email": {
+            "enum": [
+              "off",
+              "immediate",
+              "daily"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "email"
+        ]
+      },
+      "PushEndpointNotAllowedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              400
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "PUSH_ENDPOINT_NOT_ALLOWED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "PushKeysBody": {
+        "type": "object",
+        "properties": {
+          "p256dh": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "auth": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "p256dh",
+          "auth"
+        ]
+      },
+      "PushSubscriptionBody": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "keys": {
+            "$ref": "#/components/schemas/PushKeysBody"
+          }
+        },
+        "required": [
+          "endpoint",
+          "keys"
+        ]
+      },
+      "PushUnsubscribeBody": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "endpoint"
+        ]
+      },
       "RsvpPartyResponse": {
         "type": "object",
         "properties": {
@@ -27689,526 +28257,6 @@
           "daysUntilEvent",
           "checklist",
           "recentActivity"
-        ]
-      },
-      "NotificationEntryResponse": {
-        "type": "object",
-        "properties": {
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "partyId": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string",
-            "description": "O nome do grupo."
-          },
-          "confirmed": {
-            "type": "number"
-          },
-          "declined": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "at",
-          "partyId",
-          "name",
-          "confirmed",
-          "declined"
-        ]
-      },
-      "CoupleEntryResponse": {
-        "type": "object",
-        "properties": {
-          "partnerNames": {
-            "description": "Os primeiros nomes do casal; o app junta.",
-            "example": [
-              "Ana",
-              "Marcos"
-            ],
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "partnerNames"
-        ]
-      },
-      "CommissionEntryResponse": {
-        "type": "object",
-        "properties": {
-          "commissionId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "amountCents": {
-            "type": "number",
-            "example": 6742
-          },
-          "partnerNames": {
-            "example": [
-              "Ana",
-              "Marcos"
-            ],
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "at": {
-            "type": "string",
-            "description": "Quando a comissão ficou disponível.",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "commissionId",
-          "amountCents",
-          "partnerNames",
-          "at"
-        ]
-      },
-      "ReferrerReassignedEntryResponse": {
-        "type": "object",
-        "properties": {
-          "partnerNames": {
-            "example": [
-              "Ana",
-              "Marcos"
-            ],
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "direction": {
-            "enum": [
-              "lost",
-              "gained"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "partnerNames",
-          "direction"
-        ]
-      },
-      "BillingEntryResponse": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "description": "O pagamento confirmado (Publicar e pagar RN13) ou o reembolso concluído (Pagamentos e arrependimento RN07).",
-            "enum": [
-              "payment_confirmed",
-              "refund_completed",
-              "end_date_soon",
-              "grace",
-              "expired",
-              "purge_soon",
-              "courtesy"
-            ],
-            "type": "string"
-          },
-          "paymentId": {
-            "type": "string",
-            "description": "Só nos avisos de pagamento.",
-            "format": "uuid"
-          },
-          "daysLeft": {
-            "type": "number",
-            "description": "Os avisos de saída do ar (Data de saída do ar RN03): os dias até a endDate.",
-            "example": 7
-          },
-          "day": {
-            "description": "Carência: o 1º ou o 5º dia, e o último dia no ar.",
-            "enum": [
-              1,
-              5
-            ],
-            "type": "number"
-          },
-          "graceUntil": {
-            "type": "string",
-            "example": "2027-02-21"
-          },
-          "expiredAt": {
-            "type": "string",
-            "description": "Expirado: desde quando e até quando dá para renovar.",
-            "example": "2027-02-22"
-          },
-          "renewUntil": {
-            "type": "string",
-            "nullable": true,
-            "description": "Expirado: até quando dá para renovar (12 meses depois do casamento); nulo\nsem data possível dentro do limite, o expirado sem renovação (Data de saída\ndo ar RN03; decisão 338(2)).",
-            "example": "2027-11-14"
-          },
-          "paidThrough": {
-            "type": "string",
-            "nullable": true,
-            "description": "Expirado, versão B (Data de saída do ar RN03; decisão 293(7)): o\npaidThrough quando é depois do expiredAt (\"Vocês já pagaram até 14 de\nfev.: voltem o site ao ar, sem custo\"); nulo ou ausente na versão A.",
-            "example": "2027-02-14"
-          },
-          "purgeAt": {
-            "type": "string",
-            "nullable": true,
-            "description": "O dia em que os dados são apagados, AAAA-MM-DD (Retenção e expurgo RN02):\nno purge_soon e no expired (\"Os dados ficam guardados até…\", decisão\n336(3)). No expired, nulo quando o casamento não tem e ausente nas\nnotificações gravadas antes do campo.",
-            "example": "2027-08-22"
-          },
-          "endDate": {
-            "type": "string",
-            "description": "A data de saída do ar, AAAA-MM-DD: a paga no payment_confirmed e a nova na\ncourtesy (a Cortesia do Admin; Backoffice - cobrança RN06)."
-          },
-          "amountCents": {
-            "type": "number",
-            "example": 33710
-          },
-          "method": {
-            "enum": [
-              "pix",
-              "card"
-            ],
-            "type": "string"
-          },
-          "installments": {
-            "type": "number"
-          },
-          "cardLast4": {
-            "type": "string",
-            "nullable": true,
-            "example": "4821"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "kind",
-          "at"
-        ]
-      },
-      "NotificationResponse": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "enum": [
-              "rsvp",
-              "wedding_published",
-              "membership_removed",
-              "commission",
-              "referrer_reassigned",
-              "billing"
-            ],
-            "type": "string"
-          },
-          "partnerNames": {
-            "description": "Os primeiros nomes do casal; o app junta.",
-            "example": [
-              "Ana",
-              "Marcos"
-            ],
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "payload": {
-            "type": "array",
-            "description": "O formato de cada item depende do `type` (decisões 275 e 316(13)):\n- rsvp: `NotificationEntryResponse`, por grupo, sem restrição, música nem\n  nome de convidado (Central RN04);\n- wedding_published e membership_removed: `CoupleEntryResponse` (C8-3);\n- commission: `CommissionEntryResponse` (Comissões do indicador RN09);\n- referrer_reassigned: `ReferrerReassignedEntryResponse` (Backoffice - acesso RN07);\n- billing: `BillingEntryResponse`, um item por aviso, com o valor só no\n  detalhe (Publicar e pagar RN13).",
-            "items": {
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/NotificationEntryResponse"
-                },
-                {
-                  "$ref": "#/components/schemas/CoupleEntryResponse"
-                },
-                {
-                  "$ref": "#/components/schemas/CommissionEntryResponse"
-                },
-                {
-                  "$ref": "#/components/schemas/ReferrerReassignedEntryResponse"
-                },
-                {
-                  "$ref": "#/components/schemas/BillingEntryResponse"
-                }
-              ]
-            }
-          },
-          "readAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "id": {
-            "type": "string"
-          },
-          "weddingId": {
-            "type": "string",
-            "description": "A central da cerimonialista junta vários casamentos (revisão C8-5)."
-          },
-          "count": {
-            "type": "number",
-            "description": "Grupos distintos (1: \"Família Moreira respondeu o convite\"; mais: \"{n} grupos responderam\")."
-          }
-        },
-        "required": [
-          "type",
-          "partnerNames",
-          "payload",
-          "readAt",
-          "updatedAt",
-          "id",
-          "weddingId",
-          "count"
-        ]
-      },
-      "NotificationsResponse": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "description": "Mais novas primeiro (pelo `updatedAt`), 20 por vez.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/NotificationResponse"
-            }
-          },
-          "nextCursor": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor"
-        ]
-      },
-      "UnreadCountResponse": {
-        "type": "object",
-        "properties": {
-          "unreadCount": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "unreadCount"
-        ]
-      },
-      "NotificationNotFoundErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              404
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "NOTIFICATION_NOT_FOUND"
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
-        ]
-      },
-      "PreferenceResponse": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "enum": [
-              "rsvp",
-              "wedding_published",
-              "membership_removed",
-              "commission",
-              "referrer_reassigned",
-              "billing"
-            ],
-            "type": "string"
-          },
-          "email": {
-            "description": "`always`: Cobrança e pagamentos, sempre por e-mail e sem seletor (decisão 236).",
-            "enum": [
-              "off",
-              "immediate",
-              "daily",
-              "always"
-            ],
-            "type": "string"
-          },
-          "inApp": {
-            "type": "boolean",
-            "description": "Sempre ligada no casal."
-          },
-          "emailEditable": {
-            "type": "boolean",
-            "description": "O app mostra o seletor de e-mail só quando é editável (decisão 236)."
-          },
-          "push": {
-            "type": "boolean",
-            "description": "Vai a false só quando sai a última assinatura da pessoa (RN07; 217(8))."
-          }
-        },
-        "required": [
-          "type",
-          "email",
-          "inApp",
-          "emailEditable",
-          "push"
-        ]
-      },
-      "PushStateResponse": {
-        "type": "object",
-        "properties": {
-          "vapidPublicKey": {
-            "type": "string",
-            "nullable": true,
-            "description": "A chave pública VAPID; nula com o push desligado no ambiente."
-          },
-          "subscribed": {
-            "type": "boolean",
-            "description": "Este aparelho tem assinatura de push."
-          }
-        },
-        "required": [
-          "vapidPublicKey",
-          "subscribed"
-        ]
-      },
-      "PreferencesResponse": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PreferenceResponse"
-            }
-          },
-          "push": {
-            "$ref": "#/components/schemas/PushStateResponse"
-          }
-        },
-        "required": [
-          "items",
-          "push"
-        ]
-      },
-      "SavePreferenceBody": {
-        "type": "object",
-        "properties": {
-          "weddingId": {
-            "type": "string",
-            "description": "Sem `weddingId`, a preferência geral da cerimonialista (RN06).",
-            "format": "uuid"
-          },
-          "type": {
-            "enum": [
-              "rsvp",
-              "wedding_published",
-              "membership_removed",
-              "commission"
-            ],
-            "type": "string"
-          },
-          "email": {
-            "enum": [
-              "off",
-              "immediate",
-              "daily"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "email"
-        ]
-      },
-      "PushEndpointNotAllowedErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              400
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "PUSH_ENDPOINT_NOT_ALLOWED"
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
-        ]
-      },
-      "PushKeysBody": {
-        "type": "object",
-        "properties": {
-          "p256dh": {
-            "type": "string",
-            "maxLength": 200
-          },
-          "auth": {
-            "type": "string",
-            "maxLength": 100
-          }
-        },
-        "required": [
-          "p256dh",
-          "auth"
-        ]
-      },
-      "PushSubscriptionBody": {
-        "type": "object",
-        "properties": {
-          "endpoint": {
-            "type": "string",
-            "maxLength": 1000
-          },
-          "keys": {
-            "$ref": "#/components/schemas/PushKeysBody"
-          }
-        },
-        "required": [
-          "endpoint",
-          "keys"
-        ]
-      },
-      "PushUnsubscribeBody": {
-        "type": "object",
-        "properties": {
-          "endpoint": {
-            "type": "string",
-            "maxLength": 1000
-          }
-        },
-        "required": [
-          "endpoint"
         ]
       },
       "MyReferrerBalancesResponse": {

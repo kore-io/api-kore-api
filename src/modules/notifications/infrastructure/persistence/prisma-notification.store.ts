@@ -43,8 +43,8 @@ function isCenterType(type: string): type is CenterNotificationType {
   return (CENTER_NOTIFICATION_TYPES as readonly string[]).includes(type);
 }
 
-/** Do casal (rsvp e billing): os nomes vêm dos noivos do casamento, que a pessoa dona vê. */
-const NAMES_FROM_WEDDING: readonly string[] = ['rsvp', 'billing'];
+/** Do casal (rsvp, gift e billing): os nomes vêm dos noivos do casamento, que a pessoa dona vê. */
+const NAMES_FROM_WEDDING: readonly string[] = ['rsvp', 'gift', 'billing'];
 
 const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? '';
 

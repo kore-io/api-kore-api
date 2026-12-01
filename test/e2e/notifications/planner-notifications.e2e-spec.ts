@@ -486,6 +486,7 @@ describe('Notificações da cerimonialista (banco real; decisões 223 e 224)', (
       .expect(200);
     expect((couple.body.items as { type: string }[]).map((item) => item.type)).toEqual([
       'rsvp',
+      'gift',
       'billing',
     ]);
     expect(

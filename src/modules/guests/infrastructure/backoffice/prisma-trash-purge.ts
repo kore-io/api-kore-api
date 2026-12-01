@@ -51,6 +51,21 @@ export class PrismaTrashPurge implements TrashPurge {
                      SELECT id FROM guests WHERE party_id IN (${due('parties')})))`,
         now,
       );
+      // Na central das pessoas donas, o aviso do grupo expurgado fica sem o nome
+      // ("Um grupo removido informou…"; RN13 e decisão 264(A)).
+      await tx.$executeRawUnsafe(
+        `WITH due AS (${due('parties')})
+         UPDATE notifications n SET payload = (
+           SELECT jsonb_agg(
+                    CASE WHEN (t.e->>'partyId')::uuid IN (SELECT id FROM due)
+                         THEN jsonb_set(t.e, '{name}', 'null'::jsonb) ELSE t.e END
+                    ORDER BY t.ordinality)
+           FROM jsonb_array_elements(n.payload) WITH ORDINALITY AS t(e, ordinality))
+         WHERE n.type = 'gift' AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(n.payload) AS e
+           WHERE (e->>'partyId')::uuid IN (SELECT id FROM due))`,
+        now,
+      );
       // Grupos: com eles vão os convidados (do lote ou que foram sozinhos
       // antes), as respostas e os vínculos de tag (ON DELETE CASCADE).
       const [{ parties, party_guests: partyGuests }] = await tx.$queryRawUnsafe<

@@ -64,7 +64,10 @@ export class PrismaDeclaredGiftReader implements DeclaredGiftReader {
       ids: rows.map((row) => row.id),
       access: details,
     });
-    return rows.map(({ partyId, ...row }) => ({
+    // O aviso apagado entre as duas leituras (o pedido do titular) sai da
+    // resposta: quem lê os detalhes nunca recebe uma linha sem eles.
+    const complete = details === 'none' ? rows : rows.filter((row) => detailsOf.has(row.id));
+    return complete.map(({ partyId, ...row }) => ({
       ...row,
       partyName: (partyId && partyNames.get(partyId)) || null,
       details: detailsOf.get(row.id) ?? null,
@@ -149,13 +152,16 @@ export class PrismaDeclaredGiftReader implements DeclaredGiftReader {
     hiddenAt,
     now,
   }: Parameters<DeclaredGiftReader['setHidden']>[0]) {
-    // SQL direto: o app só atualiza as colunas da ocultação e o updated_at.
+    // SQL direto: o app só atualiza as colunas da ocultação e o updated_at. Só
+    // muda quem está no estado oposto: dois pedidos iguais ao mesmo tempo fazem
+    // uma mudança só (e um registro no log).
     const changed = await this.tenant.client().$executeRaw`
       UPDATE declared_gifts
       SET hidden_at = ${hiddenAt}::timestamptz, hidden_by_user_id = ${hiddenByUserId}::uuid,
           updated_at = ${now}::timestamptz
       WHERE wedding_id = ${weddingId}::uuid AND id = ${declarationId}::uuid
-        AND withdrawn_at IS NULL`;
+        AND withdrawn_at IS NULL
+        AND (hidden_at IS NULL) = ${hiddenAt !== null}::boolean`;
     return changed === 1;
   }
 }

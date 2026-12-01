@@ -10,6 +10,7 @@ import {
   EMAIL_PREFERENCE_TYPES,
   NOTIFICATION_STORE,
   NOTIFICATION_TYPES,
+  OWNER_ONLY_TYPES,
   CENTER_ONLY_TYPES,
   PLANNER_NOTIFICATION_TYPES,
   type EmailFrequency,
@@ -247,9 +248,10 @@ export class NotificationPreferences {
     const saved = new Map(
       (await this.store.preferences({ userId, weddingId })).map((row) => [row.type, row]),
     );
-    // Cobrança e pagamentos é só das pessoas donas (Publicar e pagar RN13; G6).
+    // Presentes informados e Cobrança são só das pessoas donas (Presentes
+    // informados RN10; Publicar e pagar RN13; G6).
     const owner = await this.authorization.can({ userId, weddingId, action: 'manage_billing' });
-    const types = NOTIFICATION_TYPES.filter((type) => type !== 'billing' || owner);
+    const types = NOTIFICATION_TYPES.filter((type) => owner || !OWNER_ONLY_TYPES.includes(type));
     return {
       items: types.map((type) => {
         const row = saved.get(type) ?? { type, ...DEFAULT_PREFERENCE };
@@ -276,7 +278,12 @@ export class NotificationPreferences {
     type: NotificationType;
     email: EmailFrequency;
   }): Promise<PreferenceRow> {
-    await this.authorization.require({ userId, weddingId, action: 'view' });
+    await this.authorization.require({
+      userId,
+      weddingId,
+      // A colaboradora não tem o tipo dos presentes (Presentes informados RN10).
+      action: type === 'gift' ? 'view_declared_gift_details' : 'view',
+    });
     if (!(EMAIL_PREFERENCE_TYPES as readonly string[]).includes(type))
       throw new EmailPreferenceNotEditableError();
     return this.store.saveEmailPreference({ userId, weddingId, type, email });

@@ -12,12 +12,14 @@ export class BullmqNotificationDispatcher implements NotificationDispatcher {
   async notified({
     weddingId,
     userIds,
+    type,
   }: {
     weddingId: string;
     userIds: readonly string[];
+    type?: 'rsvp' | 'gift';
   }): Promise<void> {
     if (userIds.length === 0) return;
-    const data: NotifiedJob = { weddingId, userIds: [...userIds] };
+    const data: NotifiedJob = { weddingId, userIds: [...userIds], ...(type ? { type } : {}) };
     await this.queue.add('notified', data, { removeOnComplete: true, removeOnFail: 100 });
   }
 }

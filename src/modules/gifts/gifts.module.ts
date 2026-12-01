@@ -53,6 +53,7 @@ import { GetGiftPixCode } from './application/public/get-gift-pix-code.use-case'
 import { PIX_CODE_FLOOD_QUEUE } from './infrastructure/jobs/pix-code-flood.queue';
 import { PrismaSitePixCodeReader } from './infrastructure/persistence/prisma-site-pix-code.reader';
 import { RedisPixCodeVolume } from './infrastructure/providers/redis-pix-code-volume';
+import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { RsvpSessions } from '@/modules/rsvp/application/responses/rsvp-sessions.service';
 import { GiftWithdrawRateLimit } from '@/shared/rate-limit/gift-withdraw-rate-limit';
 import { DECLARATION_STORE } from './application/ports/declaration-store.port';
@@ -77,6 +78,7 @@ import { PrismaDeclarationStore } from './infrastructure/persistence/prisma-decl
   imports: [
     AccessModule,
     SiteModule,
+    NotificationsModule,
     TrashSourcesModule,
     producerQueue(PIX_KEY_NOTICES_QUEUE),
     producerQueue(PIX_CODE_FLOOD_QUEUE),

@@ -17,10 +17,10 @@ import {
   PLANNER_NOTIFICATION_TYPES,
   type CenterNotificationType,
   type EmailFrequency,
-  type PlannerNotificationType,
 } from '@/modules/notifications/application/ports/notification-store.port';
 
 const EMAIL_FREQUENCIES = ['off', 'immediate', 'daily'] as const;
+const SAVED_PREFERENCE_TYPES = [...PLANNER_NOTIFICATION_TYPES, 'gift'] as const;
 
 export const NOTIFICATION_SCOPES = ['planner'] as const;
 
@@ -66,6 +66,18 @@ class NotificationEntryResponse {
   name: string;
   confirmed: number;
   declined: number;
+  @ApiProperty({ format: 'date-time' }) at: string;
+}
+
+/** gift (Presentes informados RN10): um item por aviso ativo, só para as pessoas donas. */
+export class GiftEntryResponse {
+  @ApiProperty({ format: 'uuid' }) declaredGiftId: string;
+  @ApiProperty({ type: String, format: 'uuid' }) partyId: string;
+  /** Nulo: "Um grupo removido informou…" (RN13). */
+  @ApiProperty({ type: String, nullable: true }) name: string | null;
+  @ApiProperty({ type: 'integer' }) amountCents: number;
+  /** O título no momento do aviso. */
+  giftTitle: string;
   @ApiProperty({ format: 'date-time' }) at: string;
 }
 
@@ -167,6 +179,7 @@ export class BillingEntryResponse {
   CommissionEntryResponse,
   ReferrerReassignedEntryResponse,
   BillingEntryResponse,
+  GiftEntryResponse,
 )
 export class NotificationResponse {
   id: string;
@@ -185,7 +198,9 @@ export class NotificationResponse {
    * - commission: `CommissionEntryResponse` (Comissões do indicador RN09);
    * - referrer_reassigned: `ReferrerReassignedEntryResponse` (Backoffice - acesso RN07);
    * - billing: `BillingEntryResponse`, um item por aviso, com o valor só no
-   *   detalhe (Publicar e pagar RN13).
+   *   detalhe (Publicar e pagar RN13);
+   * - gift: `GiftEntryResponse`, um item por aviso, do mais antigo para o mais
+   *   novo; `count` é o número de avisos (Presentes informados RN10).
    */
   @ApiProperty({
     type: 'array',
@@ -196,6 +211,7 @@ export class NotificationResponse {
         { $ref: getSchemaPath(CommissionEntryResponse) },
         { $ref: getSchemaPath(ReferrerReassignedEntryResponse) },
         { $ref: getSchemaPath(BillingEntryResponse) },
+        { $ref: getSchemaPath(GiftEntryResponse) },
       ],
     },
   })
@@ -205,6 +221,7 @@ export class NotificationResponse {
     | CommissionEntryResponse
     | ReferrerReassignedEntryResponse
     | BillingEntryResponse
+    | GiftEntryResponse
   )[];
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) readAt: string | null;
   @ApiProperty({ format: 'date-time' }) updatedAt: string;
@@ -252,9 +269,10 @@ export class SavePreferenceBody {
   @IsUUID()
   weddingId?: string;
 
-  @ApiProperty({ enum: PLANNER_NOTIFICATION_TYPES })
-  @IsIn(PLANNER_NOTIFICATION_TYPES)
-  type: PlannerNotificationType;
+  /** No casamento, `rsvp` ou `gift`; sem casamento, os tipos da cerimonialista. */
+  @ApiProperty({ enum: SAVED_PREFERENCE_TYPES })
+  @IsIn(SAVED_PREFERENCE_TYPES)
+  type: (typeof SAVED_PREFERENCE_TYPES)[number];
   @ApiProperty({ enum: EMAIL_FREQUENCIES }) @IsIn(EMAIL_FREQUENCIES) email: EmailFrequency;
 }
 

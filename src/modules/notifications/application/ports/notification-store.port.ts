@@ -1,15 +1,19 @@
 /**
- * Os tipos da central do casal (Central RN01): a resposta do convite e, desde
- * a F3, a cobrança (Publicar e pagar RN13).
+ * Os tipos da central do casal (Central RN01): a resposta do convite; desde a
+ * F7, o presente informado, só das pessoas donas (Presentes informados RN10); e,
+ * desde a F3, a cobrança (Publicar e pagar RN13).
  */
-export const NOTIFICATION_TYPES = ['rsvp', 'billing'] as const;
+export const NOTIFICATION_TYPES = ['rsvp', 'gift', 'billing'] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 /**
  * Os tipos do casal com o e-mail escolhido na preferência (Central RN07). Os
  * e-mails da cobrança sempre saem, na hora (decisão 236).
  */
-export const EMAIL_PREFERENCE_TYPES = ['rsvp'] as const;
+export const EMAIL_PREFERENCE_TYPES = ['rsvp', 'gift'] as const;
+
+/** Os tipos do casal que só as pessoas donas veem e escolhem. */
+export const OWNER_ONLY_TYPES: readonly string[] = ['gift', 'billing'];
 
 /**
  * Os tipos da cerimonialista (Notificações da cerimonialista RN01): Novas
@@ -47,7 +51,7 @@ export const PLANNER_FILTER_GROUPS: Partial<Record<string, readonly string[]>> =
 export const CENTER_ONLY_TYPES = ['referrer_reassigned'] as const;
 
 /** Todo tipo que alguma central mostra (a do casal e a da cerimonialista). */
-export const CENTER_NOTIFICATION_TYPES = [...PLANNER_CENTER_TYPES, 'billing'] as const;
+export const CENTER_NOTIFICATION_TYPES = [...PLANNER_CENTER_TYPES, 'gift', 'billing'] as const;
 export type CenterNotificationType = (typeof CENTER_NOTIFICATION_TYPES)[number];
 
 export type EmailFrequency = 'off' | 'immediate' | 'daily';
