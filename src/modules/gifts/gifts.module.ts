@@ -56,6 +56,7 @@ import { RedisPixCodeVolume } from './infrastructure/providers/redis-pix-code-vo
 import { RsvpSessions } from '@/modules/rsvp/application/responses/rsvp-sessions.service';
 import { GiftWithdrawRateLimit } from '@/shared/rate-limit/gift-withdraw-rate-limit';
 import { DECLARATION_STORE } from './application/ports/declaration-store.port';
+import { GIFT_CLOCK, systemGiftClock } from './application/ports/gift-clock.port';
 import { DeclareGift } from './application/public/declare-gift.use-case';
 import { WithdrawDeclaration } from './application/public/withdraw-declaration.use-case';
 import { PublicGiftDeclarationsController } from './presentation/controllers/public-gift-declarations.controller';
@@ -116,6 +117,7 @@ import { PrismaDeclarationStore } from './infrastructure/persistence/prisma-decl
     { provide: DECLARATION_STORE, useClass: PrismaDeclarationStore },
     // Quem grava pelo site é o mesmo do RSVP: o grupo do cookie, na transação dele.
     RsvpSessions,
+    { provide: GIFT_CLOCK, useValue: systemGiftClock },
     DeclareGift,
     GiftWithdrawRateLimit,
     WithdrawDeclaration,

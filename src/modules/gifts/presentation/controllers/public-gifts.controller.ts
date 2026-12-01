@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Inject,
   Param,
   Post,
   Query,
@@ -14,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiCreatedResponse, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
+import { GIFT_CLOCK, type GiftClock } from '@/modules/gifts/application/ports/gift-clock.port';
 import { DeclareGift } from '@/modules/gifts/application/public/declare-gift.use-case';
 import {
   DeclareGiftBody,
@@ -73,6 +75,7 @@ export class PublicGiftsController {
     private readonly getPublicGifts: GetPublicGifts,
     private readonly getGiftPixCode: GetGiftPixCode,
     private readonly declareGift: DeclareGift,
+    @Inject(GIFT_CLOCK) private readonly clock: GiftClock,
   ) {}
 
   /** A lista do site, só com os presentes na lista; sem a chave e sem o titular (RN09). */
@@ -98,7 +101,7 @@ export class PublicGiftsController {
         slug: slug.toLowerCase(),
         cookies: (request.cookies ?? {}) as Record<string, string | undefined>,
         ip: request.ip ?? 'unknown',
-        now: new Date(),
+        now: this.clock.now(),
       });
       if (gifts.staleCookie) clearPartyCookie({ response, name: gifts.staleCookie });
       return PublicGiftListResponse.from({ gifts });
@@ -133,7 +136,7 @@ export class PublicGiftsController {
         slug: slug.toLowerCase(),
         giftId,
         requestedAmount: query.amountCents,
-        now: new Date(),
+        now: this.clock.now(),
       });
     } catch (error) {
       throw toHttpError(toSiteHttpError(error));
@@ -182,7 +185,7 @@ export class PublicGiftsController {
         amountCents: body.amountCents,
         message: body.message,
         ip: request.ip ?? 'unknown',
-        now: new Date(),
+        now: this.clock.now(),
       });
       return GiftDeclarationResponse.from({ declaration });
     } catch (error) {

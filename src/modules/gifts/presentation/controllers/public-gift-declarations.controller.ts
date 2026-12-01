@@ -1,7 +1,8 @@
-import { Controller, Delete, HttpCode, HttpStatus, Param, Req, Res } from '@nestjs/common';
+import { Controller, Delete, HttpCode, HttpStatus, Inject, Param, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
 import type { Request, Response } from 'express';
+import { GIFT_CLOCK, type GiftClock } from '@/modules/gifts/application/ports/gift-clock.port';
 import { WithdrawDeclaration } from '@/modules/gifts/application/public/withdraw-declaration.use-case';
 import { DeclarationNotFoundError } from '@/modules/gifts/domain/gifts.errors';
 import {
@@ -29,7 +30,10 @@ import { SiteRoute } from '@/shared/http/site-route.decorator';
 @SiteRoute()
 @Public()
 export class PublicGiftDeclarationsController {
-  constructor(private readonly withdrawDeclaration: WithdrawDeclaration) {}
+  constructor(
+    private readonly withdrawDeclaration: WithdrawDeclaration,
+    @Inject(GIFT_CLOCK) private readonly clock: GiftClock,
+  ) {}
 
   /** Desfaz o aviso do próprio grupo, enquanto o presente está na lista (RN05). */
   @Delete(':declarationId')
@@ -59,7 +63,7 @@ export class PublicGiftDeclarationsController {
         cookies: (request.cookies ?? {}) as Record<string, string | undefined>,
         declarationId: declarationId.toLowerCase(),
         ip: request.ip ?? 'unknown',
-        now: new Date(),
+        now: this.clock.now(),
       });
     } catch (error) {
       throw toSiteWriteError(error);

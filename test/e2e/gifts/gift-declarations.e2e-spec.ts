@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { GIFT_CLOCK } from '@/modules/gifts/application/ports/gift-clock.port';
 import { TRASH_PURGE, type TrashPurge } from '@/modules/guests/application/ports/trash-purge.port';
 import {
   ACCESS_IP_LOG_WRITER,
@@ -21,7 +22,13 @@ const APP_ORIGIN = 'http://localhost:5173';
 const SITE_ORIGIN = process.env.SITE_URL ?? 'http://localhost:5174';
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
-const ago = (ms: number) => new Date(Date.now() - ms);
+/** O relógio das rotas e do expurgo: fixo, e trocado pelo teste. */
+const NOW = new Date('2026-10-01T15:00:00Z');
+let now = NOW;
+const ago = (ms: number) => new Date(NOW.getTime() - ms);
+const ahead = (ms: number) => new Date(NOW.getTime() + ms);
+/** Um segundo depois, para um aviso ser mais novo que o outro. */
+const tick = () => (now = new Date(now.getTime() + 1000));
 
 const ip = () => `198.51.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
 
@@ -177,11 +184,16 @@ const countOf = (weddingId: string) => db.declaredGift.count({ where: { weddingI
  */
 describe('Presentes informados pelo grupo (banco real)', () => {
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp({
+      override: (builder) => builder.overrideProvider(GIFT_CLOCK).useValue({ now: () => now }),
+    });
     db = app.get(BackofficePrismaService);
   });
 
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.restoreAllMocks();
+    now = NOW;
+  });
 
   afterAll(async () => {
     await app?.close();
@@ -253,6 +265,7 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     const { slug, rocha, createParty } = scenario;
     const silva = await createParty('Família Silva', ['Joana Silva']);
     await declare(scenario, rocha, { body: { amountCents: 10_000 } }).expect(201);
+    tick();
     const last = await declare(scenario, rocha, { body: { amountCents: 20_000 } }).expect(201);
 
     const mine = await list(slug, rocha.cookie).expect(200);
@@ -320,8 +333,8 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     await db.wedding.update({ where: { id: weddingId }, data: { status: 'post_event' } });
     await declare(scenario, rocha).expect(201);
 
-    await db.gift.update({ where: { id: item.id }, data: { closedAt: new Date() } });
-    await db.gift.update({ where: { id: fund.id }, data: { deletedAt: new Date() } });
+    await db.gift.update({ where: { id: item.id }, data: { closedAt: NOW } });
+    await db.gift.update({ where: { id: fund.id }, data: { deletedAt: NOW } });
     for (const giftId of [item.id, fund.id, other.fund.id, randomUUID(), 'abc']) {
       const refused = await declare(scenario, rocha, { giftId }).expect(404);
       expect(refused.body.error).toBe('GIFT_NOT_FOUND');
@@ -333,7 +346,7 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     await db.section.updateMany({ where: { weddingId, type: 'gifts' }, data: { enabled: true } });
     await db.pixKey.updateMany({
       where: { weddingId },
-      data: { status: 'pending_activation', activeFrom: new Date(Date.now() + HOUR) },
+      data: { status: 'pending_activation', activeFrom: ahead(HOUR) },
     });
     expect((await declare(scenario, rocha).expect(409)).body.error).toBe('PIX_KEY_UNAVAILABLE');
     expect(await countOf(weddingId)).toBe(1);
@@ -346,14 +359,9 @@ describe('Presentes informados pelo grupo (banco real)', () => {
       404,
       'SITE_NOT_FOUND',
     ],
-    ['bloqueado', { blockedAt: new Date() }, 423, 'SITE_UNAVAILABLE'],
+    ['bloqueado', { blockedAt: NOW }, 423, 'SITE_UNAVAILABLE'],
     ['expirado', { status: 'expired' as const }, 409, 'SITE_EXPIRED'],
-    [
-      'com a exclusão agendada',
-      { deletionScheduledFor: new Date(Date.now() + 7 * DAY) },
-      409,
-      'SITE_EXPIRED',
-    ],
+    ['com a exclusão agendada', { deletionScheduledFor: ahead(7 * DAY) }, 409, 'SITE_EXPIRED'],
   ])('RN15 - %s: não informa nem desfaz', async (_, data, status, error) => {
     const scenario = await scenarioOf();
     const { weddingId, slug, rocha } = scenario;
@@ -373,7 +381,7 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     const { weddingId, rocha, createParty } = scenario;
     const silva = await createParty('Família Silva', ['Joana Silva']);
     const [bruno, celia, slot] = rocha.guests;
-    await db.guest.update({ where: { id: celia.id }, data: { deletedAt: new Date() } });
+    await db.guest.update({ where: { id: celia.id }, data: { deletedAt: NOW } });
     await db.guest.update({ where: { id: slot.id }, data: { name: 'Acompanhante' } });
 
     for (const signedByGuestId of [silva.guests[0].id, celia.id, slot.id, randomUUID()]) {
@@ -424,7 +432,7 @@ describe('Presentes informados pelo grupo (banco real)', () => {
       expect((await send().expect(422)).body.error).toBe('IDEMPOTENCY_KEY_REUSED');
 
     await withdraw(slug, rocha, first.body.id).expect(204);
-    await db.gift.update({ where: { id: fund.id }, data: { closedAt: new Date() } });
+    await db.gift.update({ where: { id: fund.id }, data: { closedAt: NOW } });
     expect((await declare(scenario, rocha, { key }).expect(201)).body).toEqual(first.body);
     expect(await countOf(weddingId)).toBe(1);
 
@@ -446,13 +454,16 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     expect(await countOf(weddingId)).toBe(1);
   });
 
-  it('RN04 - o 11º do grupo na hora é 429, contando os desfeitos e vindo de outro IP; passada a hora, volta a aceitar', async () => {
+  it('RN04 - o 11º do grupo na hora é 429, contando os desfeitos e vindo de outro IP; passada a hora do primeiro, volta a aceitar', async () => {
     const scenario = await scenarioOf();
     const { weddingId, slug, rocha, createParty } = scenario;
     const silva = await createParty('Família Silva', ['Joana Silva']);
     const sent: string[] = [];
-    for (let n = 0; n < 9; n++)
+    const send = async () =>
       sent.push((await declare(scenario, rocha).expect(201)).body.id as string);
+    await send();
+    now = ahead(HOUR / 6);
+    for (let n = 1; n < 9; n++) await send();
     await withdraw(slug, rocha, sent[0]).expect(204);
     await withdraw(slug, rocha, sent[1]).expect(204);
 
@@ -465,10 +476,10 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     expect(refused.body.error).toBe('RATE_LIMITED');
     await declare(scenario, silva).expect(201);
 
-    await db.declaredGift.updateMany({
-      where: { id: sent[2] },
-      data: { createdAt: ago(HOUR + 1000) },
-    });
+    now = ahead(HOUR - 1);
+    await declare(scenario, rocha).expect(429);
+    // Uma hora depois do primeiro, só ele saiu da conta.
+    now = ahead(HOUR);
     await declare(scenario, rocha).expect(201);
     await declare(scenario, rocha).expect(429);
     expect(await countOf(weddingId)).toBe(12);
@@ -479,10 +490,11 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     const { weddingId, slug, rocha, createParty, ana } = scenario;
     const silva = await createParty('Família Silva', ['Joana Silva']);
     const older = await declare(scenario, rocha, { body: { amountCents: 10_000 } }).expect(201);
+    tick();
     const newer = await declare(scenario, rocha, { body: { amountCents: 20_000 } }).expect(201);
     await db.declaredGift.update({
       where: { id: newer.body.id },
-      data: { hiddenAt: new Date(), hiddenByUserId: ana.userId },
+      data: { hiddenAt: NOW, hiddenByUserId: ana.userId },
     });
     expect(await mineOf(scenario, rocha.cookie)).toMatchObject({ id: newer.body.id });
 
@@ -509,7 +521,7 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     const { weddingId, slug, fund, rocha } = scenario;
     const sent = await declare(scenario, rocha).expect(201);
 
-    await db.gift.update({ where: { id: fund.id }, data: { closedAt: new Date() } });
+    await db.gift.update({ where: { id: fund.id }, data: { closedAt: NOW } });
     expect((await withdraw(slug, rocha, sent.body.id).expect(404)).body.error).toBe(
       'DECLARATION_NOT_FOUND',
     );
@@ -539,16 +551,20 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     const duarte = await createParty('Família Duarte', ['Carla Duarte']);
     const message = { message: 'Com carinho, Bruno' };
     const gone = await declare(scenario, rocha, { body: message }).expect(201);
+    tick();
     const signer = await declare(scenario, silva, { body: message }).expect(201);
+    tick();
     const other = await declare(scenario, silva, {
       body: { ...message, signedByGuestId: silva.guests[1].id },
     }).expect(201);
     // Quem assinou pelo grupo expurgado e depois mudou de grupo.
+    tick();
     const moved = await declare(scenario, rocha, {
       body: { ...message, signedByGuestId: rocha.guests[1].id },
     }).expect(201);
     await db.guest.update({ where: { id: rocha.guests[1].id }, data: { partyId: duarte.id } });
     // E quem assinou por outro grupo e depois entrou no expurgado.
+    tick();
     const joined = await declare(scenario, silva, {
       body: { ...message, signedByGuestId: silva.guests[2].id },
     }).expect(201);
@@ -563,7 +579,7 @@ describe('Presentes informados pelo grupo (banco real)', () => {
 
     const worker = await createTestWorker();
     try {
-      await worker.get<TrashPurge>(TRASH_PURGE).purgeDue({ now: new Date() });
+      await worker.get<TrashPurge>(TRASH_PURGE).purgeDue({ now: NOW });
     } finally {
       await worker.close();
     }
