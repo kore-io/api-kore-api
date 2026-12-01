@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectThrottlerStorage, type ThrottlerStorage } from '@nestjs/throttler';
 import type { Request } from 'express';
+import { rateLimitTracker } from './rate-limit-tracker';
 import { PIX_CODES_PER_MINUTE, PIX_CODE_THROTTLER, RATE_LIMIT_WINDOW_MS } from './rate-limits';
 
 /**
@@ -18,9 +19,9 @@ export class PixCodeRateLimitGuard implements CanActivate {
   constructor(@InjectThrottlerStorage() private readonly storage: ThrottlerStorage) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const ip = context.switchToHttp().getRequest<Request>().ip ?? 'unknown';
+    const ip = context.switchToHttp().getRequest<Request>().ip ?? '';
     const { isBlocked } = await this.storage.increment(
-      `${PIX_CODE_THROTTLER}:${ip}`,
+      `${PIX_CODE_THROTTLER}:${rateLimitTracker({ ip })}`,
       RATE_LIMIT_WINDOW_MS,
       PIX_CODES_PER_MINUTE,
       0,

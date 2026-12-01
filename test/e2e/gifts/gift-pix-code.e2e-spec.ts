@@ -252,6 +252,16 @@ describe('Código Pix de um presente (banco real)', () => {
     await code(slug, item.id).expect(200);
   });
 
+  it('RN08 - no IPv6, o limite é da rede /64: trocar de endereço dentro dela não zera a conta', async () => {
+    const { weddingId, slug, item } = await published();
+    await key(weddingId);
+    const network = `2001:db8:${randomUUID().slice(0, 4)}:${randomUUID().slice(0, 4)}`;
+    for (let host = 1; host <= 30; host++)
+      await code(slug, item.id, {}, `${network}::${host}`).expect(200);
+
+    await code(slug, item.id, {}, `${network}::ffff`).expect(429);
+  });
+
   describe('Volume por casamento (RN08)', () => {
     const counterKey = (weddingId: string) =>
       `kore:${process.env.APP_ENV}:pix_code:${weddingId}:${localDate({
