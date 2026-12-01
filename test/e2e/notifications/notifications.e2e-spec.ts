@@ -96,7 +96,7 @@ describe('Central de notificações (banco real)', () => {
     expect(
       (await get(ana.cookie, 'notifications', { weddingId, type: 'rsvp' }).expect(200)).body.items,
     ).toHaveLength(20);
-    await get(ana.cookie, 'notifications', { weddingId, type: 'gift' }).expect(400);
+    await get(ana.cookie, 'notifications', { weddingId, type: 'message' }).expect(400);
 
     const unread = await get(ana.cookie, 'notifications/unread-count', { weddingId }).expect(200);
     expect(unread.body).toEqual({ unreadCount: 20 });
@@ -155,6 +155,8 @@ describe('Central de notificações (banco real)', () => {
     expect(defaults.body).toEqual({
       items: [
         { type: 'rsvp', inApp: true, email: 'daily', push: false, emailEditable: true },
+        // Presentes informados (F7), só das pessoas donas.
+        { type: 'gift', inApp: true, email: 'daily', push: false, emailEditable: true },
         // Cobrança e pagamentos (F3): o e-mail sempre sai, sem seletor (decisão 236).
         { type: 'billing', inApp: true, email: 'always', push: false, emailEditable: false },
       ],
@@ -208,7 +210,7 @@ describe('Central de notificações (banco real)', () => {
         .set('Cookie', ana.cookie)
         .set('Origin', APP_ORIGIN)
         .send(body);
-    await put({ weddingId, type: 'gift', email: 'off' }).expect(400);
+    await put({ weddingId, type: 'message', email: 'off' }).expect(400);
     await put({ weddingId: other.weddingId, type: 'rsvp', email: 'off' }).expect(404);
     await get(ana.cookie, 'notification-preferences', { weddingId: other.weddingId }).expect(404);
   });

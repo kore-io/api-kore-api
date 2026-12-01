@@ -11,6 +11,7 @@ import {
   NOTIFICATIONS_SWEEP_SCHEDULER_ID,
   type CommissionEmailJob,
   type EmailJob,
+  type ImmediateEmailJob,
   type NotifiedJob,
   type PushJob,
 } from './notifications-queue';
@@ -46,8 +47,8 @@ export class NotificationsProcessor extends WorkerHost {
       return this.commissionEmails.send({ userId, mode: 'immediate' });
     }
     if (job.name === 'email') {
-      const { userId, weddingId } = job.data as EmailJob;
-      const result = await this.emails.send({ userId, weddingId, mode: 'immediate', now });
+      const { userId, weddingId, type = 'rsvp' } = job.data as ImmediateEmailJob;
+      const result = await this.emails.send({ userId, weddingId, mode: 'immediate', type, now });
       // Dentro dos 15 minutos do último: o mesmo job espera e sai um só (RN03).
       if (result.kind === 'later') {
         await job.moveToDelayed(result.at.getTime(), token);
@@ -81,19 +82,21 @@ export class NotificationsProcessor extends WorkerHost {
     let scheduled = 0;
     for (const userId of data.userIds) {
       // O push sai a cada soma (RN07), com novas tentativas para 429 e 5xx.
-      const target: EmailJob = { userId, weddingId: data.weddingId };
+      const type = data.type ?? 'rsvp';
+      const target: PushJob = { userId, weddingId: data.weddingId, type };
       await this.queue.add('push', target, {
         attempts: EMAIL_ATTEMPTS,
         backoff: { type: 'exponential', delay: 30_000 },
         removeOnComplete: true,
         removeOnFail: 100,
       });
-      const at = await this.emails.immediateAt({ userId, weddingId: data.weddingId, now });
+      const at = await this.emails.immediateAt({ userId, weddingId: data.weddingId, type, now });
       if (!at) continue;
-      const job: EmailJob = { userId, weddingId: data.weddingId };
+      const job: ImmediateEmailJob = { userId, weddingId: data.weddingId, type };
       await this.queue.add('email', job, {
         delay: Math.max(0, at.getTime() - now.getTime()),
-        deduplication: { id: `email:${userId}:${data.weddingId}` },
+        // Um por pessoa, casamento e tipo: os presentes têm a própria janela.
+        deduplication: { id: `email:${userId}:${data.weddingId}${type === 'gift' ? ':gift' : ''}` },
         attempts: EMAIL_ATTEMPTS,
         backoff: { type: 'exponential', delay: 30_000 },
         removeOnComplete: true,

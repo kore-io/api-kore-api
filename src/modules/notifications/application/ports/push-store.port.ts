@@ -8,8 +8,11 @@ export interface StoredPushSubscription {
   sessionActive: boolean;
 }
 
-/** O tipo do aviso: a resposta, a cobrança (RN13) ou a comissão disponível (Comissões RN09). */
-export type PushType = 'rsvp' | 'billing' | 'commission';
+/**
+ * O tipo do aviso: a resposta, o presente informado (Presentes informados
+ * RN11), a cobrança (RN13) ou a comissão disponível (Comissões RN09).
+ */
+export type PushType = 'rsvp' | 'gift' | 'billing' | 'commission';
 
 /** O que o push precisa, pela conexão do backoffice (o worker). */
 export interface PushStore {

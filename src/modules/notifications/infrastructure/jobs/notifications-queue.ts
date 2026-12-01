@@ -12,6 +12,8 @@ export const NOTIFICATIONS_SWEEP_SCHEDULER_ID = 'notifications-sweep';
 export interface NotifiedJob {
   weddingId: string;
   userIds: string[];
+  /** Sem o tipo, a resposta do convite. */
+  type?: 'rsvp' | 'gift';
 }
 
 export interface EmailJob {
@@ -19,12 +21,18 @@ export interface EmailJob {
   weddingId: string;
 }
 
+/** O "Na hora" de uma pessoa num casamento: o das respostas ou o dos presentes. */
+export interface ImmediateEmailJob extends EmailJob {
+  type?: 'rsvp' | 'gift';
+}
+
 /**
- * O push de uma pessoa: o da resposta (padrão), o da cobrança (Publicar e
- * pagar RN13) ou o da comissão disponível (Comissões do indicador RN09).
+ * O push de uma pessoa: o da resposta (padrão), o do presente informado
+ * (Presentes informados RN11), o da cobrança (Publicar e pagar RN13) ou o da
+ * comissão disponível (Comissões do indicador RN09).
  */
 export interface PushJob extends EmailJob {
-  type?: 'rsvp' | 'billing' | 'commission';
+  type?: 'rsvp' | 'gift' | 'billing' | 'commission';
 }
 
 /** O e-mail "Na hora" da comissão de uma pessoa, depois da rodada da liberação (decisão 242). */

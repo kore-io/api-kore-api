@@ -36,6 +36,9 @@ export function commissionPushBody({
   return `Comissão de ${couple} disponível para repasse`;
 }
 
+/** O push do presente informado: sem valor, nome nem mensagem (Presentes informados RN11). */
+export const GIFT_PUSH_BODY = 'Novo presente informado';
+
 /** O push da cobrança, sem valor (Publicar e pagar RN13; Pena). */
 export const BILLING_PUSH_BODY = 'Pagamento confirmado. O site está no ar';
 
@@ -95,8 +98,9 @@ export class RsvpPush {
     if (!this.sender.enabled()) return { sent: 0 };
     const recipient = await this.store.recipient({ userId, weddingId, type, now });
     if (!recipient.member || !recipient.push || !recipient.notification) return { sent: 0 };
-    // Casamento bloqueado RN06: o push das respostas para (o RSVP já está fechado).
-    if (type === 'rsvp' && recipient.weddingBlocked) return { sent: 0 };
+    // Casamento bloqueado RN06: o push das respostas e dos presentes para (o
+    // site já está fechado).
+    if ((type === 'rsvp' || type === 'gift') && recipient.weddingBlocked) return { sent: 0 };
 
     const stale = recipient.subscriptions.filter(
       (subscription) =>
@@ -112,12 +116,14 @@ export class RsvpPush {
         ? commissionPushBody({ partnerNames: recipient.partnerNames })
         : billing
           ? BILLING_PUSH_BODY
-          : planner
-            ? plannerPushBody({
-                count: recipient.notification.count,
-                partnerNames: recipient.partnerNames,
-              })
-            : pushBody(recipient.notification),
+          : type === 'gift'
+            ? GIFT_PUSH_BODY
+            : planner
+              ? plannerPushBody({
+                  count: recipient.notification.count,
+                  partnerNames: recipient.partnerNames,
+                })
+              : pushBody(recipient.notification),
       tag: recipient.notification.groupKey,
       url: commission
         ? this.commissionsUrl

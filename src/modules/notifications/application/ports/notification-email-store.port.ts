@@ -33,13 +33,29 @@ export interface LockedEmailState {
   /** Os payloads das notificações da pessoa neste casamento, mais novos que o cursor. */
   payloads: unknown[];
   totals: { confirmed: number; declined: number; pending: number };
+  /** Os presentes informados, só das pessoas donas, com cursor e janela próprios. */
+  gifts: {
+    /** A preferência `gift` do casamento; `off` para quem não é dona. */
+    frequency: EmailFrequency;
+    emailedThrough: Date | null;
+    lastImmediateAt: Date | null;
+    /** Os payloads das notificações `gift` mais novas que o cursor. */
+    payloads: unknown[];
+    /** Os avisos que ainda valem: nem desfeitos nem ocultos, no envio (RN11). */
+    activeIds: ReadonlySet<string>;
+  };
 }
 
 export interface EmailStateChange {
   emailedThrough?: Date;
   lastImmediateAt?: Date;
   lastDigestDate?: string;
+  giftEmailedThrough?: Date;
+  giftLastImmediateAt?: Date;
 }
+
+/** O que o "Na hora" manda: as respostas ou os presentes. */
+export type EmailTopic = 'rsvp' | 'gift';
 
 /** Um par pessoa e casamento com resposta que ainda não foi por e-mail. */
 export interface EmailCandidate {
@@ -67,9 +83,11 @@ export interface NotificationEmailStore {
   peek({
     userId,
     weddingId,
+    topic,
   }: {
     userId: string;
     weddingId: string;
+    topic: EmailTopic;
   }): Promise<{ frequency: EmailFrequency; lastImmediateAt: Date | null }>;
   /**
    * Os pares com notificação atualizada depois do cursor (a rotina de 15

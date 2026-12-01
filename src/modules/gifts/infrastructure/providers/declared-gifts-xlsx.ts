@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import ExcelJS from 'exceljs';
+import { amountInReais } from '@/shared/kernel/money/amount-in-reais';
 import { listDateTime } from '@/shared/kernel/time/list-date';
 import type { DeclaredGiftsFile } from '@/modules/gifts/application/ports/declared-gift-reader.port';
 
@@ -8,17 +9,6 @@ const TITLES = ['Grupo', 'Quem assinou', 'Presente', 'Valor informado', 'Mensage
 /** O que some com o expurgo (Presentes informados RN13; decisão 383). */
 export const REMOVED_PARTY = 'Grupo removido';
 export const REMOVED_PERSON = 'Pessoa removida';
-
-/** "R$ 500" ou "R$ 1.500,50": os centavos só quando houver (Voz). */
-export function amountInReais({ amountCents }: { amountCents: number }): string {
-  const digits = amountCents % 100 === 0 ? 0 : 2;
-  return new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(amountCents / 100);
-}
 
 /**
  * A planilha dos informados (RN09): as colunas da tela, do mais novo para o mais

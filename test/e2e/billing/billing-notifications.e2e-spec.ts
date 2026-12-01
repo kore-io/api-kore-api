@@ -132,6 +132,8 @@ describe('Central: Cobrança (Publicar e pagar RN13; decisão 236; banco real)',
       .expect(200);
     expect(body.items).toEqual([
       { type: 'rsvp', inApp: true, email: 'daily', push: false, emailEditable: true },
+      // Presentes informados (F7), antes da cobrança.
+      { type: 'gift', inApp: true, email: 'daily', push: false, emailEditable: true },
       { type: 'billing', inApp: true, email: 'always', push: false, emailEditable: false },
     ]);
 

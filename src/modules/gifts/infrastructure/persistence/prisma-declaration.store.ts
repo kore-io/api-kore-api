@@ -124,4 +124,21 @@ export class PrismaDeclarationStore implements DeclarationStore {
       WHERE id = ${declarationId}::uuid AND withdrawn_at IS NULL`;
     return withdrawn === 1;
   }
+
+  async notify({
+    declarationId,
+    notificationIds,
+  }: {
+    declarationId: string;
+    notificationIds: string[];
+  }): Promise<string[]> {
+    const [{ recipients }] = await this.tenant.client().$queryRaw<[{ recipients: string[] }]>`
+      SELECT notify_gift(${declarationId}::uuid, ${notificationIds}::uuid[])::text[] AS recipients`;
+    return recipients;
+  }
+
+  async forgetNotification({ declarationId }: { declarationId: string }): Promise<void> {
+    await this.tenant.client()
+      .$executeRaw`SELECT withdraw_gift_notification(${declarationId}::uuid)`;
+  }
 }

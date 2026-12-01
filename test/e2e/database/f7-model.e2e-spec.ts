@@ -1012,6 +1012,32 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
       });
     });
 
+    it('Presentes informados RN05 e RN10 - o grupo só avisa e retira o próprio aviso, no estado certo; o app e o suporte não chamam as funções', async () => {
+      const s = await scenario();
+      const notify = 'SELECT notify_gift($1, $2::uuid[])';
+      const withdraw = 'SELECT withdraw_gift_notification($1)';
+      const forget = 'SELECT gift_notifications_forget($1, $2::uuid[])';
+      const ids = [uuidV7(), uuidV7()];
+
+      await asParty(s.weddingId, s.rocha, async () => {
+        // O aviso de outro grupo, e o próprio ainda não desfeito.
+        await rejects(notify, [s.fromDuarte, ids], /fora do grupo da transação/);
+        await rejects(withdraw, [s.fromRocha], /fora do grupo da transação/);
+        await rejects(forget, [s.weddingId, [s.fromRocha]], DENIED);
+        await api.query(notify, [s.fromRocha, ids]);
+      });
+      await as(ana, async () => {
+        await rejects(notify, [s.fromRocha, ids], DENIED);
+        await rejects(withdraw, [s.fromRocha], DENIED);
+        await rejects(forget, [s.weddingId, [s.fromRocha]], DENIED);
+      });
+      for (const staff of [admin, support])
+        await asSupport(staff, s.weddingId, async () => {
+          await rejects(notify, [s.fromRocha, ids], DENIED);
+          await rejects(forget, [s.weddingId, [s.fromRocha]], DENIED);
+        });
+    });
+
     it('Presentes informados RN10 - o aviso gift na central é só das pessoas donas', async () => {
       const s = await scenario();
       for (const userId of [ana, juliana])

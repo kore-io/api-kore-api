@@ -46,9 +46,12 @@ export class PrismaPushSubscriptionStore implements PushSubscriptionStore {
       select: { weddingId: true, role: true },
     });
     // O push é por aparelho: liga e desliga a resposta e, nos casamentos de que
-    // a pessoa é dona, a cobrança junto (decisão 236; a cobrança é só das donas).
+    // a pessoa é dona, os presentes informados e a cobrança junto (decisão 236;
+    // Presentes informados RN10: os dois são só das donas).
     for (const { weddingId, role } of memberships)
-      for (const type of role === 'owner' ? (['rsvp', 'billing'] as const) : (['rsvp'] as const))
+      for (const type of role === 'owner'
+        ? (['rsvp', 'gift', 'billing'] as const)
+        : (['rsvp'] as const))
         await tx.notificationPreference.upsert({
           where: { userId_weddingId_type: { userId, weddingId, type } },
           create: { userId, weddingId, type, push },

@@ -63,6 +63,12 @@ export interface DeclarationStore {
 
   /** Falso quando outro pedido já desfez. */
   withdraw(input: { declarationId: string; now: Date }): Promise<boolean>;
+
+  /** O aviso na central das pessoas donas, na transação do grupo (RN10); quem recebeu. */
+  notify(input: { declarationId: string; notificationIds: string[] }): Promise<string[]>;
+
+  /** Tira da central o aviso desfeito (RN05 e RN10). */
+  forgetNotification(input: { declarationId: string }): Promise<void>;
 }
 
 export const DECLARATION_STORE = Symbol('DeclarationStore');

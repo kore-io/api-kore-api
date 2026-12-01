@@ -31,8 +31,9 @@ export class PrismaPushStore implements PushStore {
           ? ('planner' as const)
           : null
         : await recipientRole({ db: this.prisma, userId, weddingId });
-    // A cobrança é só das pessoas donas (Publicar e pagar RN13).
-    const role = type === 'billing' && found !== 'owner' ? null : found;
+    // A cobrança e os presentes informados são só das pessoas donas (Publicar e
+    // pagar RN13; Presentes informados RN10).
+    const role = (type === 'billing' || type === 'gift') && found !== 'owner' ? null : found;
     const [preference, subscriptions, notification, blocked] = await Promise.all([
       role
         ? this.prisma.notificationPreference.findFirst({

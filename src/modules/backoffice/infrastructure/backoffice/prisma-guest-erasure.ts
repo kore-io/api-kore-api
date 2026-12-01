@@ -59,12 +59,20 @@ export class PrismaGuestErasure implements GuestErasure {
       // Presentes informados RN13: os avisos assinados pela pessoa saem inteiros;
       // sem outra pessoa no grupo, todos os do grupo. Antes do convidado, para o
       // vínculo ainda dizer quem assinou.
-      await tx.declaredGift.deleteMany({
+      const declared = await tx.declaredGift.findMany({
         where: {
           weddingId,
           OR: [{ signedByGuestId: guestId }, ...(others === 0 ? [{ partyId: guest.partyId }] : [])],
         },
+        select: { id: true },
       });
+      const declaredIds = declared.map((row) => row.id);
+      if (declaredIds.length > 0) {
+        await tx.declaredGift.deleteMany({ where: { id: { in: declaredIds } } });
+        // E as entradas deles na central das pessoas donas, também as lidas.
+        await tx.$executeRaw`
+          SELECT gift_notifications_forget(${weddingId}::uuid, ${declaredIds}::uuid[])`;
+      }
       // As respostas do convidado saem pelo cascade; o histórico do grupo fica,
       // sem quem assinou (SET NULL).
       await tx.guest.delete({ where: { id: guestId } });

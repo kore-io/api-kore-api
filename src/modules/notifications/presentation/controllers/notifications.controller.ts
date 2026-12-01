@@ -16,6 +16,7 @@ import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-respons
 import { validationError } from '@/shared/http/validation-errors';
 import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
 import {
+  ActionNotAllowedErrorBody,
   ProfileNotOwnedErrorBody,
   WeddingNotFoundErrorBody,
 } from '@/modules/access/presentation/dto/access-error.dto';
@@ -27,6 +28,7 @@ import {
   EMAIL_PREFERENCE_TYPES,
   NOTIFICATION_TYPES,
   PLANNER_CENTER_TYPES,
+  PLANNER_NOTIFICATION_TYPES,
   type NotificationType,
   type PlannerNotificationType,
   type PreferenceRow,
@@ -269,24 +271,25 @@ export class NotificationsController {
     ...commonErrors({ validated: true, session: true, write: true }),
     WeddingNotFoundErrorBody,
     ProfileNotOwnedErrorBody,
+    ActionNotAllowedErrorBody,
   )
   async savePreference(
     @CurrentSession() session: AuthenticatedSession,
     @Body() body: SavePreferenceBody,
   ): Promise<PreferenceResponse> {
-    if (
-      body.weddingId !== undefined &&
-      !(EMAIL_PREFERENCE_TYPES as readonly string[]).includes(body.type)
-    )
+    // No casamento, os tipos com seletor do casal; sem ele, os da cerimonialista.
+    const values: readonly string[] =
+      body.weddingId === undefined ? PLANNER_NOTIFICATION_TYPES : EMAIL_PREFERENCE_TYPES;
+    if (!values.includes(body.type))
       throw validationError({
-        errors: [{ path: 'type', code: 'IS_IN', params: { values: [...EMAIL_PREFERENCE_TYPES] } }],
+        errors: [{ path: 'type', code: 'IS_IN', params: { values: [...values] } }],
       });
     try {
       const row =
         body.weddingId === undefined
           ? await this.preferences.saveGeneralEmail({
               userId: session.userId,
-              type: body.type,
+              type: body.type as PlannerNotificationType,
               email: body.email,
             })
           : await this.preferences.saveEmail({

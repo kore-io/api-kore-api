@@ -19,7 +19,7 @@ describe('Central: o payload no contrato publicado (decisão 316(13))', () => {
     }
   ).components.schemas;
 
-  it('decisão 316(13) - o payload é um oneOf com os 5 formatos de item', () => {
+  it('decisão 316(13) - o payload é um oneOf com os 6 formatos de item', () => {
     const refs = schemas.NotificationResponse.properties.payload.items?.oneOf?.map(
       (item) => item.$ref,
     );
@@ -30,6 +30,7 @@ describe('Central: o payload no contrato publicado (decisão 316(13))', () => {
         'CommissionEntryResponse',
         'ReferrerReassignedEntryResponse',
         'BillingEntryResponse',
+        'GiftEntryResponse',
       ].map((name) => `#/components/schemas/${name}`),
     );
   });
