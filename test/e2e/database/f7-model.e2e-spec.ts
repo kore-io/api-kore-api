@@ -1012,6 +1012,39 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
       });
     });
 
+    it('Dashboard RN02 (F7) - o estado da chave só sai para quem é do casamento ou para a sessão de suporte dele; o grupo e o de outro casamento recebem nulo', async () => {
+      const s = await scenario();
+      // Um segundo casamento, de outra pessoa dona (a Ana e a Juliana não têm vínculo).
+      const other = await seedWedding({ db, ownerId: stranger });
+      await pixKey(s.weddingId);
+      const sql = 'SELECT wedding_pix_key_state($1, now()) AS state';
+      const stateOf = async (weddingId: string) =>
+        (await api.query<{ state: string | null }>(sql, [weddingId])).rows[0].state;
+
+      // A pessoa dona: o do casamento dela, e nulo para o de outro.
+      await as(ana, async () => {
+        expect(await stateOf(s.weddingId)).toBe('active');
+        expect(await stateOf(other.weddingId)).toBeNull();
+      });
+      // A colaboradora também vê o do casamento dela.
+      await as(juliana, async () => {
+        expect(await stateOf(s.weddingId)).toBe('active');
+        expect(await stateOf(other.weddingId)).toBeNull();
+      });
+      // A sessão de suporte (Admin ou suporte): só o casamento da sessão.
+      for (const staff of [admin, support])
+        await asSupport(staff, s.weddingId, async () => {
+          expect(await stateOf(s.weddingId)).toBe('active');
+          expect(await stateOf(other.weddingId)).toBeNull();
+        });
+      // Quem não é de nenhum dos dois.
+      await as(stranger, async () => {
+        expect(await stateOf(s.weddingId)).toBeNull();
+      });
+      // O grupo não chama a função.
+      await asParty(s.weddingId, s.rocha, () => rejects(sql, [s.weddingId], DENIED));
+    });
+
     it('Presentes informados RN05 e RN10 - o grupo só avisa e retira o próprio aviso, no estado certo; o app e o suporte não chamam as funções', async () => {
       const s = await scenario();
       const notify = 'SELECT notify_gift($1, $2::uuid[])';
