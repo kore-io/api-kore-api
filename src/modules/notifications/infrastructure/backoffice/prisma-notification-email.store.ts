@@ -162,14 +162,25 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
       where: { weddingId, id: { in: ids }, withdrawnAt: null, hiddenAt: null },
       select: { id: true },
     });
+    // Os avisos ativos depois do cursor que o teto de 50 deixou fora do payload
+    // (decisão 409(1)): a não lida soma vários dias, então o que já saiu num
+    // e-mail antes não conta.
+    const omitted =
+      notifications.length === 0
+        ? 0
+        : await db.declaredGift.count({
+            where: {
+              weddingId,
+              withdrawnAt: null,
+              hiddenAt: null,
+              id: { notIn: ids },
+              ...(emailedThrough ? { createdAt: { gt: emailedThrough } } : {}),
+            },
+          });
     return {
       frequency: preference?.email ?? ('daily' as const),
       payloads: notifications.map((row) => row.payload),
-      // Os avisos que o teto de 50 tirou do payload (decisão 409(1)): o total menos o que ficou.
-      omitted: notifications.reduce(
-        (sum, row) => sum + Math.max(0, row.count - (row.payload as unknown[]).length),
-        0,
-      ),
+      omitted,
       activeIds: new Set(active.map((row) => row.id)),
     };
   }

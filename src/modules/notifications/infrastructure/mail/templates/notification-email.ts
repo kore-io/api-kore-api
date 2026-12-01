@@ -308,7 +308,8 @@ export function immediateGiftEmail({ context }: { context: GiftEmailContext }): 
 
 /** O Resumo diário só com presentes (RN11). */
 export function giftDigestEmail({ context }: { context: GiftEmailContext }): EmailMessage {
-  const count = context.gifts.length;
+  // O assunto e a abertura levam o total do dia; a lista, os 50 mais novos (409(1)).
+  const count = context.gifts.length + (context.omitted ?? 0);
   const one = count === 1;
   return compose({
     to: context.to,

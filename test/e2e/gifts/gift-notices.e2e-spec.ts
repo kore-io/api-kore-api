@@ -25,6 +25,10 @@ const DAY = '2026-11-10';
 const dayAt = (hour: number, minute = 0) =>
   new Date(`${DAY}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00-03:00`);
 
+/** O dia seguinte ao DAY, às 10h mais `minute` minutos. */
+const nextDay = (minute: number) =>
+  new Date(dayAt(10).getTime() + 24 * 3_600_000 + minute * 60_000);
+
 type Entry = {
   declaredGiftId: string;
   partyId: string;
@@ -254,9 +258,10 @@ describe('Avisos dos presentes informados (banco real)', () => {
     for (let n = 0; n < 54; n++) await declare(parties[n % 6], dayAt(10, n));
 
     await emails.sweep({ now: dayAt(20), weddingId });
-    const text = await bySubject(s.email, 'Resumo do dia: 50 presentes informados');
+    const text = await bySubject(s.email, 'Resumo do dia: 54 presentes informados');
 
-    expect(text).toContain('Hoje, 50 presentes foram informados:');
+    // O assunto e a abertura levam o total do dia; a lista, os 50 mais novos.
+    expect(text).toContain('Hoje, 54 presentes foram informados:');
     expect(text.match(/informou um presente de/g)).toHaveLength(50);
     expect(text).toContain('e mais 4 presentes.');
     expect(text.indexOf('e mais 4 presentes.')).toBeGreaterThan(
@@ -282,7 +287,7 @@ describe('Avisos dos presentes informados (banco real)', () => {
 
     const many = await bySubject(
       await run({ total: 51 }),
-      'Resumo do dia: 50 presentes informados',
+      'Resumo do dia: 51 presentes informados',
     );
     expect(many).toContain('e mais 1 presente.');
     const exact = await bySubject(
@@ -293,9 +298,32 @@ describe('Avisos dos presentes informados (banco real)', () => {
     // 51 avisos e um desfeito: 50 ativos, 49 no payload; o que falta é 1 (o mais antigo, ativo).
     const withdrawn = await bySubject(
       await run({ total: 51, withdrawn: 47 }),
-      'Resumo do dia: 49 presentes informados',
+      'Resumo do dia: 50 presentes informados',
     );
     expect(withdrawn).toContain('e mais 1 presente.');
+  });
+
+  it('decisão 409(1) - o "e mais {n}" só conta o que veio depois do último e-mail: a não lida soma vários dias, e o que o Resumo de ontem já levou não volta', async () => {
+    const s = await scenario();
+    const parties = [
+      s.rocha,
+      s.silva,
+      ...(await Promise.all([1, 2, 3, 4].map((n) => s.party(`Família ${n}`, `Convidado ${n}`)))),
+    ];
+    for (let n = 0; n < 30; n++) await declare(parties[n % 6], dayAt(10, n));
+    await emails.sweep({ now: dayAt(20), weddingId: s.weddingId });
+    await bySubject(s.email, 'Resumo do dia: 30 presentes informados');
+
+    // Dia seguinte, sem abrir a central: 25 novos na mesma não lida (55 no total).
+    for (let n = 0; n < 25; n++) await declare(parties[n % 6], nextDay(n));
+    await emails.sweep({
+      now: new Date(dayAt(20).getTime() + 24 * 3_600_000),
+      weddingId: s.weddingId,
+    });
+    const second = await bySubject(s.email, 'Resumo do dia: 25 presentes informados');
+    expect(second).toContain('Hoje, 25 presentes foram informados:');
+    expect(second.match(/informou um presente de/g)).toHaveLength(25);
+    expect(second).not.toContain('e mais');
   });
 
   it('decisão 409(1) - a não lida guarda as 50 entradas mais novas, com o total em count; o Desfazer e o pedido do titular acertam a conta, também do aviso que já saiu', async () => {
