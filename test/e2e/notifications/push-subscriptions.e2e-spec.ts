@@ -118,6 +118,28 @@ describe('Assinaturas de push (banco real)', () => {
     expect((await preferences(ana.cookie, weddingId)).items[0].push).toBe(false);
   });
 
+  it('RN07 (decisão 394) - caractere de controle na assinatura é 400 no campo, e não 500', async () => {
+    const { ana } = await scenario();
+    const send = (method: 'post' | 'delete', body: object) =>
+      http()
+        [method]('/v1/me/push-subscriptions')
+        .set('Cookie', ana.cookie)
+        .set('Origin', APP_ORIGIN)
+        .send(body);
+    const keys = { p256dh: 'BPk', auth: 'aut' };
+
+    for (const [method, body, path] of [
+      ['post', { endpoint: `${endpoint()}\u0000`, keys }, 'endpoint'],
+      ['post', { endpoint: endpoint(), keys: { ...keys, p256dh: 'a\u0000' } }, 'keys.p256dh'],
+      ['post', { endpoint: endpoint(), keys: { ...keys, auth: 'a\u0000' } }, 'keys.auth'],
+      ['delete', { endpoint: `${endpoint()}\u0000` }, 'endpoint'],
+    ] as const) {
+      const response = await send(method, body).expect(400);
+      expect(response.body.errors).toEqual([expect.objectContaining({ path, code: 'MATCHES' })]);
+    }
+    expect(await db.pushSubscription.count({ where: { userId: ana.userId } })).toBe(0);
+  });
+
   it('RN07 (R8-7) - o mesmo endpoint de outra pessoa passa para a sessão atual', async () => {
     const { ana } = await scenario();
     const marcos = await signedInUser({ app, name: 'Marcos' });

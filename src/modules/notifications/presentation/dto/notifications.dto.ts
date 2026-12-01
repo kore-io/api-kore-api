@@ -1,3 +1,4 @@
+import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
 import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -268,13 +269,24 @@ export class NotificationNotFoundErrorBody {
 
 /** As chaves do aparelho; vazias, a assinatura não serve para enviar (decisão 399(1)(d)). */
 class PushKeysBody {
-  @IsString() @IsNotEmpty() @MaxLength(200) p256dh: string;
-  @IsString() @IsNotEmpty() @MaxLength(100) auth: string;
+  @ApiProperty({ minLength: 1 })
+  @NoControlCharacters()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  p256dh: string;
+
+  @ApiProperty({ minLength: 1 })
+  @NoControlCharacters()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  auth: string;
 }
 
 /** A assinatura do aparelho (E-mail e push RN07). O endpoint é conferido contra a lista dos serviços de push. */
 export class PushSubscriptionBody {
-  @IsString() @MaxLength(1000) endpoint: string;
+  @NoControlCharacters() @IsString() @MaxLength(1000) endpoint: string;
 
   @IsDefined()
   @IsObject()
@@ -284,7 +296,7 @@ export class PushSubscriptionBody {
 }
 
 export class PushUnsubscribeBody {
-  @IsString() @MaxLength(1000) endpoint: string;
+  @NoControlCharacters() @IsString() @MaxLength(1000) endpoint: string;
 }
 
 /** O endpoint fora dos serviços de push aceitos (https, sem IP e sem porta fora da 443). */
