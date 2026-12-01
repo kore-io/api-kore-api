@@ -972,6 +972,29 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
         });
       }
     });
+
+    it('Presentes informados RN08 (decisão 385) - o suporte não lê o valor, a mensagem, quem assinou nem a assinatura do envio; só a sessão do Admin os recebe, pela função', async () => {
+      const s = await scenario();
+      const other = await scenario();
+      const call = 'SELECT id, amount_cents FROM support_declared_gift_details($1::uuid[])';
+      const ids = [s.fromRocha, other.fromRocha];
+
+      for (const staff of [admin, support])
+        await asSupport(staff, s.weddingId, async () => {
+          for (const column of [
+            'amount_cents',
+            'message',
+            'signed_by_guest_id',
+            'request_hash',
+            'idempotency_key',
+          ])
+            await rejects(`SELECT ${column} FROM declared_gifts`, [], DENIED);
+          const { rows } = await api.query<{ id: string }>(call, [ids]);
+          expect(rows.map((row) => row.id)).toEqual(staff === admin ? [s.fromRocha] : []);
+        });
+      await as(ana, () => rejects(call, [ids], DENIED));
+      await asParty(s.weddingId, s.rocha, () => rejects(call, [ids], DENIED));
+    });
   });
 
   describe('Marcas, central e expurgo', () => {
