@@ -1,16 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import {
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Matches,
-  Max,
-  MaxLength,
-  Min,
-  MinLength,
-} from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import {
   ADMIN_REFERRER_KINDS,
   ADMIN_REFERRER_STATUSES,
@@ -27,6 +17,7 @@ import {
   type AdminReferrerTab,
 } from '@/modules/backoffice/application/admin-referrers.use-cases';
 import { AdminWeddingRowResponse } from './admin-weddings.dto';
+import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
 
 class PageQuery {
   /** A página, a partir de 1. */
@@ -65,8 +56,7 @@ export class AdminReferrersQuery extends PageQuery {
   @IsString()
   @MinLength(1)
   @MaxLength(80)
-  // Sem caracteres de controle: o Postgres recusa o byte nulo num texto.
-  @Matches(/^\P{Cc}*$/u)
+  @NoControlCharacters()
   city?: string;
 
   /** Um trecho do nome ou do e-mail, sem diferenciar acento e maiúsculas (decisão 388). */
@@ -76,8 +66,7 @@ export class AdminReferrersQuery extends PageQuery {
   @IsString()
   @MinLength(2)
   @MaxLength(100)
-  // Sem caracteres de controle: o Postgres recusa o byte nulo num texto.
-  @Matches(/^\P{Cc}*$/u)
+  @NoControlCharacters()
   q?: string;
 }
 
