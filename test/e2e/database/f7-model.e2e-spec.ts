@@ -1025,7 +1025,16 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
         await rejects(withdraw, [s.fromRocha], /fora do grupo da transação/);
         await rejects(forget, [s.weddingId, [s.fromRocha]], DENIED);
         await api.query(notify, [s.fromRocha, ids]);
+        // Chamada outra vez para o mesmo aviso: não duplica e não devolve ninguém.
+        const again = await api.query<{ notify_gift: string[] }>(notify, [s.fromRocha, ids]);
+        expect(again.rows[0].notify_gift).toEqual([]);
       });
+      const entries = await db.notification.findMany({
+        where: { weddingId: s.weddingId, type: 'gift' },
+      });
+      expect(entries.map((row) => [row.count, (row.payload as unknown[]).length])).toEqual(
+        entries.map(() => [1, 1]),
+      );
       await as(ana, async () => {
         await rejects(notify, [s.fromRocha, ids], DENIED);
         await rejects(withdraw, [s.fromRocha], DENIED);
