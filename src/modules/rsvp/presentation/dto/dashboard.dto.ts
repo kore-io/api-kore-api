@@ -47,12 +47,26 @@ class ChecklistProgressResponse {
 }
 
 class ChecklistItemResponse {
-  @ApiProperty({ enum: ['guests', 'appearance', 'publish', 'invites', 'reminders'] })
-  key: 'guests' | 'appearance' | 'publish' | 'invites' | 'reminders';
+  @ApiProperty({ enum: ['guests', 'appearance', 'pixKey', 'publish', 'invites', 'reminders'] })
+  key: 'guests' | 'appearance' | 'pixKey' | 'publish' | 'invites' | 'reminders';
   done: boolean;
   /** Envios: grupos enviados de todos; lembrete: grupos da fila já lembrados. */
   @ApiProperty({ type: ChecklistProgressResponse, nullable: true })
   progress: ChecklistProgressResponse | null;
+}
+
+/** O cartão Presentes (Dashboard RN02; Presentes informados RN12): sem total em R$. */
+class DashboardGiftsResponse {
+  /** Os presentes na lista: nem encerrados nem removidos. */
+  listed: number;
+  /** Os informados ativos: nem desfeitos nem ocultos. Também para a colaboradora. */
+  declared: number;
+  /**
+   * A chave Pix, sem a chave: `none` (o cartão pede o cadastro e a ação rápida
+   * aparece), `awaiting_confirmation` (a primeira espera o link) ou `active`.
+   */
+  @ApiProperty({ enum: ['none', 'awaiting_confirmation', 'active'] })
+  keyState: 'none' | 'awaiting_confirmation' | 'active';
 }
 
 class ActivityGroupResponse {
@@ -89,6 +103,7 @@ export class DashboardResponse {
   @ApiProperty({ type: Number, nullable: true }) daysUntilEvent: number | null;
   /** Na ordem da RN03; o lembrete aparece depois do 1º envio. */
   @ApiProperty({ type: [ChecklistItemResponse] }) checklist: ChecklistItemResponse[];
+  @ApiProperty({ type: DashboardGiftsResponse }) gifts: DashboardGiftsResponse;
   /** Até 5, da mais recente para a mais antiga (RN04). */
   @ApiProperty({ type: [ActivityResponse] }) recentActivity: ActivityResponse[];
 

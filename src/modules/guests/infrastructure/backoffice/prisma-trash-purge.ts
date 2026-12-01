@@ -61,7 +61,9 @@ export class PrismaTrashPurge implements TrashPurge {
                          THEN jsonb_set(t.e, '{name}', 'null'::jsonb) ELSE t.e END
                     ORDER BY t.ordinality)
            FROM jsonb_array_elements(n.payload) WITH ORDINALITY AS t(e, ordinality))
-         WHERE n.type = 'gift' AND EXISTS (
+         WHERE n.type = 'gift'
+           AND n.wedding_id IN (SELECT wedding_id FROM parties WHERE id IN (SELECT id FROM due))
+           AND EXISTS (
            SELECT 1 FROM jsonb_array_elements(n.payload) AS e
            WHERE (e->>'partyId')::uuid IN (SELECT id FROM due))`,
         now,

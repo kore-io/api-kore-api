@@ -1,5 +1,5 @@
 import { INestApplication } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
@@ -18,6 +18,7 @@ type Dashboard = {
   eventDate: string | null;
   daysUntilEvent: number | null;
   checklist: { key: string; done: boolean; progress: { done: number; total: number } | null }[];
+  gifts: { listed: number; declared: number; keyState: string };
   recentActivity: {
     source: string;
     count: number;
@@ -157,6 +158,7 @@ describe('Dashboard do casal (banco real)', () => {
     expect((await dashboard(ana.cookie, weddingId)).checklist).toEqual([
       { key: 'guests', done: true, progress: null },
       { key: 'appearance', done: true, progress: null },
+      { key: 'pixKey', done: false, progress: null },
       { key: 'publish', done: false, progress: null },
       { key: 'invites', done: false, progress: { done: 0, total: 1 } },
     ]);
@@ -181,7 +183,7 @@ describe('Dashboard do casal (banco real)', () => {
 
     let view = await dashboard(ana.cookie, weddingId);
     expect(view.reminderQueue).toEqual({ parties: 2, guests: 2, notReminded: 2 });
-    expect(view.checklist.slice(3)).toEqual([
+    expect(view.checklist.slice(4)).toEqual([
       { key: 'invites', done: false, progress: { done: 3, total: 4 } },
       { key: 'reminders', done: false, progress: { done: 0, total: 2 } },
     ]);
@@ -207,7 +209,7 @@ describe('Dashboard do casal (banco real)', () => {
     });
 
     view = await dashboard(ana.cookie, weddingId);
-    expect(view.checklist.slice(3)).toEqual([
+    expect(view.checklist.slice(4)).toEqual([
       { key: 'invites', done: true, progress: { done: 4, total: 4 } },
       { key: 'reminders', done: true, progress: { done: 3, total: 3 } },
     ]);
@@ -221,6 +223,111 @@ describe('Dashboard do casal (banco real)', () => {
     expect(view.stats.partiesTotal).toBe(0);
     expect(view.checklist.find((item) => item.key === 'guests')?.done).toBe(false);
     expect(view.checklist.find((item) => item.key === 'invites')?.done).toBe(false);
+  });
+
+  it('RN02, RN03 e RN05 (F7) - o cartão Presentes: só os da lista e os informados ativos, sem total em R$, para qualquer vínculo; o estado da chave e o item do checklist', async () => {
+    const { ana, juliana, weddingId } = await scenario();
+    const day = 24 * 60 * 60_000;
+    const gift = (title: string, data: object = {}) =>
+      db.gift.create({
+        data: { weddingId, kind: 'item', title, amountCents: 45_000, position: 1, ...data },
+      });
+    const open = await gift('Jogo de panelas');
+    await gift('Cafeteira', { closedAt: new Date() });
+    await gift('Fondue', { deletedAt: new Date() });
+    const party = await db.party.create({
+      data: { weddingId, name: 'Família Rocha', linkToken: randomBytes(16).toString('base64url') },
+    });
+    const declare = (data: object = {}) =>
+      db.declaredGift.create({
+        data: {
+          weddingId,
+          giftId: open.id,
+          giftTitle: 'Jogo de panelas',
+          partyId: party.id,
+          amountCents: 45_000,
+          idempotencyKey: randomUUID(),
+          requestHash: 'x',
+          ...data,
+        },
+      });
+    await declare();
+    await declare();
+    await declare({ withdrawnAt: new Date() });
+    await declare({ hiddenAt: new Date() });
+    const key = (data: object) =>
+      db.pixKey.create({
+        data: {
+          weddingId,
+          keyType: 'email',
+          kind: 'first',
+          keyEncrypted: 'cifrado',
+          keyHash: `hash-${randomUUID()}`,
+          keyMasked: 'ana***@gmail.com',
+          holderName: 'Ana Beatriz Moreira',
+          city: 'Campinas',
+          ...data,
+        },
+      });
+    const state = async (cookie: string) => {
+      const view = await dashboard(cookie, weddingId);
+      return {
+        gifts: view.gifts,
+        pixKey: view.checklist.find((item) => item.key === 'pixKey')?.done,
+      };
+    };
+
+    // Sem chave, ou com o pedido que já venceu.
+    expect(await state(ana.cookie)).toEqual({
+      gifts: { listed: 1, declared: 2, keyState: 'none' },
+      pixKey: false,
+    });
+    const expired = await key({
+      status: 'pending_confirmation',
+      confirmTokenHash: `hash-${randomUUID()}`,
+      confirmExpiresAt: new Date(Date.now() - day),
+    });
+    expect((await state(ana.cookie)).gifts.keyState).toBe('none');
+    // A primeira chave espera o link: os dois vínculos veem, sem a chave.
+    await db.pixKey.update({
+      where: { id: expired.id },
+      data: { confirmExpiresAt: new Date(Date.now() + day) },
+    });
+    for (const cookie of [ana.cookie, juliana.cookie]) {
+      const view = await state(cookie);
+      expect(view).toEqual({
+        gifts: { listed: 1, declared: 2, keyState: 'awaiting_confirmation' },
+        pixKey: false,
+      });
+      expect(JSON.stringify(view)).not.toContain('ana***');
+    }
+    // Ativa, ou a troca cuja hora já chegou.
+    await db.pixKey.update({
+      where: { id: expired.id },
+      data: {
+        status: 'active',
+        confirmTokenHash: null,
+        confirmedAt: new Date(),
+        activeFrom: new Date(),
+      },
+    });
+    for (const cookie of [ana.cookie, juliana.cookie])
+      expect(await state(cookie)).toEqual({
+        gifts: { listed: 1, declared: 2, keyState: 'active' },
+        pixKey: true,
+      });
+    await db.pixKey.update({
+      where: { id: expired.id },
+      data: { status: 'replaced', replacedAt: new Date() },
+    });
+    expect((await state(ana.cookie)).gifts.keyState).toBe('none');
+    await key({
+      kind: 'change',
+      status: 'pending_activation',
+      confirmedAt: new Date(Date.now() - 2 * day),
+      activeFrom: new Date(Date.now() - day),
+    });
+    expect((await state(ana.cookie)).gifts.keyState).toBe('active');
   });
 
   it('RN04 - a Atividade recente: as notificações do dono (inclusive as lidas); a colaboradora vê as respostas do grupo', async () => {

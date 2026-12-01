@@ -28096,6 +28096,7 @@
             "enum": [
               "guests",
               "appearance",
+              "pixKey",
               "publish",
               "invites",
               "reminders"
@@ -28120,6 +28121,33 @@
           "key",
           "progress",
           "done"
+        ]
+      },
+      "DashboardGiftsResponse": {
+        "type": "object",
+        "properties": {
+          "keyState": {
+            "description": "A chave Pix, sem a chave: `none` (o cartão pede o cadastro e a ação rápida\naparece), `awaiting_confirmation` (a primeira espera o link) ou `active`.",
+            "enum": [
+              "none",
+              "awaiting_confirmation",
+              "active"
+            ],
+            "type": "string"
+          },
+          "listed": {
+            "type": "number",
+            "description": "Os presentes na lista: nem encerrados nem removidos."
+          },
+          "declared": {
+            "type": "number",
+            "description": "Os informados ativos: nem desfeitos nem ocultos. Também para a colaboradora."
+          }
+        },
+        "required": [
+          "keyState",
+          "listed",
+          "declared"
         ]
       },
       "ActivityGroupResponse": {
@@ -28238,6 +28266,9 @@
               "$ref": "#/components/schemas/ChecklistItemResponse"
             }
           },
+          "gifts": {
+            "$ref": "#/components/schemas/DashboardGiftsResponse"
+          },
           "recentActivity": {
             "description": "Até 5, da mais recente para a mais antiga (RN04).",
             "type": "array",
@@ -28256,6 +28287,7 @@
           "eventDate",
           "daysUntilEvent",
           "checklist",
+          "gifts",
           "recentActivity"
         ]
       },

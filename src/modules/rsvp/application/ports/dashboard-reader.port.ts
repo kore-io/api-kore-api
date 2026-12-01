@@ -47,6 +47,16 @@ export interface ActivityRow {
   at: Date;
 }
 
+/** O cartão Presentes (Dashboard RN02; Presentes informados RN12): sem total em R$. */
+export interface DashboardGifts {
+  /** Os presentes na lista: nem encerrados nem removidos. */
+  listed: number;
+  /** Os informados ativos: nem desfeitos nem ocultos. */
+  declared: number;
+  /** `awaiting_confirmation`: sem chave em vigor, a primeira espera o link. */
+  keyState: 'none' | 'awaiting_confirmation' | 'active';
+}
+
 /** As leituras do Dashboard, na transação da requisição (RLS do vínculo). */
 export interface DashboardReader {
   wedding({ weddingId }: { weddingId: string }): Promise<DashboardWedding | null>;
@@ -54,6 +64,7 @@ export interface DashboardReader {
   /** Uma consulta agrupada pelos grupos ativos (o índice parcial do status de envio). */
   delivery({ weddingId }: { weddingId: string }): Promise<DeliveryCounts>;
   reminderQueue({ weddingId }: { weddingId: string }): Promise<ReminderQueue>;
+  gifts({ weddingId, now }: { weddingId: string; now: Date }): Promise<DashboardGifts>;
   /** As 5 notificações mais recentes do usuário neste casamento, lidas ou não. */
   notifications({
     userId,

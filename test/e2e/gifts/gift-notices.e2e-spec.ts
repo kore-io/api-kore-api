@@ -243,6 +243,67 @@ describe('Avisos dos presentes informados (banco real)', () => {
     ]);
   });
 
+  it('decisão 409(1) - a não lida guarda as 50 entradas mais novas, com o total em count; o Desfazer e o pedido do titular acertam a conta, também do aviso que já saiu', async () => {
+    const s = await scenario();
+    const { weddingId, ana, marcos, silva } = s;
+    const parties = [
+      s.rocha,
+      silva,
+      ...(await Promise.all([1, 2, 3, 4].map((n) => s.party(`Família ${n}`, `Convidado ${n}`)))),
+    ];
+    const ids: string[] = [];
+    for (let n = 0; n < 54; n++) ids.push(await declare(parties[n % 6], dayAt(10, n)));
+    const notice = async (userId: string) => {
+      const [row, ...others] = await notices(userId, weddingId);
+      expect(others).toEqual([]);
+      return { count: row.count, entries: entriesOf(row.payload) };
+    };
+
+    for (const owner of [ana, marcos])
+      expect(await notice(owner.userId)).toEqual({ count: 54, entries: ids.slice(4) });
+
+    // O mais antigo já saiu do payload: o total cai, a lista não muda.
+    await parties[0].withdraw(ids[0]).expect(204);
+    expect(await notice(ana.userId)).toEqual({ count: 53, entries: ids.slice(4) });
+    // Um que está no payload sai das duas coisas.
+    await parties[5].withdraw(ids[53]).expect(204);
+    expect(await notice(ana.userId)).toEqual({ count: 52, entries: ids.slice(4, 53) });
+
+    // O grupo de uma pessoa só: os 8 avisos que restam (o do teto já saiu antes) vão juntos.
+    const support = await staffUser({ app, role: 'support' });
+    await http()
+      .post(`/v1/admin/weddings/${weddingId}/guests/${parties[0].guestId}/erase`)
+      .set('Cookie', support.cookie)
+      .set('Origin', APP_ORIGIN)
+      .send({ requestChannel: 'email' })
+      .expect(200);
+    const mine = ids.filter((_, index) => index % 6 === 0 && index > 0);
+    expect(await notice(ana.userId)).toEqual({
+      count: 52 - mine.length,
+      entries: ids.slice(4, 53).filter((id) => !mine.includes(id)),
+    });
+    expect((await notice(marcos.userId)).count).toBe(52 - mine.length);
+
+    // O pedido do titular de um grupo com um aviso ATIVO que o teto já tirou do
+    // payload (o do 1º ao 4º): a conta o desconta, porque a central é tirada antes
+    // de o aviso ser apagado.
+    const before = await notice(ana.userId);
+    const second = ids.filter((_, index) => index % 6 === 1);
+    expect(ids.indexOf(second[0])).toBeLessThan(4);
+    await http()
+      .post(`/v1/admin/weddings/${weddingId}/guests/${parties[1].guestId}/erase`)
+      .set('Cookie', support.cookie)
+      .set('Origin', APP_ORIGIN)
+      .send({ requestChannel: 'email' })
+      .expect(200);
+    const inPayload = second.filter((id) => before.entries.includes(id));
+    expect(inPayload).toHaveLength(second.length - 1);
+    expect(await notice(ana.userId)).toEqual({
+      count: before.count - second.length,
+      entries: before.entries.filter((id) => !second.includes(id)),
+    });
+  });
+
   it('RN13 - o pedido do titular tira os avisos dele da central; o grupo expurgado fica sem o nome', async () => {
     const s = await scenario();
     const { weddingId, ana, rocha, silva } = s;
