@@ -140,7 +140,8 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
     weddingId: string;
     emailedThrough: Date | null;
   }) {
-    if (!owner) return { frequency: 'off' as const, payloads: [], activeIds: new Set<string>() };
+    if (!owner)
+      return { frequency: 'off' as const, payloads: [], omitted: 0, activeIds: new Set<string>() };
     const preference = await db.notificationPreference.findFirst({
       where: { userId, weddingId, type: 'gift' },
       select: { email: true },
@@ -152,7 +153,7 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
         type: 'gift',
         ...(emailedThrough ? { updatedAt: { gt: emailedThrough } } : {}),
       },
-      select: { payload: true },
+      select: { payload: true, createdAt: true },
     });
     const ids = notifications.flatMap(({ payload }) =>
       (payload as { declaredGiftId: string }[]).map((entry) => entry.declaredGiftId),
@@ -161,9 +162,30 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
       where: { weddingId, id: { in: ids }, withdrawnAt: null, hiddenAt: null },
       select: { id: true },
     });
+    // Os avisos ativos depois do cursor que o teto de 50 deixou fora do payload
+    // (decisão 409(1)): a não lida soma vários dias, então o que já saiu num
+    // e-mail antes não conta.
+    const omitted =
+      notifications.length === 0
+        ? 0
+        : await db.declaredGift.count({
+            where: {
+              weddingId,
+              withdrawnAt: null,
+              hiddenAt: null,
+              id: { notIn: ids },
+              createdAt: {
+                // Só a janela das notificações da própria pessoa: o que veio antes de ela
+                // ser dona (ou antes do primeiro aviso dela) não é dela.
+                gte: new Date(Math.min(...notifications.map((row) => row.createdAt.getTime()))),
+                ...(emailedThrough ? { gt: emailedThrough } : {}),
+              },
+            },
+          });
     return {
       frequency: preference?.email ?? ('daily' as const),
       payloads: notifications.map((row) => row.payload),
+      omitted,
       activeIds: new Set(active.map((row) => row.id)),
     };
   }

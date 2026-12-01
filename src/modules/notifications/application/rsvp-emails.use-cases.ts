@@ -155,6 +155,7 @@ export class RsvpEmails {
    */
   private gifts({ state }: { state: LockedEmailState }): {
     shown: EmailGift[];
+    omitted: number;
     newest: Date | null;
   } {
     const pending = pendingGifts({
@@ -163,6 +164,7 @@ export class RsvpEmails {
     });
     return {
       shown: pending.filter((gift) => state.gifts.activeIds.has(gift.declaredGiftId)),
+      omitted: state.gifts.omitted,
       newest: pending.length > 0 ? newestAt({ groups: pending }) : null,
     };
   }
@@ -208,14 +210,20 @@ export class RsvpEmails {
     const gifts = this.gifts({ state });
     const shown = state.gifts.frequency === 'daily' ? gifts.shown : [];
     if (groups.length === 0 && shown.length === 0) return null;
-    const giftContext = this.giftContext({ state, gifts: shown });
+    const omitted = shown.length > 0 ? gifts.omitted : 0;
+    const giftContext = { ...this.giftContext({ state, gifts: shown }), omitted };
     await this.sender.send({
       message:
         shown.length === 0
           ? digestEmail({ context })
           : groups.length === 0
             ? giftDigestEmail({ context: giftContext })
-            : combinedDigestEmail({ context, gifts: shown, giftsUrl: giftContext.giftsUrl }),
+            : combinedDigestEmail({
+                context,
+                gifts: shown,
+                omitted,
+                giftsUrl: giftContext.giftsUrl,
+              }),
     });
     return {
       lastDigestDate: today,

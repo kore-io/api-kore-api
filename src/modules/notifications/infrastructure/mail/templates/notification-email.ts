@@ -227,6 +227,8 @@ export interface GiftEmailContext {
   to: string;
   firstName: string | null;
   gifts: readonly EmailGift[];
+  /** Os avisos que o teto de 50 deixou de fora do Resumo (decisão 409(1)); 0 se faltar. */
+  omitted?: number;
   /** APP_URL/app/presentes/informados. */
   giftsUrl: string;
   settingsUrl: string;
@@ -268,8 +270,12 @@ const greeting = (firstName: string | null): EmailBlock => ({
   text: firstName ? `Olá, ${firstName}.` : 'Olá!',
 });
 const paragraph = (text: string): EmailBlock => ({ kind: 'paragraph', text });
-const giftBlocks = (gifts: readonly EmailGift[]): EmailBlock[] => [
+/** "e mais 3 presentes." (decisão 409(1); texto provisório, a Pena confirma). */
+export const omittedLine = ({ omitted }: { omitted: number }): string =>
+  `e mais ${omitted} ${omitted === 1 ? 'presente' : 'presentes'}.`;
+const giftBlocks = (gifts: readonly EmailGift[], omitted = 0): EmailBlock[] => [
   ...gifts.map((gift) => paragraph(giftLine({ gift }))),
+  ...(omitted > 0 ? [paragraph(omittedLine({ omitted }))] : []),
   paragraph(CHECK_STATEMENT),
 ];
 
@@ -302,7 +308,8 @@ export function immediateGiftEmail({ context }: { context: GiftEmailContext }): 
 
 /** O Resumo diário só com presentes (RN11). */
 export function giftDigestEmail({ context }: { context: GiftEmailContext }): EmailMessage {
-  const count = context.gifts.length;
+  // O assunto e a abertura levam o total do dia; a lista, os 50 mais novos (409(1)).
+  const count = context.gifts.length + (context.omitted ?? 0);
   const one = count === 1;
   return compose({
     to: context.to,
@@ -313,7 +320,7 @@ export function giftDigestEmail({ context }: { context: GiftEmailContext }): Ema
       paragraph(
         one ? 'Hoje, 1 presente foi informado:' : `Hoje, ${count} presentes foram informados:`,
       ),
-      ...giftBlocks(context.gifts),
+      ...giftBlocks(context.gifts, context.omitted),
       { kind: 'button', text: GIFTS_BUTTON, href: context.giftsUrl },
     ],
     footer: DIGEST_FOOTER,
@@ -325,10 +332,12 @@ export function giftDigestEmail({ context }: { context: GiftEmailContext }): Ema
 export function combinedDigestEmail({
   context,
   gifts,
+  omitted = 0,
   giftsUrl,
 }: {
   context: EmailContext;
   gifts: readonly EmailGift[];
+  omitted?: number;
   giftsUrl: string;
 }): EmailMessage {
   return compose({
@@ -341,7 +350,7 @@ export function combinedDigestEmail({
       ...context.groups.map((group) => paragraph(groupLine({ group }))),
       paragraph(totalsLine(context.totals)),
       paragraph('Presentes informados hoje:'),
-      ...giftBlocks(gifts),
+      ...giftBlocks(gifts, omitted),
       { kind: 'button', text: 'Ver a lista de convidados', href: context.guestsUrl },
       { kind: 'button', text: GIFTS_BUTTON, href: giftsUrl },
     ],
