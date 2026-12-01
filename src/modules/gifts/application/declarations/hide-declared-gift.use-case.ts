@@ -49,7 +49,11 @@ export class HideDeclaredGift {
       hiddenByUserId: hidden ? userId : null,
       now,
     });
-    if (!changed) throw new DeclarationNotFoundError();
+    if (!changed) {
+      // Outro pedido chegou antes: igual a este, nada a fazer; desfeito, 404.
+      if ((await this.reader.hidden({ weddingId, declarationId })) === hidden) return;
+      throw new DeclarationNotFoundError();
+    }
     await this.log.record({
       entry: {
         action: hidden ? 'gift_declaration.hidden' : 'gift_declaration.unhidden',

@@ -57,7 +57,7 @@ export interface DeclaredGiftReader {
   /** Nulo quando o aviso não existe ou foi desfeito. */
   hidden(input: { weddingId: string; declarationId: string }): Promise<boolean | null>;
 
-  /** Falso quando o aviso foi desfeito nesse meio-tempo. */
+  /** Falso quando nada mudou: o aviso já estava assim ou foi desfeito nesse meio-tempo. */
   setHidden(input: {
     weddingId: string;
     declarationId: string;

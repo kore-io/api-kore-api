@@ -149,13 +149,16 @@ export class PrismaDeclaredGiftReader implements DeclaredGiftReader {
     hiddenAt,
     now,
   }: Parameters<DeclaredGiftReader['setHidden']>[0]) {
-    // SQL direto: o app só atualiza as colunas da ocultação e o updated_at.
+    // SQL direto: o app só atualiza as colunas da ocultação e o updated_at. Só
+    // muda quem está no estado oposto: dois pedidos iguais ao mesmo tempo fazem
+    // uma mudança só (e um registro no log).
     const changed = await this.tenant.client().$executeRaw`
       UPDATE declared_gifts
       SET hidden_at = ${hiddenAt}::timestamptz, hidden_by_user_id = ${hiddenByUserId}::uuid,
           updated_at = ${now}::timestamptz
       WHERE wedding_id = ${weddingId}::uuid AND id = ${declarationId}::uuid
-        AND withdrawn_at IS NULL`;
+        AND withdrawn_at IS NULL
+        AND (hidden_at IS NULL) = ${hiddenAt !== null}::boolean`;
     return changed === 1;
   }
 }

@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import ExcelJS from 'exceljs';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { Client } from 'pg';
 import request from 'supertest';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
@@ -264,6 +265,44 @@ describe('Presentes informados: o casal (banco real)', () => {
       ['gift_declaration.hidden', ana.userId, null],
       ['gift_declaration.unhidden', ana.userId, null],
     ]);
+  });
+
+  it('RN07 - dois pedidos de ocultar ao mesmo tempo: os dois respondem 204, com uma mudança e um registro no log', async () => {
+    const { ana, weddingId, declare } = await scenario();
+    const target = await declare(0);
+    // Outra conexão segura a linha até os dois pedidos já terem lido o estado.
+    const holder = new Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM declared_gifts WHERE id = $1 FOR UPDATE', [target]);
+      const both = Promise.all([
+        act(weddingId, ana.cookie, target, 'hide').then((response) => response.status),
+        act(weddingId, ana.cookie, target, 'hide').then((response) => response.status),
+      ]);
+      for (let attempt = 0; ; attempt++) {
+        // Dentro da transação, a vista das conexões fica parada sem isto.
+        await holder.query('SELECT pg_stat_clear_snapshot()');
+        const { rows } = await holder.query<{ waiting: number }>(
+          `SELECT count(*)::int AS waiting FROM pg_stat_activity
+           WHERE wait_event_type = 'Lock' AND datname = current_database()
+             AND query LIKE '%UPDATE declared_gifts%'`,
+        );
+        if (rows[0].waiting >= 2) break;
+        if (attempt > 150) throw new Error('Os dois pedidos não chegaram à gravação.');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await holder.query('COMMIT');
+
+      expect(await both).toEqual([204, 204]);
+    } finally {
+      await holder.end();
+    }
+    expect(
+      await db.applicationLog.count({
+        where: { weddingId, entityId: target, action: 'gift_declaration.hidden' },
+      }),
+    ).toBe(1);
   });
 
   it('RN07 e RN15 - desfeito, de outro casamento ou id que não é UUID é 404; bloqueado e exclusão agendada recusam, e a lista e a exportação seguem', async () => {
