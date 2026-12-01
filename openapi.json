@@ -24025,11 +24025,15 @@
         "properties": {
           "p256dh": {
             "type": "string",
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^\\P{Cc}*$",
+            "minLength": 1
           },
           "auth": {
             "type": "string",
-            "maxLength": 100
+            "maxLength": 100,
+            "pattern": "^\\P{Cc}*$",
+            "minLength": 1
           }
         },
         "required": [
@@ -24042,7 +24046,8 @@
         "properties": {
           "endpoint": {
             "type": "string",
-            "maxLength": 1000
+            "maxLength": 1000,
+            "pattern": "^\\P{Cc}*$"
           },
           "keys": {
             "$ref": "#/components/schemas/PushKeysBody"
@@ -24058,7 +24063,8 @@
         "properties": {
           "endpoint": {
             "type": "string",
-            "maxLength": 1000
+            "maxLength": 1000,
+            "pattern": "^\\P{Cc}*$"
           }
         },
         "required": [

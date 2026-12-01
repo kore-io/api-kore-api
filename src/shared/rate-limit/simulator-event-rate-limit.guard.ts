@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectThrottlerStorage, type ThrottlerStorage } from '@nestjs/throttler';
 import type { Request } from 'express';
+import { rateLimitTracker } from './rate-limit-tracker';
 import {
   RATE_LIMIT_WINDOW_MS,
   SIMULATOR_EVENTS_PER_MINUTE,
@@ -23,9 +24,9 @@ export class SimulatorEventRateLimitGuard implements CanActivate {
   constructor(@InjectThrottlerStorage() private readonly storage: ThrottlerStorage) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const ip = context.switchToHttp().getRequest<Request>().ip ?? 'unknown';
+    const ip = context.switchToHttp().getRequest<Request>().ip ?? '';
     const { isBlocked } = await this.storage.increment(
-      `${SIMULATOR_EVENT_THROTTLER}:${ip}`,
+      `${SIMULATOR_EVENT_THROTTLER}:${rateLimitTracker({ ip })}`,
       RATE_LIMIT_WINDOW_MS,
       SIMULATOR_EVENTS_PER_MINUTE,
       0,
