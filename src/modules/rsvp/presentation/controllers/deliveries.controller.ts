@@ -17,6 +17,7 @@ import {
   ActionNotAllowedErrorBody,
   WeddingNotFoundErrorBody,
 } from '@/modules/access/presentation/dto/access-error.dto';
+import { NotInSupportSession } from '@/modules/access/presentation/http/decorators/not-in-support-session.decorator';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
 import {
   GetDeliveryQueue,
@@ -43,8 +44,12 @@ export class DeliveriesController {
     private readonly markDeliveries: MarkDeliveries,
   ) {}
 
-  /** A fila de envio, com as URLs prontas e o contato inteiro só nelas (RN07 e RN11). */
+  /**
+   * A fila de envio, com as URLs prontas e o contato inteiro só nelas (RN07 e RN11).
+   * Fechada no Ver como o casal: leva o link do grupo (decisão 412(1)).
+   */
   @Get('queue')
+  @NotInSupportSession()
   @ApiErrorResponses(
     ...commonErrors({ validated: true, session: true }),
     ActionNotAllowedErrorBody,

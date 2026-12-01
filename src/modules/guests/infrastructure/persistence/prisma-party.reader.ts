@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@/generated/prisma/client';
+import { SupportContext } from '@/shared/database/support-context';
 import { TenantTransaction } from '@/shared/database/tenant-transaction';
 import type {
   PartyHistoryEntry,
@@ -33,7 +34,10 @@ function likePattern(q: string): string {
 /** Leituras na transação da requisição, com a RLS ligada. */
 @Injectable()
 export class PrismaPartyReader implements PartyReader {
-  constructor(private readonly tenant: TenantTransaction) {}
+  constructor(
+    private readonly tenant: TenantTransaction,
+    private readonly support: SupportContext,
+  ) {}
 
   async findActive({
     weddingId,
@@ -42,6 +46,9 @@ export class PrismaPartyReader implements PartyReader {
     weddingId: string;
     partyId: string;
   }): Promise<PartyDetailsRow | null> {
+    // O Ver como o casal nunca recebe o link do grupo (decisão 412(1)): o banco
+    // nem deixa o kore_support ler a coluna, e a resposta vai sem o campo.
+    const withoutLink = this.support.forWedding(weddingId) !== undefined;
     const party = await this.tenant.client().party.findFirst({
       where: { id: partyId, weddingId, deletedAt: null },
       select: {
@@ -52,7 +59,7 @@ export class PrismaPartyReader implements PartyReader {
         contactGuestId: true,
         plusOneSlots: true,
         internalNote: true,
-        linkToken: true,
+        ...(withoutLink ? {} : { linkToken: true }),
         linkRegeneratedAt: true,
         deliveryStatus: true,
         wedding: { select: { slug: true } },
@@ -78,6 +85,7 @@ export class PrismaPartyReader implements PartyReader {
     const { wedding, tags, guests, firstViewedAt, ...rest } = party;
     return {
       ...rest,
+      linkToken: 'linkToken' in rest ? rest.linkToken : null,
       history: await this.history({ partyId, firstViewedAt }),
       weddingSlug: wedding.slug,
       tags: tags.map(({ tag }) => tag),

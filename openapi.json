@@ -7680,6 +7680,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/SupportSessionEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportReadOnlyErrorBody"
                     }
                   ]
                 }
@@ -7725,7 +7728,7 @@
             "description": ""
           }
         },
-        "summary": "A fila de envio, com as URLs prontas e o contato inteiro só nelas (RN07 e RN11).",
+        "summary": "A fila de envio, com as URLs prontas e o contato inteiro só nelas (RN07 e RN11).\nFechada no Ver como o casal: leva o link do grupo (decisão 412(1)).",
         "tags": [
           "rsvp"
         ]
