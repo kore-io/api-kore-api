@@ -127,3 +127,13 @@ export class DeclarationNotFoundError extends Error {
 export class DeclarationSignerInvalidError extends Error {
   override name = 'DeclarationSignerInvalidError';
 }
+
+/** O cursor da lista dos informados que não é dela. */
+export class DeclarationCursorInvalidError extends Error {
+  override name = 'DeclarationCursorInvalidError';
+}
+
+/** Sem aviso ativo para exportar (Presentes informados RN09). */
+export class NoDeclaredGiftsToExportError extends Error {
+  override name = 'NoDeclaredGiftsToExportError';
+}

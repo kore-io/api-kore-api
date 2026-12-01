@@ -60,6 +60,16 @@ import { GIFT_CLOCK, systemGiftClock } from './application/ports/gift-clock.port
 import { DeclareGift } from './application/public/declare-gift.use-case';
 import { WithdrawDeclaration } from './application/public/withdraw-declaration.use-case';
 import { PublicGiftDeclarationsController } from './presentation/controllers/public-gift-declarations.controller';
+import {
+  DECLARED_GIFTS_FILE,
+  DECLARED_GIFT_READER,
+} from './application/ports/declared-gift-reader.port';
+import { ExportDeclaredGifts } from './application/declarations/export-declared-gifts.use-case';
+import { HideDeclaredGift } from './application/declarations/hide-declared-gift.use-case';
+import { ListDeclaredGifts } from './application/declarations/list-declared-gifts.use-case';
+import { DeclaredGiftsController } from './presentation/controllers/declared-gifts.controller';
+import { PrismaDeclaredGiftReader } from './infrastructure/persistence/prisma-declared-gift.reader';
+import { DeclaredGiftsXlsx } from './infrastructure/providers/declared-gifts-xlsx';
 import { PrismaDeclarationStore } from './infrastructure/persistence/prisma-declaration.store';
 
 /** Contexto Presentes (F7): a chave Pix do casal, a lista, o código Pix e os informados. */
@@ -77,6 +87,7 @@ import { PrismaDeclarationStore } from './infrastructure/persistence/prisma-decl
     GiftsController,
     PublicGiftsController,
     PublicGiftDeclarationsController,
+    DeclaredGiftsController,
   ],
   providers: [
     { provide: PIX_QR_IMAGE_READER, useClass: JsqrPixQrImageReader },
@@ -121,6 +132,11 @@ import { PrismaDeclarationStore } from './infrastructure/persistence/prisma-decl
     DeclareGift,
     GiftWithdrawRateLimit,
     WithdrawDeclaration,
+    { provide: DECLARED_GIFT_READER, useClass: PrismaDeclaredGiftReader },
+    { provide: DECLARED_GIFTS_FILE, useClass: DeclaredGiftsXlsx },
+    ListDeclaredGifts,
+    HideDeclaredGift,
+    ExportDeclaredGifts,
   ],
   // A aba Geral do Backoffice (Chave Pix do casal RN12).
   exports: [GetAdminPixKey],

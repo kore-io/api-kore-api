@@ -14,6 +14,8 @@ import {
   DeclarationLimitError,
   DeclarationNotFoundError,
   DeclarationSignerInvalidError,
+  DeclarationCursorInvalidError,
+  NoDeclaredGiftsToExportError,
   GiftHasDeclarationsError,
   GiftImageNotFoundError,
   GiftLimitReachedError,
@@ -76,6 +78,14 @@ export function toHttpError(error: unknown): unknown {
       message: 'The gift list is full.',
     });
   if (error instanceof GiftFieldsInvalidError) return validationError({ errors: error.issues });
+  if (error instanceof DeclarationCursorInvalidError)
+    return validationError({ errors: [{ path: 'cursor', code: 'INVALID_CURSOR', params: {} }] });
+  if (error instanceof NoDeclaredGiftsToExportError)
+    return new ConflictException({
+      statusCode: 409,
+      error: 'NOTHING_TO_EXPORT',
+      message: 'There are no declared gifts to export.',
+    });
   if (error instanceof DeclarationSignerInvalidError)
     return validationError({
       errors: [{ path: 'signedByGuestId', code: 'SIGNER_INVALID', params: {} }],
