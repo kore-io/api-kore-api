@@ -95,6 +95,16 @@ export interface AdminWeddingGeneral extends AdminWeddingRow {
     amountCents: number;
     createdAt: Date;
   } | null;
+  /**
+   * Quando a publicação foi paga: o motivo do Reatribuir desabilitado (RN07;
+   * decisão 395). Só para o Admin; nula sem pagamento e para o suporte.
+   */
+  publicationPaidAt: Date | null;
+  /**
+   * A última reatribuição do indicador, com o nome de quem era antes; só para o
+   * Admin. Nula sem reatribuição.
+   */
+  reassignment: { at: Date; previousName: string | null } | null;
   block: {
     blockedAt: Date;
     blockedBy: { userId: string; name: string | null } | null;
