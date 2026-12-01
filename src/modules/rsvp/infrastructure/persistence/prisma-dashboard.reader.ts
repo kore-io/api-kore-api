@@ -4,6 +4,7 @@ import type { DeliveryCounts, ReminderQueue } from '@/modules/rsvp/domain/dashbo
 import type {
   ActivityGroup,
   ActivityRow,
+  DashboardGifts,
   DashboardReader,
   DashboardStats,
   DashboardWedding,
@@ -69,6 +70,17 @@ export class PrismaDashboardReader implements DashboardReader {
       viewed: count('viewed'),
       responded: count('responded'),
     };
+  }
+
+  async gifts({ weddingId, now }: { weddingId: string; now: Date }): Promise<DashboardGifts> {
+    const tx = this.tenant.client();
+    const [listed, declared, [state]] = await Promise.all([
+      tx.gift.count({ where: { weddingId, deletedAt: null, closedAt: null } }),
+      tx.declaredGift.count({ where: { weddingId, withdrawnAt: null, hiddenAt: null } }),
+      tx.$queryRaw<{ state: DashboardGifts['keyState'] | null }[]>`
+        SELECT wedding_pix_key_state(${weddingId}::uuid, ${now}::timestamptz) AS state`,
+    ]);
+    return { listed, declared, keyState: state?.state ?? 'none' };
   }
 
   async reminderQueue({ weddingId }: { weddingId: string }): Promise<ReminderQueue> {

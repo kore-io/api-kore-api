@@ -11,6 +11,7 @@ import {
 import {
   DASHBOARD_READER,
   type ActivityRow,
+  type DashboardGifts,
   type DashboardReader,
   type DashboardStats,
 } from '@/modules/rsvp/application/ports/dashboard-reader.port';
@@ -26,6 +27,8 @@ export interface DashboardView {
   /** No fuso do casamento (RN01); nulo sem data. */
   daysUntilEvent: number | null;
   checklist: ChecklistItem[];
+  /** Os presentes e a chave Pix, para o cartão, o checklist e a ação rápida (F7). */
+  gifts: DashboardGifts;
   recentActivity: ActivityRow[];
 }
 
@@ -54,10 +57,11 @@ export class GetDashboard {
     const role = await this.authorization.require({ userId, weddingId, action: 'view' });
     const wedding = await this.reader.wedding({ weddingId });
     if (!wedding) throw new Error('Casamento sem leitura na transação do vínculo.');
-    const [stats, delivery, reminderQueue] = [
+    const [stats, delivery, reminderQueue, gifts] = [
       await this.reader.stats({ weddingId }),
       await this.reader.delivery({ weddingId }),
       await this.reader.reminderQueue({ weddingId }),
+      await this.reader.gifts({ weddingId, now }),
     ];
     return {
       role,
@@ -77,8 +81,10 @@ export class GetDashboard {
         delivery,
         reminderQueue,
         appearanceSet: wedding.appearanceSetAt !== null,
+        pixKeyActive: gifts.keyState === 'active',
         published: wedding.publishedAt !== null,
       }),
+      gifts,
       recentActivity:
         role === 'owner'
           ? await this.reader.notifications({ userId, weddingId })

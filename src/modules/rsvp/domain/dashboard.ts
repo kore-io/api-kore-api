@@ -19,7 +19,7 @@ export interface ReminderQueue {
   notReminded: number;
 }
 
-export type ChecklistKey = 'guests' | 'appearance' | 'publish' | 'invites' | 'reminders';
+export type ChecklistKey = 'guests' | 'appearance' | 'pixKey' | 'publish' | 'invites' | 'reminders';
 
 export interface ChecklistItem {
   key: ChecklistKey;
@@ -33,9 +33,10 @@ export function partiesTotal({ delivery }: { delivery: DeliveryCounts }): number
 }
 
 /**
- * O Checklist (Dashboard RN03; D28), nesta ordem. A chave Pix entra na F7.
+ * O Checklist (Dashboard RN03; D28), nesta ordem.
  * - convidados: pelo menos um grupo ativo;
  * - aparência: `appearanceSetAt` (quem vem do Simule já chega com ele);
+ * - chave Pix (F7): feita com uma chave ativa;
  * - publicar: `publishedAt`;
  * - envios: pelo menos 1 grupo e nenhum `not_sent` ("enviado" é
  *   `deliveryStatus <> 'not_sent'`, R4-5 e R6-2);
@@ -46,11 +47,13 @@ export function checklist({
   delivery,
   reminderQueue,
   appearanceSet,
+  pixKeyActive,
   published,
 }: {
   delivery: DeliveryCounts;
   reminderQueue: ReminderQueue;
   appearanceSet: boolean;
+  pixKeyActive: boolean;
   published: boolean;
 }): ChecklistItem[] {
   const total = partiesTotal({ delivery });
@@ -58,6 +61,7 @@ export function checklist({
   const items: ChecklistItem[] = [
     { key: 'guests', done: total > 0, progress: null },
     { key: 'appearance', done: appearanceSet, progress: null },
+    { key: 'pixKey', done: pixKeyActive, progress: null },
     { key: 'publish', done: published, progress: null },
     {
       key: 'invites',
