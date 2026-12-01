@@ -153,7 +153,7 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
         type: 'gift',
         ...(emailedThrough ? { updatedAt: { gt: emailedThrough } } : {}),
       },
-      select: { payload: true, count: true },
+      select: { payload: true, createdAt: true },
     });
     const ids = notifications.flatMap(({ payload }) =>
       (payload as { declaredGiftId: string }[]).map((entry) => entry.declaredGiftId),
@@ -174,7 +174,12 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
               withdrawnAt: null,
               hiddenAt: null,
               id: { notIn: ids },
-              ...(emailedThrough ? { createdAt: { gt: emailedThrough } } : {}),
+              createdAt: {
+                // Só a janela das notificações da própria pessoa: o que veio antes de ela
+                // ser dona (ou antes do primeiro aviso dela) não é dela.
+                gte: new Date(Math.min(...notifications.map((row) => row.createdAt.getTime()))),
+                ...(emailedThrough ? { gt: emailedThrough } : {}),
+              },
             },
           });
     return {

@@ -326,6 +326,31 @@ describe('Avisos dos presentes informados (banco real)', () => {
     expect(second).not.toContain('e mais');
   });
 
+  it('decisão 409(1) - o "e mais {n}" é só da janela da própria pessoa: a dona que chega depois não conta os presentes de antes de ser dona', async () => {
+    const s = await scenario();
+    const { weddingId, marcos } = s;
+    const parties = [s.rocha, s.silva];
+    // Marcos é colaborador quando os 5 primeiros chegam (sem aviso para ele).
+    await db.membership.updateMany({
+      where: { userId: marcos.userId, weddingId },
+      data: { role: 'collaborator' },
+    });
+    for (let n = 0; n < 5; n++) await declare(parties[n % 2], dayAt(9, n));
+    await db.membership.updateMany({
+      where: { userId: marcos.userId, weddingId },
+      data: { role: 'owner' },
+    });
+    for (let n = 0; n < 2; n++) await declare(parties[n % 2], dayAt(10, n));
+
+    await emails.sweep({ now: dayAt(20), weddingId });
+    const text = await bySubject(
+      await s.emailOf(marcos.userId),
+      'Resumo do dia: 2 presentes informados',
+    );
+    expect(text).toContain('Hoje, 2 presentes foram informados:');
+    expect(text).not.toContain('e mais');
+  });
+
   it('decisão 409(1) - a não lida guarda as 50 entradas mais novas, com o total em count; o Desfazer e o pedido do titular acertam a conta, também do aviso que já saiu', async () => {
     const s = await scenario();
     const { weddingId, ana, marcos, silva } = s;
