@@ -89,7 +89,10 @@ describe('Presentes no site (banco real)', () => {
     db.gift.create({
       data: { weddingId, kind: 'item', title, amountCents: 45_000, position, ...data },
     });
-  async function image(weddingId: string): Promise<string> {
+  async function image(
+    weddingId: string,
+    status: 'ready' | 'processing' = 'ready',
+  ): Promise<string> {
     const id = uuidV7();
     const keyToken = randomBytes(16).toString('hex');
     const keys = siteImageKeys({ keyToken });
@@ -98,7 +101,7 @@ describe('Presentes no site (banco real)', () => {
         id,
         keyToken,
         weddingId,
-        status: 'ready',
+        status,
         storageKey: keys.display,
         thumbKey: keys.thumb,
         ogKey: keys.og,
@@ -109,6 +112,35 @@ describe('Presentes no site (banco real)', () => {
       },
     });
     return id;
+  }
+
+  /** O cookie da prévia, gerada por quem é do casamento. */
+  async function previewCookie({
+    weddingId,
+    slug,
+    member,
+  }: {
+    weddingId: string;
+    slug: string;
+    member: string;
+  }): Promise<string> {
+    const link = await http()
+      .post(`/v1/weddings/${weddingId}/site-previews`)
+      .set('Cookie', member)
+      .set('Origin', APP_ORIGIN)
+      .send({ mode: 'visitor' })
+      .expect(201);
+    const token = new URL((link.body as { url: string }).url).searchParams.get('previa')!;
+    const session = await http()
+      .post(`/v1/sites/${slug}/preview-session`)
+      .set('Origin', SITE_ORIGIN)
+      .set('X-Forwarded-For', ip())
+      .send({ token })
+      .expect(200);
+    return ([] as string[])
+      .concat(session.headers['set-cookie'] ?? [])
+      .map((value) => value.split(';')[0])
+      .join('; ');
   }
 
   const gifts = (slug: string, cookie?: string, from = ip()) => {
@@ -305,23 +337,7 @@ describe('Presentes no site (banco real)', () => {
     });
     await key(weddingId);
     await gift(weddingId, 'Panelas', 1);
-    const link = await http()
-      .post(`/v1/weddings/${weddingId}/site-previews`)
-      .set('Cookie', juliana.cookie)
-      .set('Origin', APP_ORIGIN)
-      .send({ mode: 'visitor' })
-      .expect(201);
-    const token = new URL((link.body as { url: string }).url).searchParams.get('previa')!;
-    const session = await http()
-      .post(`/v1/sites/${slug}/preview-session`)
-      .set('Origin', SITE_ORIGIN)
-      .set('X-Forwarded-For', ip())
-      .send({ token })
-      .expect(200);
-    const cookie = ([] as string[])
-      .concat(session.headers['set-cookie'] ?? [])
-      .map((value) => value.split(';')[0])
-      .join('; ');
+    const cookie = await previewCookie({ weddingId, slug, member: juliana.cookie });
 
     const preview = await gifts(slug, cookie).expect(200);
 
@@ -329,5 +345,40 @@ describe('Presentes no site (banco real)', () => {
     expect((await sectionOf(slug, cookie))?.content).toEqual({ state: 'available' });
     // Sem a prévia, o rascunho continua rascunho.
     expect((await gifts(slug).expect(404)).body.error).toBe('SITE_DRAFT');
+  });
+
+  it('RN11 e RN04 - a prévia lista o mesmo que o site: sem os encerrados nem os da lixeira, a foto só se pronta; sem chave, só o aviso', async () => {
+    const { weddingId, slug, ana } = await published();
+    await key(weddingId);
+    await gift(weddingId, 'Panelas', 1, { imageId: await image(weddingId, 'processing') });
+    await gift(weddingId, 'Encerrado', 2, { closedAt: new Date() });
+    await gift(weddingId, 'Na lixeira', 3, { deletedAt: new Date() });
+    const cookie = await previewCookie({ weddingId, slug, member: ana.cookie });
+
+    expect((await gifts(slug, cookie).expect(200)).body.items).toEqual([
+      expect.objectContaining({ title: 'Panelas', image: null }),
+    ]);
+
+    await db.pixKey.deleteMany({ where: { weddingId } });
+    expect((await gifts(slug, cookie).expect(200)).body).toEqual({ state: 'no_key', items: [] });
+    expect((await sectionOf(slug, cookie))?.content).toEqual({ state: 'no_key' });
+  });
+
+  it('RN04 - a foto que ainda não está pronta não sai na lista', async () => {
+    const { weddingId, slug } = await published();
+    await key(weddingId);
+    await gift(weddingId, 'Panelas', 1, { imageId: await image(weddingId, 'processing') });
+
+    expect((await gifts(slug).expect(200)).body.items).toEqual([
+      expect.objectContaining({ title: 'Panelas', image: null }),
+    ]);
+  });
+
+  it('RN02 - desligada e sem chave: nem o aviso, a lista é SECTION_UNAVAILABLE', async () => {
+    const { weddingId, slug } = await published({ enabled: false });
+    await gift(weddingId, 'Panelas', 1);
+
+    expect((await gifts(slug).expect(404)).body.error).toBe('SECTION_UNAVAILABLE');
+    expect(await sectionOf(slug)).toBeUndefined();
   });
 });
