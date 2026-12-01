@@ -685,6 +685,10 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
       expect((await call())?.key).toEqual(
         expect.objectContaining({ keyEncrypted: expect.any(String) }),
       );
+      // Sem o presente na lista, o cifrado não sai.
+      expect((await api.query(sql, [slug, uuidV7()])).rows[0]).toEqual({
+        payload: expect.objectContaining({ gift: null, key: null }),
+      });
       await db.wedding.update({ where: { id: weddingId }, data: { blockedAt: new Date() } });
       expect(await call()).toBeNull();
       await asParty(weddingId, rocha, () => rejects(sql, [slug, open], DENIED));
