@@ -46,10 +46,23 @@ import { GiftTrashSource } from './application/gift-list/gift-trash.source';
 import { TrashGift } from './application/gift-list/trash-gift.use-case';
 import { GetPublicGifts } from './application/public/get-public-gifts.use-case';
 import { PublicGiftsController } from './presentation/controllers/public-gifts.controller';
+import { PixCodeRateLimitGuard } from '@/shared/rate-limit/pix-code-rate-limit.guard';
+import { PIX_CODE_VOLUME } from './application/ports/pix-code-volume.port';
+import { SITE_PIX_CODE_READER } from './application/ports/site-pix-code.reader.port';
+import { GetGiftPixCode } from './application/public/get-gift-pix-code.use-case';
+import { PIX_CODE_FLOOD_QUEUE } from './infrastructure/jobs/pix-code-flood.queue';
+import { PrismaSitePixCodeReader } from './infrastructure/persistence/prisma-site-pix-code.reader';
+import { RedisPixCodeVolume } from './infrastructure/providers/redis-pix-code-volume';
 
 /** Contexto Presentes (F7): a chave Pix do casal, a lista, o código Pix e os informados. */
 @Module({
-  imports: [AccessModule, SiteModule, TrashSourcesModule, producerQueue(PIX_KEY_NOTICES_QUEUE)],
+  imports: [
+    AccessModule,
+    SiteModule,
+    TrashSourcesModule,
+    producerQueue(PIX_KEY_NOTICES_QUEUE),
+    producerQueue(PIX_CODE_FLOOD_QUEUE),
+  ],
   controllers: [
     PixKeyController,
     PixKeyCancellationsController,
@@ -88,6 +101,10 @@ import { PublicGiftsController } from './presentation/controllers/public-gifts.c
     // A Lixeira dos convidados recebe os presentes por esta fonte (RN07).
     GiftTrashSource,
     GetPublicGifts,
+    GetGiftPixCode,
+    { provide: SITE_PIX_CODE_READER, useClass: PrismaSitePixCodeReader },
+    { provide: PIX_CODE_VOLUME, useClass: RedisPixCodeVolume },
+    PixCodeRateLimitGuard,
   ],
   // A aba Geral do Backoffice (Chave Pix do casal RN12).
   exports: [GetAdminPixKey],

@@ -16,6 +16,7 @@ import {
   GiftNotFoundError,
   GiftSectionUnavailableError,
   PixKeyCancelRateLimitedError,
+  PixKeyUnavailableError,
   PixQrDynamicError,
   PixQrFileTypeError,
   PixQrInvalidError,
@@ -34,6 +35,12 @@ const unprocessable = (error: string, message: string) =>
 
 /** Erros dos presentes para HTTP; os de acesso seguem o mapa do Access. */
 export function toHttpError(error: unknown): unknown {
+  if (error instanceof PixKeyUnavailableError)
+    return new ConflictException({
+      statusCode: 409,
+      error: 'PIX_KEY_UNAVAILABLE',
+      message: 'There is no Pix key in force.',
+    });
   if (error instanceof GiftSectionUnavailableError)
     return new NotFoundException({
       statusCode: 404,

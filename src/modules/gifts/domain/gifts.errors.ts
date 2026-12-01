@@ -99,3 +99,8 @@ export class GiftFieldsInvalidError extends Error {
 export class GiftSectionUnavailableError extends Error {
   override name = 'GiftSectionUnavailableError';
 }
+
+/** Sem chave Pix em vigor: não há código (Presentes no site RN07). */
+export class PixKeyUnavailableError extends Error {
+  override name = 'PixKeyUnavailableError';
+}

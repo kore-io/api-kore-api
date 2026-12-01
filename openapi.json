@@ -7191,6 +7191,104 @@
         ]
       }
     },
+    "/v1/sites/{slug}/gifts/{giftId}/pix-code": {
+      "get": {
+        "operationId": "PublicGiftsController_pixCode_v1",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "giftId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "amountCents",
+            "required": false,
+            "in": "query",
+            "description": "Só na cota, em centavos (RN06); no item, é ignorado.",
+            "schema": {
+              "minimum": 100,
+              "maximum": 2000000,
+              "maxLength": 20,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftPixCodeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SiteNotFoundErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GiftNotFoundErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PixKeyUnavailableErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "O copia e cola e o QR de um presente, com o valor (RN06 a RN09). Limite de 30\npor minuto por IP, contando também as recusas (RN08).",
+        "tags": [
+          "sites"
+        ]
+      }
+    },
     "/v1/weddings/{weddingId}/site-images": {
       "post": {
         "operationId": "SiteImagesController_confirm_v1",
@@ -23682,6 +23780,56 @@
         "required": [
           "state",
           "items"
+        ]
+      },
+      "PixKeyUnavailableErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "PIX_KEY_UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "GiftPixCodeResponse": {
+        "type": "object",
+        "properties": {
+          "amountCents": {
+            "type": "number"
+          },
+          "holderName": {
+            "type": "string",
+            "description": "O titular, para o aviso \"Confira o nome no seu banco antes de pagar\"."
+          },
+          "copyPaste": {
+            "type": "string"
+          },
+          "qrSvg": {
+            "type": "string",
+            "description": "O QR em SVG, sobre fundo claro."
+          }
+        },
+        "required": [
+          "amountCents",
+          "holderName",
+          "copyPaste",
+          "qrSvg"
         ]
       },
       "SiteImageProcessingErrorBody": {
