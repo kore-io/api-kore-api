@@ -39,6 +39,8 @@ export interface Me extends AccountOverview {
   identities: { provider: AuthMethod }[];
   /** O Ver como o casal aberto nesta sessão do staff, para a faixa (Backoffice - acesso RN08). */
   supportSession: {
+    /** O Sair do Ver como o casal encerra a sessão por este id (decisão 403(11)). */
+    supportSessionId: string;
     weddingId: string;
     coupleNames: string;
     /** Os primeiros nomes, como na central: a faixa diz "Ana e Marcos" (decisão 316(12)). */
@@ -99,6 +101,7 @@ export class GetMe {
       supportSession:
         support && !support.endedAt && seen
           ? {
+              supportSessionId: support.id,
               weddingId: support.weddingId,
               coupleNames: seen.partnerNames.filter(Boolean).join(' & '),
               partnerNames: seen.partnerNames,

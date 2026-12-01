@@ -15726,6 +15726,11 @@
       "MeSupportSessionResponse": {
         "type": "object",
         "properties": {
+          "supportSessionId": {
+            "type": "string",
+            "description": "Para o Sair encerrar esta sessão (decisão 403(11)).",
+            "format": "uuid"
+          },
           "weddingId": {
             "type": "string",
             "format": "uuid"
@@ -15764,6 +15769,7 @@
           }
         },
         "required": [
+          "supportSessionId",
           "weddingId",
           "coupleNames",
           "partnerNames",
