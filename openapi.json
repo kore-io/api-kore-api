@@ -13666,6 +13666,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccessEmailChangeTooSoonErrorBody"
                     }
                   ]
                 }
@@ -29073,6 +29076,31 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "AccessEmailChangeTooSoonErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              403
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ACCESS_EMAIL_CHANGE_TOO_SOON"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
         ]
       },
       "ChecksRequiredErrorBody": {
