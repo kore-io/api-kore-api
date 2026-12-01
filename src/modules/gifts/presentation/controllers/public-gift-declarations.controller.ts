@@ -1,14 +1,6 @@
-import {
-  Controller,
-  Delete,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Req,
-  Res,
-} from '@nestjs/common';
+import { Controller, Delete, HttpCode, HttpStatus, Param, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { isUUID } from 'class-validator';
 import type { Request, Response } from 'express';
 import { WithdrawDeclaration } from '@/modules/gifts/application/public/withdraw-declaration.use-case';
 import { DeclarationNotFoundError } from '@/modules/gifts/domain/gifts.errors';
@@ -54,18 +46,13 @@ export class PublicGiftDeclarationsController {
   )
   async withdraw(
     @Param('slug') slug: string,
-    @Param(
-      'declarationId',
-      new ParseUUIDPipe({
-        exceptionFactory: () => toHttpError(new DeclarationNotFoundError()) as Error,
-      }),
-    )
-    declarationId: string,
+    @Param('declarationId') declarationId: string,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    if (!isUUID(declarationId)) throw toHttpError(new DeclarationNotFoundError());
     try {
       await this.withdrawDeclaration.execute({
         slug: slug.toLowerCase(),

@@ -3,6 +3,10 @@ import type { TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import type Redis from 'ioredis';
 import request from 'supertest';
+import {
+  ACCESS_IP_LOG_WRITER,
+  type AccessIpLogWriter,
+} from '@/modules/logs/application/ports/access-ip-log-writer.port';
 import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { parseBrCode } from '@/shared/kernel/pix/br-code';
@@ -230,14 +234,28 @@ describe('Código Pix de um presente (banco real)', () => {
 
     await db.gift.update({ where: { id: item.id }, data: { closedAt: new Date() } });
     await db.gift.update({ where: { id: fund.id }, data: { deletedAt: new Date() } });
-    for (const id of [item.id, fund.id, other.item.id, randomUUID(), 'abc'])
-      expect((await code(slug, id).expect(404)).body.error).toBe('GIFT_NOT_FOUND');
+    for (const id of [item.id, fund.id, other.item.id, randomUUID(), 'abc']) {
+      const missing = await code(slug, id).expect(404);
+      expect(missing.body.error).toBe('GIFT_NOT_FOUND');
+      expect(missing.headers['cache-control']).toBe('private, no-store');
+      expect(missing.headers['x-robots-tag']).toBe('noindex, nofollow');
+    }
     await db.gift.update({ where: { id: item.id }, data: { closedAt: null } });
     await db.section.updateMany({ where: { weddingId, type: 'gifts' }, data: { enabled: false } });
     expect((await code(slug, item.id).expect(404)).body.error).toBe('GIFT_NOT_FOUND');
   });
 
-  it('RN08 - o 31º pedido do mesmo IP no minuto, contando os 404, dá 429', async () => {
+  it('RN09 - o código não grava acesso nenhum', async () => {
+    const { weddingId, slug, item } = await published();
+    await key(weddingId);
+    const access = jest.spyOn(app.get<AccessIpLogWriter>(ACCESS_IP_LOG_WRITER), 'record');
+
+    await code(slug, item.id).expect(200);
+
+    expect(access).not.toHaveBeenCalled();
+  });
+
+  it('RN08 - o 31º pedido do mesmo IP no minuto, contando os 404, dá 429, também com o cookie de um grupo', async () => {
     const { weddingId, slug, item } = await published();
     await key(weddingId);
     const from = ip();
@@ -246,7 +264,9 @@ describe('Código Pix de um presente (banco real)', () => {
       await code('nao-existe-nunca', item.id, {}, from).expect(404);
     }
 
-    const refused = await code(slug, item.id, {}, from).expect(429);
+    const refused = await code(slug, item.id, {}, from)
+      .set('Cookie', `kore_party_${weddingId}=qualquer`)
+      .expect(429);
 
     expect(refused.body.error).toBe('RATE_LIMITED');
     await code(slug, item.id).expect(200);

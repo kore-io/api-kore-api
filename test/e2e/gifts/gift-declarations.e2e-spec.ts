@@ -325,6 +325,7 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     for (const giftId of [item.id, fund.id, other.fund.id, randomUUID(), 'abc']) {
       const refused = await declare(scenario, rocha, { giftId }).expect(404);
       expect(refused.body.error).toBe('GIFT_NOT_FOUND');
+      expect(refused.headers['cache-control']).toBe('private, no-store');
     }
     await db.gift.update({ where: { id: fund.id }, data: { deletedAt: null } });
     await db.section.updateMany({ where: { weddingId, type: 'gifts' }, data: { enabled: false } });

@@ -6,7 +6,6 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  ParseUUIDPipe,
   Post,
   Query,
   Req,
@@ -14,6 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiCreatedResponse, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { isUUID } from 'class-validator';
 import { DeclareGift } from '@/modules/gifts/application/public/declare-gift.use-case';
 import {
   DeclareGiftBody,
@@ -57,6 +57,11 @@ import { toHttpError } from '@/modules/gifts/presentation/errors/gifts-http-erro
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
 import { Public } from '@/shared/http/public.decorator';
 import { SiteRoute } from '@/shared/http/site-route.decorator';
+
+/** Conferido depois dos cabeçalhos, para o 404 sair com eles como os outros. */
+function requireGiftId({ giftId }: { giftId: string }): void {
+  if (!isUUID(giftId)) throw toHttpError(new GiftNotFoundError());
+}
 
 /** Os presentes no site do casal (F7; Presentes no site e Código Pix). */
 @ApiTags('sites')
@@ -116,16 +121,13 @@ export class PublicGiftsController {
   )
   async pixCode(
     @Param('slug') slug: string,
-    @Param(
-      'giftId',
-      new ParseUUIDPipe({ exceptionFactory: () => toHttpError(new GiftNotFoundError()) as Error }),
-    )
-    giftId: string,
+    @Param('giftId') giftId: string,
     @Query() query: GiftPixCodeQuery,
     @Res({ passthrough: true }) response: Response,
   ): Promise<GiftPixCodeResponse> {
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    requireGiftId({ giftId });
     try {
       return await this.getGiftPixCode.execute({
         slug: slug.toLowerCase(),
@@ -160,11 +162,7 @@ export class PublicGiftsController {
   )
   async declare(
     @Param('slug') slug: string,
-    @Param(
-      'giftId',
-      new ParseUUIDPipe({ exceptionFactory: () => toHttpError(new GiftNotFoundError()) as Error }),
-    )
-    giftId: string,
+    @Param('giftId') giftId: string,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Body() body: DeclareGiftBody,
     @Req() request: Request,
@@ -172,6 +170,7 @@ export class PublicGiftsController {
   ): Promise<GiftDeclarationResponse> {
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    requireGiftId({ giftId });
     const key = idempotencyKeyOf({ value: idempotencyKey });
     try {
       const declaration = await this.declareGift.execute({
