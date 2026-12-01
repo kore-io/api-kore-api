@@ -37,6 +37,20 @@ export class PrismaTrashPurge implements TrashPurge {
          ORDER BY wedding_id FOR UPDATE`,
         now,
       );
+      // Presentes informados RN13: quem assinou e a mensagem saem antes do
+      // grupo ou do convidado (o SET NULL não apaga a mensagem, e o banco recusa
+      // mensagem sem assinante). No grupo expurgado, todos os avisos dele,
+      // também os de quem já mudou de grupo.
+      await tx.$executeRawUnsafe(
+        `UPDATE declared_gifts
+         SET signed_by_guest_id = NULL, message = NULL, updated_at = $1::timestamptz
+         WHERE (signed_by_guest_id IS NOT NULL OR message IS NOT NULL)
+           AND (party_id IN (${due('parties')})
+                OR signed_by_guest_id IN (${due('guests')})
+                OR signed_by_guest_id IN (
+                     SELECT id FROM guests WHERE party_id IN (${due('parties')})))`,
+        now,
+      );
       // Grupos: com eles vão os convidados (do lote ou que foram sozinhos
       // antes), as respostas e os vínculos de tag (ON DELETE CASCADE).
       const [{ parties, party_guests: partyGuests }] = await tx.$queryRawUnsafe<

@@ -30,6 +30,19 @@ export class PublicGiftImageResponse {
   height: number;
 }
 
+/** O aviso do grupo neste presente (Presentes informados RN05). */
+export class MyGiftDeclarationResponse {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty({ type: 'integer' }) amountCents: number;
+  @ApiProperty({ format: 'date-time' }) createdAt: string;
+}
+
+/** Um convidado com nome do grupo, que pode assinar (Presentes informados RN03). */
+export class GiftSignerResponse {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  name: string;
+}
+
 /** Um presente no site (Presentes no site RN04): nada da chave (RN09). */
 export class PublicGiftResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
@@ -40,14 +53,29 @@ export class PublicGiftResponse {
   image: PublicGiftImageResponse | null;
   @ApiProperty({ type: 'integer', nullable: true }) amountCents: number | null;
   @ApiProperty({ type: [Number], nullable: true }) suggestedAmountsCents: number[] | null;
+  /** Só para o grupo, ou a prévia como grupo de uma pessoa dona; nos outros, nulo. */
+  @ApiProperty({ type: MyGiftDeclarationResponse, nullable: true })
+  myDeclaration: MyGiftDeclarationResponse | null;
 }
 
 export class PublicGiftListResponse {
   /** `no_key`: o aviso, sem cartões; `available`: a lista. */
   @ApiProperty({ enum: GIFT_SECTION_STATES }) state: GiftSectionState;
   @ApiProperty({ type: [PublicGiftResponse] }) items: PublicGiftResponse[];
+  /** Quem pode assinar o aviso; nulo para o visitante. */
+  @ApiProperty({ type: [GiftSignerResponse], nullable: true }) signers: GiftSignerResponse[] | null;
 
   static from({ gifts }: { gifts: PublicGifts }): PublicGiftListResponse {
-    return { state: gifts.state, items: gifts.items };
+    return {
+      state: gifts.state,
+      signers: gifts.signers,
+      items: gifts.items.map(({ myDeclaration, ...item }) => ({
+        ...item,
+        myDeclaration: myDeclaration && {
+          ...myDeclaration,
+          createdAt: myDeclaration.createdAt.toISOString(),
+        },
+      })),
+    };
   }
 }

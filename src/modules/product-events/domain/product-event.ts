@@ -38,6 +38,8 @@ export type ProductEvent =
   | { name: 'primeira_resposta'; weddingId: string; props: { dias_desde_publicacao: number } }
   /** Chave Pix do casal RN18: a primeira chave passou a valer, uma vez por casamento. */
   | { name: 'chave_pix_ativa'; weddingId: string }
+  /** Presentes informados RN14: o 1º aviso do casamento, sem valor, uma vez. */
+  | { name: 'primeiro_presente_informado'; weddingId: string }
   /** Simule RN11: o funil do simulador, anônimo: sem casamento, sem props e sem o IP. */
   | { name: SimulatorEventName };
 

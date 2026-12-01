@@ -7289,6 +7289,285 @@
         ]
       }
     },
+    "/v1/sites/{slug}/gifts/{giftId}/declarations": {
+      "post": {
+        "operationId": "PublicGiftsController_declare_v1",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "giftId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclareGiftBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftDeclarationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequiredErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartySessionInvalidErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PreviewReadOnlyErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SiteNotFoundErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GiftNotFoundErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SiteExpiredConflictErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PixKeyUnavailableErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyKeyReusedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteUnavailableErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "\"Já fiz o Pix\" (Presentes informados RN01 a RN04): só o grupo identificado;\na repetição do mesmo envio devolve o aviso original.",
+        "tags": [
+          "sites"
+        ]
+      }
+    },
+    "/v1/sites/{slug}/gift-declarations/{declarationId}": {
+      "delete": {
+        "operationId": "PublicGiftDeclarationsController_withdraw_v1",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "declarationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartySessionInvalidErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PreviewReadOnlyErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SiteNotFoundErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DeclarationNotFoundErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SiteExpiredConflictErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PixKeyUnavailableErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteUnavailableErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Desfaz o aviso do próprio grupo, enquanto o presente está na lista (RN05).",
+        "tags": [
+          "sites"
+        ]
+      }
+    },
     "/v1/weddings/{weddingId}/site-images": {
       "post": {
         "operationId": "SiteImagesController_confirm_v1",
@@ -23707,6 +23986,27 @@
           "height"
         ]
       },
+      "MyGiftDeclarationResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "amountCents",
+          "createdAt"
+        ]
+      },
       "PublicGiftResponse": {
         "type": "object",
         "properties": {
@@ -23745,6 +24045,16 @@
               "type": "number"
             }
           },
+          "myDeclaration": {
+            "nullable": true,
+            "description": "Só para o grupo, ou a prévia como grupo de uma pessoa dona; nos outros, nulo.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MyGiftDeclarationResponse"
+              }
+            ]
+          },
           "title": {
             "type": "string"
           }
@@ -23756,7 +24066,24 @@
           "image",
           "amountCents",
           "suggestedAmountsCents",
+          "myDeclaration",
           "title"
+        ]
+      },
+      "GiftSignerResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ]
       },
       "PublicGiftListResponse": {
@@ -23775,11 +24102,20 @@
             "items": {
               "$ref": "#/components/schemas/PublicGiftResponse"
             }
+          },
+          "signers": {
+            "nullable": true,
+            "description": "Quem pode assinar o aviso; nulo para o visitante.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GiftSignerResponse"
+            }
           }
         },
         "required": [
           "state",
-          "items"
+          "items",
+          "signers"
         ]
       },
       "PixKeyUnavailableErrorBody": {
@@ -23830,6 +24166,174 @@
           "holderName",
           "copyPaste",
           "qrSvg"
+        ]
+      },
+      "PartySessionInvalidErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              401
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "PARTY_SESSION_INVALID"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "PreviewReadOnlyErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              403
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "PREVIEW_READ_ONLY"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "SiteExpiredConflictErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "SITE_EXPIRED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "DeclareGiftBody": {
+        "type": "object",
+        "properties": {
+          "signedByGuestId": {
+            "type": "string",
+            "description": "Um convidado com nome do grupo (RN03).",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 2000000
+          },
+          "message": {
+            "type": "string",
+            "description": "Texto puro, contado sem os espaços das pontas; vazio, sem mensagem.",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "signedByGuestId",
+          "amountCents"
+        ]
+      },
+      "GiftDeclarationResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "giftId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo quando o presente já foi apagado.",
+            "format": "uuid"
+          },
+          "signedByGuestId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "giftTitle": {
+            "type": "string",
+            "description": "O título no momento do aviso."
+          }
+        },
+        "required": [
+          "id",
+          "giftId",
+          "signedByGuestId",
+          "amountCents",
+          "message",
+          "createdAt",
+          "giftTitle"
+        ]
+      },
+      "DeclarationNotFoundErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              404
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "DECLARATION_NOT_FOUND"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
         ]
       },
       "SiteImageProcessingErrorBody": {
@@ -25374,31 +25878,6 @@
           "url"
         ]
       },
-      "PartySessionInvalidErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              401
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "PARTY_SESSION_INVALID"
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
-        ]
-      },
       "RsvpPartyResponse": {
         "type": "object",
         "properties": {
@@ -25537,31 +26016,6 @@
           "plusOneSlots"
         ]
       },
-      "PreviewReadOnlyErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              403
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "PREVIEW_READ_ONLY"
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
-        ]
-      },
       "RsvpChangedErrorBody": {
         "type": "object",
         "properties": {
@@ -25639,31 +26093,6 @@
               "RSVP_LIMIT"
             ],
             "type": "string"
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
-        ]
-      },
-      "SiteExpiredConflictErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              409
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "SITE_EXPIRED"
-            ]
           },
           "message": {
             "type": "string"

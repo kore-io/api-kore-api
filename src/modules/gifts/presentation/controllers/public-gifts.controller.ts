@@ -1,5 +1,35 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, Req, Res, UseGuards } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiCreatedResponse, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { DeclareGift } from '@/modules/gifts/application/public/declare-gift.use-case';
+import {
+  DeclareGiftBody,
+  GiftDeclarationResponse,
+} from '@/modules/gifts/presentation/dto/gift-declaration.dto';
+import { toSiteWriteError } from '@/modules/gifts/presentation/errors/gift-site-write-errors';
+import { idempotencyKeyOf } from '@/modules/gifts/presentation/http/idempotency-key';
+import {
+  IdempotencyKeyRequiredErrorBody,
+  IdempotencyKeyReusedErrorBody,
+} from '@/modules/billing/presentation/dto/billing-error.dto';
+import { SiteExpiredConflictErrorBody } from '@/modules/rsvp/presentation/dto/deliveries.dto';
+import {
+  PartySessionInvalidErrorBody,
+  PreviewReadOnlyErrorBody,
+} from '@/modules/rsvp/presentation/dto/rsvp.dto';
 import type { Request, Response } from 'express';
 import { clearPartyCookie } from '@/modules/site/presentation/http/cookies/party-cookie';
 import {
@@ -37,6 +67,7 @@ export class PublicGiftsController {
   constructor(
     private readonly getPublicGifts: GetPublicGifts,
     private readonly getGiftPixCode: GetGiftPixCode,
+    private readonly declareGift: DeclareGift,
   ) {}
 
   /** A lista do site, só com os presentes na lista; sem a chave e sem o titular (RN09). */
@@ -104,6 +135,59 @@ export class PublicGiftsController {
       });
     } catch (error) {
       throw toHttpError(toSiteHttpError(error));
+    }
+  }
+
+  /**
+   * "Já fiz o Pix" (Presentes informados RN01 a RN04): só o grupo identificado;
+   * a repetição do mesmo envio devolve o aviso original.
+   */
+  @Post(':giftId/declarations')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'UUID.' })
+  @ApiCreatedResponse({ type: GiftDeclarationResponse })
+  @ApiErrorResponses(
+    ...commonErrors({ validated: true, write: true }),
+    IdempotencyKeyRequiredErrorBody,
+    PartySessionInvalidErrorBody,
+    PreviewReadOnlyErrorBody,
+    SiteNotFoundErrorBody,
+    GiftNotFoundErrorBody,
+    SiteExpiredConflictErrorBody,
+    PixKeyUnavailableErrorBody,
+    IdempotencyKeyReusedErrorBody,
+    SiteUnavailableErrorBody,
+  )
+  async declare(
+    @Param('slug') slug: string,
+    @Param(
+      'giftId',
+      new ParseUUIDPipe({ exceptionFactory: () => toHttpError(new GiftNotFoundError()) as Error }),
+    )
+    giftId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body() body: DeclareGiftBody,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<GiftDeclarationResponse> {
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    const key = idempotencyKeyOf({ value: idempotencyKey });
+    try {
+      const declaration = await this.declareGift.execute({
+        slug: slug.toLowerCase(),
+        cookies: (request.cookies ?? {}) as Record<string, string | undefined>,
+        giftId: giftId.toLowerCase(),
+        idempotencyKey: key,
+        signedByGuestId: body.signedByGuestId.toLowerCase(),
+        amountCents: body.amountCents,
+        message: body.message,
+        ip: request.ip ?? 'unknown',
+        now: new Date(),
+      });
+      return GiftDeclarationResponse.from({ declaration });
+    } catch (error) {
+      throw toSiteWriteError(error);
     }
   }
 }

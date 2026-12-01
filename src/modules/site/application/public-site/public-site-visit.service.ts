@@ -12,6 +12,7 @@ import {
 import { requireLiveSite } from '@/modules/site/domain/public-site';
 import {
   PARTY_COOKIES,
+  type PartyCookieClaims,
   type PartyCookies,
 } from '@/modules/site/application/ports/party-cookies.port';
 import {
@@ -25,6 +26,8 @@ export interface PublicSiteVisitor {
   site: Extract<PublicSiteRow, { live: true }>;
   /** O grupo do cookie assinado; nulo para o visitante. */
   party: PartySiteView | null;
+  /** O que o cookie do grupo diz, para a transação dele; nulo para o visitante. */
+  partyClaims: PartyCookieClaims | null;
   /** O cookie de grupo que deixou de valer, para o navegador apagar. */
   staleCookie: string | null;
 }
@@ -53,7 +56,7 @@ export class PublicSiteVisit {
     ip: string;
   }): Promise<PublicSiteVisitor> {
     const site = await this.reader.bySlug({ slug });
-    const { party, cookieName, cookie } = await this.partyOf({ site, cookies });
+    const { party, claims, cookieName, cookie } = await this.partyOf({ site, cookies });
 
     // Só o visitante sem cookie válido entra no limite (decisão 307(1)).
     if (!party) {
@@ -71,7 +74,12 @@ export class PublicSiteVisit {
     // Com o grupo, o site está no ar: a asserção é só para o tipo.
     requireLiveSite(site);
 
-    return { site, party, staleCookie: cookie && !party ? cookieName : null };
+    return {
+      site,
+      party,
+      partyClaims: party ? claims : null,
+      staleCookie: cookie && !party ? cookieName : null,
+    };
   }
 
   /**
@@ -84,8 +92,13 @@ export class PublicSiteVisit {
   }: {
     site: PublicSiteRow | null;
     cookies: Record<string, string | undefined>;
-  }): Promise<{ party: PartySiteView | null; cookieName: string | null; cookie?: string }> {
-    if (!site?.live) return { party: null, cookieName: null };
+  }): Promise<{
+    party: PartySiteView | null;
+    claims: PartyCookieClaims | null;
+    cookieName: string | null;
+    cookie?: string;
+  }> {
+    if (!site?.live) return { party: null, claims: null, cookieName: null };
     const cookieName = this.partyCookies.name({ weddingId: site.weddingId });
     const cookie = cookies[cookieName];
     const claims = cookie
@@ -94,6 +107,6 @@ export class PublicSiteVisit {
     const party = claims
       ? await this.reader.partyView({ weddingId: site.weddingId, ...claims })
       : null;
-    return { party, cookieName, cookie };
+    return { party, claims, cookieName, cookie };
   }
 }

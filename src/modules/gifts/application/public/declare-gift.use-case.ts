@@ -1,0 +1,152 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AFTER_COMMIT, type AfterCommit } from '@/shared/database/after-commit.port';
+import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
+import {
+  ACCESS_IP_LOG_WRITER,
+  type AccessIpLogWriter,
+} from '@/modules/logs/application/ports/access-ip-log-writer.port';
+import {
+  PRODUCT_EVENT_RECORDER,
+  type ProductEventRecorder,
+} from '@/modules/product-events/application/ports/product-event-recorder.port';
+import { RsvpSessions } from '@/modules/rsvp/application/responses/rsvp-sessions.service';
+import { PartySessionInvalidError, PreviewReadOnlyError } from '@/modules/rsvp/domain/rsvp.errors';
+import {
+  DECLARATION_STORE,
+  type DeclarationStore,
+  type PartyDeclaration,
+} from '@/modules/gifts/application/ports/declaration-store.port';
+import {
+  DECLARATIONS_PER_PARTY_PER_HOUR,
+  declarationHash,
+  declarationMessage,
+} from '@/modules/gifts/domain/declaration';
+import {
+  DeclarationKeyReusedError,
+  DeclarationLimitError,
+  DeclarationSignerInvalidError,
+  GiftNotFoundError,
+  PixKeyUnavailableError,
+} from '@/modules/gifts/domain/gifts.errors';
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * POST /v1/sites/{slug}/gifts/{giftId}/declarations (Presentes informados RN01
+ * a RN04, RN14 e RN15), o "Já fiz o Pix", numa transação do grupo:
+ * - a prévia não grava (403 PREVIEW_READ_ONLY); sem cookie válido, 401;
+ * - com o grupo travado, a repetição do mesmo envio devolve o aviso original,
+ *   mesmo desfeito ou com o presente já fora da lista; outro corpo na mesma
+ *   chave é 422;
+ * - 10 por grupo por hora, contados no banco, com os desfeitos;
+ * - o presente na lista e a chave em vigor; quem assina é do grupo;
+ * - grava o aviso com o título do presente; depois do commit, o AccessIpLog e,
+ *   no primeiro do casamento, `primeiro_presente_informado`.
+ */
+@Injectable()
+export class DeclareGift {
+  constructor(
+    private readonly sessions: RsvpSessions,
+    @Inject(DECLARATION_STORE) private readonly store: DeclarationStore,
+    @Inject(ACCESS_IP_LOG_WRITER) private readonly ipLog: AccessIpLogWriter,
+    @Inject(PRODUCT_EVENT_RECORDER) private readonly productEvents: ProductEventRecorder,
+    @Inject(AFTER_COMMIT) private readonly afterCommit: AfterCommit,
+  ) {}
+
+  async execute({
+    slug,
+    cookies,
+    giftId,
+    idempotencyKey,
+    signedByGuestId,
+    amountCents,
+    message,
+    ip,
+    now,
+  }: {
+    slug: string;
+    cookies: Record<string, string | undefined>;
+    giftId: string;
+    idempotencyKey: string;
+    signedByGuestId: string;
+    amountCents: number;
+    message: string | null | undefined;
+    ip: string;
+    now: Date;
+  }): Promise<PartyDeclaration> {
+    const preview = await this.sessions.preview({
+      slug,
+      cookies,
+      now,
+      work: () => Promise.resolve(true),
+    });
+    if (preview) throw new PreviewReadOnlyError();
+    const weddingId = await this.sessions.liveWeddingToAnswer({ slug });
+    const session = this.sessions.party({ weddingId, cookies });
+    const { partyId } = session;
+    const content = {
+      signedByGuestId,
+      amountCents,
+      message: declarationMessage({ value: message }),
+    };
+    const requestHash = declarationHash({ partyId, giftId, content });
+
+    return this.sessions.asParty({
+      session,
+      work: async () => {
+        if (!(await this.store.lockParty({ weddingId, partyId })))
+          throw new PartySessionInvalidError();
+        const sent = await this.store.byIdempotencyKey({ weddingId, partyId, idempotencyKey });
+        if (sent) {
+          const { requestHash: original, ...declaration } = sent;
+          if (original !== requestHash) throw new DeclarationKeyReusedError();
+          return declaration;
+        }
+        const since = new Date(now.getTime() - HOUR_MS);
+        if (
+          (await this.store.countSince({ weddingId, partyId, since })) >=
+          DECLARATIONS_PER_PARTY_PER_HOUR
+        )
+          throw new DeclarationLimitError();
+        const gift = await this.store.listedGift({ giftId, now });
+        if (!gift) throw new GiftNotFoundError();
+        if (!gift.hasKey) throw new PixKeyUnavailableError();
+        const signers = await this.store.signers({ partyId });
+        if (!signers.some((signer) => signer.id === signedByGuestId))
+          throw new DeclarationSignerInvalidError();
+
+        const declaration: PartyDeclaration = {
+          id: uuidV7({ now: now.getTime() }),
+          giftId,
+          giftTitle: gift.title,
+          ...content,
+          createdAt: now,
+        };
+        const created = await this.store.create({
+          declaration: { ...declaration, giftId, weddingId, partyId, idempotencyKey, requestHash },
+        });
+        // A chave é de um aviso de outro grupo, que este não lê.
+        if (!created) throw new DeclarationKeyReusedError();
+        if (await this.store.markFirstDeclaration({ weddingId, now }))
+          this.afterCommit.schedule(() =>
+            this.productEvents.record({
+              event: { name: 'primeiro_presente_informado', weddingId },
+              occurredAt: now,
+            }),
+          );
+        this.afterCommit.schedule(() =>
+          this.ipLog.record({
+            entry: {
+              action: 'gift.declared',
+              ip,
+              occurredAt: now,
+              actorKind: 'party',
+              partyId,
+            },
+          }),
+        );
+        return declaration;
+      },
+    });
+  }
+}

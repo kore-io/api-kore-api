@@ -19,6 +19,9 @@ const ago = (ms: number) => new Date(Date.now() - ms);
 /** O que nunca sai na lista nem no site (RN09). */
 const SECRETS = ['Beatriz Titular da Conta', 'ana***@gmail.com', 'cifrado', 'hash-'];
 
+/** Sem chave, para o visitante: o aviso, sem cartões e sem quem assina. */
+const NO_KEY = { state: 'no_key', signers: null, items: [] };
+
 const ip = () => `198.51.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
 
 /**
@@ -186,6 +189,7 @@ describe('Presentes no site (banco real)', () => {
 
     expect(response.body).toEqual({
       state: 'available',
+      signers: null,
       items: [
         {
           id: pots.id,
@@ -194,6 +198,7 @@ describe('Presentes no site (banco real)', () => {
           description: 'Inox',
           amountCents: 45_000,
           suggestedAmountsCents: null,
+          myDeclaration: null,
           image: {
             url: expect.any(String),
             thumbUrl: expect.any(String),
@@ -208,6 +213,7 @@ describe('Presentes no site (banco real)', () => {
           description: null,
           amountCents: null,
           suggestedAmountsCents: [10_000, 20_000],
+          myDeclaration: null,
           image: null,
         },
       ],
@@ -248,11 +254,11 @@ describe('Presentes no site (banco real)', () => {
       const { weddingId, slug } = await published();
       if (data) await key(weddingId, data);
 
-      expect((await gifts(slug).expect(200)).body).toEqual({ state: 'no_key', items: [] });
+      expect((await gifts(slug).expect(200)).body).toEqual(NO_KEY);
       expect((await sectionOf(slug))?.content).toEqual({ state: 'no_key' });
 
       await gift(weddingId, 'Panelas', 1);
-      expect((await gifts(slug).expect(200)).body).toEqual({ state: 'no_key', items: [] });
+      expect((await gifts(slug).expect(200)).body).toEqual(NO_KEY);
     },
   );
 
@@ -360,7 +366,7 @@ describe('Presentes no site (banco real)', () => {
     ]);
 
     await db.pixKey.deleteMany({ where: { weddingId } });
-    expect((await gifts(slug, cookie).expect(200)).body).toEqual({ state: 'no_key', items: [] });
+    expect((await gifts(slug, cookie).expect(200)).body).toEqual(NO_KEY);
     expect((await sectionOf(slug, cookie))?.content).toEqual({ state: 'no_key' });
   });
 
