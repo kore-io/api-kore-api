@@ -1,10 +1,11 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@/generated/prisma/client';
 import { invitationExpiresAt } from '@/modules/access/domain/invitations/access-invitation';
 import { timezoneForState } from '@/modules/access/domain/weddings/wedding-signup';
 import { OpaqueSessionTokens } from '@/modules/access/infrastructure/providers/opaque-session-tokens';
 import { recomputeWeddingStats } from '@/modules/guests/infrastructure/backoffice/wedding-stats-recompute';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
+import { maskPixKey, normalizePixKey } from '@/shared/kernel/pix/pix-key';
 import { localDate } from '@/shared/kernel/time/local-date';
 import { INVITATION_PATH } from '@/modules/access/infrastructure/mail/outbox-invitation-mailer';
 import {
@@ -20,6 +21,15 @@ import {
   type SampleWedding,
 } from './sample-data';
 import { SAMPLE_GUESTS_WEDDING, SAMPLE_PARTIES, SAMPLE_TAGS, SAMPLE_TRASH } from './sample-guests';
+import {
+  SAMPLE_DECLARATION_CYCLE,
+  SAMPLE_DECLARATIONS_BEFORE,
+  SAMPLE_GIFTS,
+  SAMPLE_GIFTS_WEDDING,
+  SAMPLE_LAST_DECLARATION,
+  SAMPLE_PIX_KEY,
+  SAMPLE_TRASHED_GIFT,
+} from './sample-gifts';
 
 /** O seed roda em local, test e homologação; nunca em produção (decisão 181). */
 export const SEED_ALLOWED_ENVS = ['local', 'test', 'homolog'] as const;
@@ -30,6 +40,16 @@ export function assertSeedAllowed({ appEnv }: { appEnv: string }): void {
   if (!(SEED_ALLOWED_ENVS as readonly string[]).includes(appEnv)) {
     throw new Error(`db:seed não roda com APP_ENV "${appEnv}" (só local, test e homolog).`);
   }
+}
+
+/**
+ * O que a chave Pix do casal precisa para ser gravada: cifrar e tirar o hash,
+ * como a API (Chave Pix do casal RN16). Sem isto (onde não há o KMS local), o
+ * seed grava tudo da F7 menos a chave.
+ */
+export interface SeedPixKeyTools {
+  encrypt(input: { plaintext: string; weddingId: string }): Promise<string>;
+  hash(input: { type: string; key: string }): string;
 }
 
 export interface SeededInvitation {
@@ -52,10 +72,13 @@ export async function seedSampleData({
   appUrl,
   termsVersion,
   now,
+  pixKeyTools = null,
 }: {
   db: PrismaClient;
   appEnv: string;
   appUrl: string;
+  /** A chave Pix de exemplo (F7); nulo, sem a chave. */
+  pixKeyTools?: SeedPixKeyTools | null;
   /** Os Termos vigentes (TERMS_VERSION): a cerimonialista do seed já os aceitou. */
   termsVersion: string;
   now: Date;
@@ -76,6 +99,16 @@ export async function seedSampleData({
       if (!weddingId)
         throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_GUESTS_WEDDING}`);
       await upsertGuests({ tx, weddingId, now });
+      const giftsWeddingId = weddings.get(SAMPLE_GIFTS_WEDDING);
+      if (!giftsWeddingId)
+        throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_GIFTS_WEDDING}`);
+      await upsertGifts({
+        tx,
+        weddingId: giftsWeddingId,
+        ownerId: accountOf(users, 'ana'),
+        pixKeyTools,
+        now,
+      });
       return upsertInvitations({ tx, users, weddings, appEnv, appUrl, now });
     },
     { timeout: 60_000 },
@@ -632,4 +665,176 @@ async function upsertTrash({
     if (rocha)
       await tx.partyTag.create({ data: { weddingId, partyId: rocha.id, tagId: vizinhos.id } });
   }
+}
+
+/** Um UUID que só depende do texto: a chave de idempotência do informado de exemplo. */
+function sampleKey(text: string): string {
+  const hex = createHash('sha256').update(`kore-seed:${text}`).digest('hex');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20, 32),
+  ].join('-');
+}
+
+/**
+ * Os presentes de Ana e Marcos (seed da F7; Dados de exemplo, Presentes),
+ * idempotente: a seção Presentes ligada, a chave Pix ativa (só se o casamento
+ * ainda não tem chave nenhuma), a lista e o item na lixeira (pelo título) e os
+ * 23 informados (pela chave de idempotência). O informado de exemplo grava a
+ * marca do primeiro presente informado, como a API.
+ */
+async function upsertGifts({
+  tx,
+  weddingId,
+  ownerId,
+  pixKeyTools,
+  now,
+}: {
+  tx: Tx;
+  weddingId: string;
+  ownerId: string;
+  pixKeyTools: SeedPixKeyTools | null;
+  now: Date;
+}): Promise<void> {
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const DAY = 24 * 60 * 60 * 1000;
+
+  // A seção, ligada. O casamento de exemplo não nasce com as seções da F2.
+  const section = await tx.section.upsert({
+    where: { weddingId_type: { weddingId, type: 'gifts' } },
+    create: { weddingId, type: 'gifts', position: 8, enabled: true, title: 'Presentes' },
+    update: { enabled: true },
+    select: { id: true },
+  });
+  if (!(await tx.sectionContent.findFirst({ where: { weddingId, sectionId: section.id } })))
+    await tx.sectionContent.create({
+      data: { weddingId, sectionId: section.id, locale: 'pt-BR', content: {} },
+    });
+
+  if (pixKeyTools && !(await tx.pixKey.findFirst({ where: { weddingId }, select: { id: true } }))) {
+    const key = normalizePixKey({ type: SAMPLE_PIX_KEY.type, value: SAMPLE_PIX_KEY.value });
+    if (!key) throw new Error('A chave Pix de exemplo não é válida.');
+    const since = ago(SAMPLE_PIX_KEY.activeDaysAgo * DAY);
+    await tx.pixKey.create({
+      data: {
+        weddingId,
+        keyType: SAMPLE_PIX_KEY.type,
+        kind: 'first',
+        keyEncrypted: await pixKeyTools.encrypt({ plaintext: key, weddingId }),
+        keyHash: pixKeyTools.hash({ type: SAMPLE_PIX_KEY.type, key }),
+        keyMasked: maskPixKey({ type: SAMPLE_PIX_KEY.type, value: key }),
+        holderName: SAMPLE_PIX_KEY.holderName,
+        city: SAMPLE_PIX_KEY.city,
+        status: 'active',
+        requestedByUserId: ownerId,
+        confirmedAt: since,
+        activeFrom: since,
+        createdAt: since,
+      },
+    });
+  }
+
+  const gifts = new Map<string, { id: string; title: string }>();
+  for (const sample of SAMPLE_GIFTS) {
+    const existing = await tx.gift.findFirst({
+      where: { weddingId, title: sample.title },
+      select: { id: true },
+    });
+    const data = {
+      kind: sample.kind,
+      title: sample.title,
+      amountCents: 'amountCents' in sample ? sample.amountCents : null,
+      suggestedAmountsCents:
+        'suggestedAmountsCents' in sample ? [...sample.suggestedAmountsCents] : undefined,
+      position: sample.position,
+      closedAt: 'closed' in sample ? ago(2 * DAY) : null,
+    };
+    const id =
+      existing?.id ??
+      (await tx.gift.create({ data: { weddingId, ...data }, select: { id: true } })).id;
+    gifts.set(sample.key, { id, title: sample.title });
+  }
+
+  const trashed = SAMPLE_TRASHED_GIFT;
+  if (!(await tx.gift.findFirst({ where: { weddingId, title: trashed.title } })))
+    await tx.gift.create({
+      data: {
+        weddingId,
+        kind: trashed.kind,
+        title: trashed.title,
+        amountCents: trashed.amountCents,
+        position: trashed.position,
+        deletedAt: ago(trashed.daysAgo * DAY),
+      },
+    });
+
+  // Quem assina: o primeiro convidado com nome do grupo, fora da lixeira.
+  const parties = await tx.party.findMany({
+    where: { weddingId, deletedAt: null },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    select: { id: true, name: true },
+  });
+  const signers = new Map<string, string>();
+  for (const party of parties) {
+    const guest = await tx.guest.findFirst({
+      where: { partyId: party.id, deletedAt: null, isPlusOne: false, name: { not: null } },
+      orderBy: [{ joinedPartyAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    if (guest) signers.set(party.id, guest.id);
+  }
+  const withSigner = parties.filter((party) => signers.has(party.id));
+  if (withSigner.length === 0) return;
+
+  const declarations = [
+    ...Array.from({ length: SAMPLE_DECLARATIONS_BEFORE }, (_, index) => {
+      const cycle = SAMPLE_DECLARATION_CYCLE[index % SAMPLE_DECLARATION_CYCLE.length];
+      return {
+        key: `declared-${index + 1}`,
+        party: withSigner[index % withSigner.length],
+        gift: gifts.get(cycle.gift),
+        amountCents: cycle.amountCents,
+        message: null as string | null,
+        // Dias diferentes, o mais antigo há 22 dias.
+        createdAt: ago((SAMPLE_DECLARATIONS_BEFORE - index) * DAY),
+      };
+    }),
+    {
+      key: 'declared-last',
+      party: withSigner.find((party) => party.name === SAMPLE_LAST_DECLARATION.party),
+      gift: gifts.get(SAMPLE_LAST_DECLARATION.gift),
+      amountCents: SAMPLE_LAST_DECLARATION.amountCents,
+      message: SAMPLE_LAST_DECLARATION.message as string | null,
+      createdAt: ago(SAMPLE_LAST_DECLARATION.hoursAgo * 60 * 60 * 1000),
+    },
+  ];
+  for (const item of declarations) {
+    if (!item.party || !item.gift) continue;
+    const idempotencyKey = sampleKey(`${weddingId}:${item.key}`);
+    if (await tx.declaredGift.findFirst({ where: { weddingId, idempotencyKey } })) continue;
+    await tx.declaredGift.create({
+      data: {
+        id: uuidV7({ now: item.createdAt.getTime() }),
+        createdAt: item.createdAt,
+        weddingId,
+        giftId: item.gift.id,
+        giftTitle: item.gift.title,
+        partyId: item.party.id,
+        signedByGuestId: signers.get(item.party.id) ?? null,
+        amountCents: item.amountCents,
+        message: item.message,
+        idempotencyKey,
+        requestHash: 'seed',
+      },
+    });
+  }
+  const first = declarations[0]?.createdAt;
+  if (first)
+    await tx.weddingStats.updateMany({
+      where: { weddingId, firstGiftDeclaredAt: null },
+      data: { firstGiftDeclaredAt: first },
+    });
 }

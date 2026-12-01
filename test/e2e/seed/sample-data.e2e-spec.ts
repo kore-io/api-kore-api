@@ -1,7 +1,10 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { SAMPLE_EMAIL_DOMAIN } from '@/cli/seed/sample-data';
-import { seedSampleData } from '@/cli/seed/seed-sample-data';
+import { seedSampleData, type SeedPixKeyTools } from '@/cli/seed/seed-sample-data';
+import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
+import { PIX_KEY_HASHER, type PixKeyHasher } from '@/shared/crypto/application/pix-key-hasher.port';
+import { parseBrCode } from '@/shared/kernel/pix/br-code';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
 import { openSession } from '../support/harness/sessions';
@@ -23,8 +26,24 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     await app?.close();
   });
 
+  // A mesma cifra e o mesmo hash da API, para a chave de exemplo abrir como a de verdade.
+  const pixKeyTools = (): SeedPixKeyTools => ({
+    encrypt: ({ plaintext, weddingId }) =>
+      app.get<FieldCipher>(FIELD_CIPHER).encrypt({
+        plaintext,
+        context: { table: 'pix_keys', column: 'key_encrypted', weddingId },
+      }),
+    hash: ({ type, key }) => app.get<PixKeyHasher>(PIX_KEY_HASHER).digest({ type, key }),
+  });
   const run = () =>
-    seedSampleData({ db, termsVersion: '2026-09', appEnv: 'test', appUrl, now: new Date() });
+    seedSampleData({
+      db,
+      termsVersion: '2026-09',
+      appEnv: 'test',
+      appUrl,
+      now: new Date(),
+      pixKeyTools: pixKeyTools(),
+    });
   const sampleWeddings = { createdBy: { email: { endsWith: `@${SAMPLE_EMAIL_DOMAIN}` } } };
 
   it('decisão 181 - rodar duas vezes deixa o mesmo estado (idempotente), com os mesmos links em local e test', async () => {
@@ -120,11 +139,161 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       .set('Cookie', cookie)
       .expect(200);
 
-    expect(response.body.data).toMatchObject([
-      { type: 'party', name: 'Amigos do vôlei', guests: 4 },
-      { type: 'guest', name: 'Bruno Lima', partyName: 'Família Rocha' },
-      { type: 'tag', name: 'Vizinhos', guests: 2 },
-    ]);
+    expect(response.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'party', name: 'Amigos do vôlei', guests: 4 }),
+        expect.objectContaining({ type: 'guest', name: 'Bruno Lima', partyName: 'Família Rocha' }),
+        expect.objectContaining({ type: 'tag', name: 'Vizinhos', guests: 2 }),
+        // O presente na lixeira vem do seed da F7.
+        expect.objectContaining({ type: 'gift', name: 'Aparelho de fondue' }),
+      ]),
+    );
+    expect(response.body.data).toHaveLength(4);
+  });
+
+  describe('seed da F7 (decisão 375; Dados de exemplo, Presentes)', () => {
+    const anaWedding = async () =>
+      db.wedding.findUniqueOrThrow({ where: { slug: 'ana-e-marcos' } });
+    // Parte do zero (o banco de teste guarda o seed de outras rodadas): o primeiro
+    // `run` do caso é que cria, e o que ele cria é o que se confere.
+    beforeEach(async () => {
+      const wedding = await db.wedding.findUnique({ where: { slug: 'ana-e-marcos' } });
+      if (!wedding) return;
+      await db.declaredGift.deleteMany({ where: { weddingId: wedding.id } });
+      await db.gift.deleteMany({ where: { weddingId: wedding.id } });
+      await db.pixKey.deleteMany({ where: { weddingId: wedding.id } });
+      await db.sectionContent.deleteMany({
+        where: { weddingId: wedding.id, section: { type: 'gifts' } },
+      });
+      await db.section.deleteMany({ where: { weddingId: wedding.id, type: 'gifts' } });
+      await db.weddingStats.updateMany({
+        where: { weddingId: wedding.id },
+        data: { firstGiftDeclaredAt: null },
+      });
+    });
+    const counts = async (weddingId: string) => ({
+      sections: await db.section.count({ where: { weddingId, type: 'gifts' } }),
+      keys: await db.pixKey.count({ where: { weddingId } }),
+      gifts: await db.gift.count({ where: { weddingId } }),
+      declared: await db.declaredGift.count({ where: { weddingId } }),
+    });
+
+    it('Ana e Marcos ganham a seção ligada, a chave ativa, os 3 presentes (a Cafeteira encerrada), o fondue na lixeira e os 23 informados; rodar de novo deixa o mesmo estado', async () => {
+      // A seção já existe, desligada (o Editor, ou o seed de antes): o seed a liga.
+      const wedding = await anaWedding();
+      await db.section.create({
+        data: {
+          weddingId: wedding.id,
+          type: 'gifts',
+          position: 8,
+          enabled: false,
+          title: 'Presentes',
+        },
+      });
+      await run();
+      const before = await counts(wedding.id);
+
+      await run();
+
+      expect(await counts(wedding.id)).toEqual(before);
+      expect(before).toEqual({ sections: 1, keys: 1, gifts: 4, declared: 23 });
+      expect(
+        await db.section.findFirstOrThrow({ where: { weddingId: wedding.id, type: 'gifts' } }),
+      ).toMatchObject({ enabled: true, position: 8 });
+      expect(await db.pixKey.findFirstOrThrow({ where: { weddingId: wedding.id } })).toMatchObject({
+        keyType: 'email',
+        status: 'active',
+        holderName: 'Ana Beatriz Moreira',
+        city: 'Campinas',
+        keyMasked: expect.stringContaining('@exemplo.kore.local'),
+      });
+      const gifts = await db.gift.findMany({
+        where: { weddingId: wedding.id },
+        orderBy: { position: 'asc' },
+      });
+      expect(
+        gifts.map((gift) => [gift.title, gift.closedAt !== null, gift.deletedAt !== null]),
+      ).toEqual([
+        ['Jogo de panelas', false, false],
+        ['Lua de mel em Lisboa', false, false],
+        ['Cafeteira', true, false],
+        ['Aparelho de fondue', false, true],
+      ]);
+      // Na lixeira há 5 dias, a data relativa ao dia do seed.
+      const fondue = gifts[3].deletedAt!.getTime();
+      expect(Math.round((Date.now() - fondue) / 86_400_000)).toBe(5);
+      const last = await db.declaredGift.findFirstOrThrow({
+        where: { weddingId: wedding.id },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(last).toMatchObject({
+        amountCents: 50_000,
+        message: 'Aproveitem muito!',
+        giftTitle: 'Lua de mel em Lisboa',
+      });
+      expect(await db.party.findUniqueOrThrow({ where: { id: last.partyId! } })).toMatchObject({
+        name: 'Família Rocha',
+      });
+      expect(await db.declaredGift.count({ where: { weddingId: wedding.id, message: null } })).toBe(
+        22,
+      );
+      expect(
+        (await db.weddingStats.findUniqueOrThrow({ where: { weddingId: wedding.id } }))
+          .firstGiftDeclaredAt,
+      ).not.toBeNull();
+    });
+
+    it('a API lê o que o seed gravou: o Dashboard, os Informados da Ana, o site público e o código Pix com a chave de exemplo', async () => {
+      await run();
+      const wedding = await anaWedding();
+      const ana = await db.user.findUniqueOrThrow({
+        where: { email: `ana.moreira@${SAMPLE_EMAIL_DOMAIN}` },
+      });
+      const cookie = await openSession({ app, userId: ana.id });
+      const api = (path: string) => request(app.getHttpServer()).get(path).set('Cookie', cookie);
+
+      const dashboard = await api(`/v1/weddings/${wedding.id}/dashboard`).expect(200);
+      expect(dashboard.body.gifts).toEqual({ listed: 2, declared: 23, keyState: 'active' });
+      const declared = await api(`/v1/weddings/${wedding.id}/declared-gifts`).expect(200);
+      expect(declared.body.data).toHaveLength(23);
+      expect(declared.body.data[0]).toMatchObject({
+        partyName: 'Família Rocha',
+        amountCents: 50_000,
+      });
+      const trash = await api(`/v1/weddings/${wedding.id}/trash`).expect(200);
+      expect(JSON.stringify(trash.body)).toContain('Aparelho de fondue');
+
+      const list = await request(app.getHttpServer())
+        .get('/v1/sites/ana-e-marcos/gifts')
+        .set('Origin', 'http://localhost:5174')
+        .expect(200);
+      expect(list.body.state).toBe('available');
+      const panelas = (list.body.items as { id: string; title: string }[]).find(
+        (item) => item.title === 'Jogo de panelas',
+      )!;
+      const code = await request(app.getHttpServer())
+        .get(`/v1/sites/ana-e-marcos/gifts/${panelas.id}/pix-code`)
+        .set('Origin', 'http://localhost:5174')
+        .expect(200);
+      expect(parseBrCode({ payload: code.body.copyPaste as string })).toMatchObject({
+        key: 'pix.ana@exemplo.kore.local',
+        holderName: 'Ana Beatriz Moreira',
+      });
+    });
+
+    it('sem a cifra (onde não há o KMS local), o seed grava os presentes e deixa a chave de fora, sem apagar uma que já exista', async () => {
+      await run();
+      const wedding = await anaWedding();
+      await seedSampleData({
+        db,
+        termsVersion: '2026-09',
+        appEnv: 'test',
+        appUrl,
+        now: new Date(),
+        pixKeyTools: null,
+      });
+      expect(await counts(wedding.id)).toEqual({ sections: 1, keys: 1, gifts: 4, declared: 23 });
+    });
   });
 
   it('decisão 181 - nenhum e-mail do seed sai do domínio de exemplo', async () => {

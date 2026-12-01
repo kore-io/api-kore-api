@@ -1,12 +1,20 @@
 import {
   ownAccountEmail,
   SAMPLE_ACCOUNTS,
+  SAMPLE_EMAIL_DOMAIN,
   SAMPLE_INVITATIONS,
   SAMPLE_PLANNER_TEMPLATES,
   SAMPLE_WEDDINGS,
   sampleLifecycle,
   slugOfCouple,
 } from './sample-data';
+import {
+  SAMPLE_DECLARATION_CYCLE,
+  SAMPLE_DECLARATIONS_BEFORE,
+  SAMPLE_GIFTS,
+  SAMPLE_LAST_DECLARATION,
+  SAMPLE_PIX_KEY,
+} from './sample-gifts';
 import { validateTemplateContent } from '@/modules/planner/application/template-content.validation';
 import { assertSeedAllowed } from './seed-sample-data';
 
@@ -35,6 +43,18 @@ describe('Dados de exemplo do Kore (decisão 181)', () => {
     expect(SAMPLE_WEDDINGS.filter(({ plannerCollaborates }) => plannerCollaborates)).toHaveLength(
       12,
     );
+  });
+
+  it('seed da F7 - a chave é de um endereço de exemplo, e os informados somam os 23 da nota, com os valores permitidos', () => {
+    expect(SAMPLE_PIX_KEY.value.endsWith(`@${SAMPLE_EMAIL_DOMAIN}`)).toBe(true);
+    expect(SAMPLE_DECLARATIONS_BEFORE + 1).toBe(23);
+    const keys = new Set(SAMPLE_GIFTS.map(({ key }) => key));
+    expect(SAMPLE_DECLARATION_CYCLE.every(({ gift }) => keys.has(gift))).toBe(true);
+    for (const { amountCents } of [...SAMPLE_DECLARATION_CYCLE, SAMPLE_LAST_DECLARATION])
+      expect(amountCents).toBeGreaterThanOrEqual(100);
+    expect(SAMPLE_GIFTS.filter((gift) => 'closed' in gift).map(({ title }) => title)).toEqual([
+      'Cafeteira',
+    ]);
   });
 
   it.each(SAMPLE_PLANNER_TEMPLATES.map((template) => [template.name, template] as const))(
