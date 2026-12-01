@@ -140,7 +140,8 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
     weddingId: string;
     emailedThrough: Date | null;
   }) {
-    if (!owner) return { frequency: 'off' as const, payloads: [], activeIds: new Set<string>() };
+    if (!owner)
+      return { frequency: 'off' as const, payloads: [], omitted: 0, activeIds: new Set<string>() };
     const preference = await db.notificationPreference.findFirst({
       where: { userId, weddingId, type: 'gift' },
       select: { email: true },
@@ -152,7 +153,7 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
         type: 'gift',
         ...(emailedThrough ? { updatedAt: { gt: emailedThrough } } : {}),
       },
-      select: { payload: true },
+      select: { payload: true, count: true },
     });
     const ids = notifications.flatMap(({ payload }) =>
       (payload as { declaredGiftId: string }[]).map((entry) => entry.declaredGiftId),
@@ -164,6 +165,11 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
     return {
       frequency: preference?.email ?? ('daily' as const),
       payloads: notifications.map((row) => row.payload),
+      // Os avisos que o teto de 50 tirou do payload (decisão 409(1)): o total menos o que ficou.
+      omitted: notifications.reduce(
+        (sum, row) => sum + Math.max(0, row.count - (row.payload as unknown[]).length),
+        0,
+      ),
       activeIds: new Set(active.map((row) => row.id)),
     };
   }

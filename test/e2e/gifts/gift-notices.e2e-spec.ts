@@ -243,6 +243,61 @@ describe('Avisos dos presentes informados (banco real)', () => {
     ]);
   });
 
+  it('decisão 409(1) - o Resumo diário com mais de 50 presentes lista os 50 mais novos e termina com "e mais {n} presentes."; com 51, "e mais 1 presente."; com até 50, sem a linha', async () => {
+    const s = await scenario();
+    const { weddingId } = s;
+    const parties = [
+      s.rocha,
+      s.silva,
+      ...(await Promise.all([1, 2, 3, 4].map((n) => s.party(`Família ${n}`, `Convidado ${n}`)))),
+    ];
+    for (let n = 0; n < 54; n++) await declare(parties[n % 6], dayAt(10, n));
+
+    await emails.sweep({ now: dayAt(20), weddingId });
+    const text = await bySubject(s.email, 'Resumo do dia: 50 presentes informados');
+
+    expect(text).toContain('Hoje, 50 presentes foram informados:');
+    expect(text.match(/informou um presente de/g)).toHaveLength(50);
+    expect(text).toContain('e mais 4 presentes.');
+    expect(text.indexOf('e mais 4 presentes.')).toBeGreaterThan(
+      text.lastIndexOf('informou um presente'),
+    );
+    expect(text.indexOf('e mais 4 presentes.')).toBeLessThan(text.indexOf('Confira cada valor'));
+  });
+
+  it('decisão 409(1) - o Resumo com 51 avisos diz "e mais 1 presente."; com 50, sem a linha; o aviso desfeito antes do envio não conta como "mais"', async () => {
+    const run = async ({ total, withdrawn }: { total: number; withdrawn?: number }) => {
+      const s = await scenario();
+      const six = [
+        s.rocha,
+        s.silva,
+        ...(await Promise.all([1, 2, 3, 4].map((n) => s.party(`Família ${n}`, `Convidado ${n}`)))),
+      ];
+      const ids: string[] = [];
+      for (let n = 0; n < total; n++) ids.push(await declare(six[n % 6], dayAt(10, n)));
+      if (withdrawn !== undefined) await six[withdrawn % 6].withdraw(ids[withdrawn]).expect(204);
+      await emails.sweep({ now: dayAt(20), weddingId: s.weddingId });
+      return s.email;
+    };
+
+    const many = await bySubject(
+      await run({ total: 51 }),
+      'Resumo do dia: 50 presentes informados',
+    );
+    expect(many).toContain('e mais 1 presente.');
+    const exact = await bySubject(
+      await run({ total: 50 }),
+      'Resumo do dia: 50 presentes informados',
+    );
+    expect(exact).not.toContain('e mais');
+    // 51 avisos e um desfeito: 50 ativos, 49 no payload; o que falta é 1 (o mais antigo, ativo).
+    const withdrawn = await bySubject(
+      await run({ total: 51, withdrawn: 47 }),
+      'Resumo do dia: 49 presentes informados',
+    );
+    expect(withdrawn).toContain('e mais 1 presente.');
+  });
+
   it('decisão 409(1) - a não lida guarda as 50 entradas mais novas, com o total em count; o Desfazer e o pedido do titular acertam a conta, também do aviso que já saiu', async () => {
     const s = await scenario();
     const { weddingId, ana, marcos, silva } = s;

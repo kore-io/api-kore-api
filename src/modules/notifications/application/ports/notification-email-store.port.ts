@@ -41,6 +41,8 @@ export interface LockedEmailState {
     lastImmediateAt: Date | null;
     /** Os payloads das notificações `gift` mais novas que o cursor. */
     payloads: unknown[];
+    /** Quantos avisos o teto de 50 do payload deixou de fora (decisão 409(1)). */
+    omitted: number;
     /** Os avisos que ainda valem: nem desfeitos nem ocultos, no envio (RN11). */
     activeIds: ReadonlySet<string>;
   };
