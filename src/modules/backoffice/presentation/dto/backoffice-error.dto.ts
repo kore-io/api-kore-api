@@ -103,6 +103,14 @@ export class AccessChangeRateLimitedErrorBody {
   @ApiProperty({ format: 'date-time' }) retryAt: string;
 }
 
+/** A 2ª troca na mesma pessoa em 7 dias é só do Admin (decisões 253(1) e 402(2)). */
+export class AccessEmailChangeTooSoonErrorBody {
+  static readonly status = 403;
+  @ApiProperty({ enum: [403] }) statusCode: 403;
+  @ApiProperty({ enum: ['ACCESS_EMAIL_CHANGE_TOO_SOON'] }) error: 'ACCESS_EMAIL_CHANGE_TOO_SOON';
+  @ApiProperty() message: string;
+}
+
 export class AccessEmailLockedErrorBody {
   static readonly status = 409;
   @ApiProperty({ enum: [409] }) statusCode: 409;

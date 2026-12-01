@@ -168,14 +168,19 @@ export function toHttpError(error: unknown): unknown {
       message: 'Too many failed checks for this wedding. Ask the Admin.',
       availableAt: error.availableAt.toISOString(),
     });
-  if (error instanceof AdminOnlyError || error instanceof NotAnOwnerError)
+  // A 2ª troca em 7 dias tem código próprio, para a tela não confundir com quem
+  // deixou de ser dona ou tem papel na plataforma (decisão 402(2)).
+  if (error instanceof AdminOnlyError)
+    return new ForbiddenException({
+      statusCode: 403,
+      error: 'ACCESS_EMAIL_CHANGE_TOO_SOON',
+      message: 'Only the Admin can change this access e-mail again within 7 days.',
+    });
+  if (error instanceof NotAnOwnerError)
     return new ForbiddenException({
       statusCode: 403,
       error: 'ACTION_NOT_ALLOWED',
-      message:
-        error instanceof AdminOnlyError
-          ? 'Only the Admin can do this. Ask the Admin.'
-          : 'Only an owner of the wedding can have the access e-mail changed.',
+      message: 'Only an owner of the wedding can have the access e-mail changed.',
     });
   if (error instanceof NotLockedError)
     return new ConflictException({

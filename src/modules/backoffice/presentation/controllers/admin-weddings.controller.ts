@@ -35,6 +35,7 @@ import { ChangeAccessEmail } from '@/modules/backoffice/application/change-acces
 import type { StaffMember } from '@/modules/backoffice/domain/staff';
 import {
   AccessChangeRateLimitedErrorBody,
+  AccessEmailChangeTooSoonErrorBody,
   AccessEmailLockedErrorBody,
   ChecksFailedErrorBody,
   ChecksRequiredErrorBody,
@@ -280,6 +281,7 @@ export class AdminWeddingsController {
     ...commonErrors({ validated: true, session: true, write: true }),
     StaffOnlyErrorBody,
     ActionNotAllowedErrorBody,
+    AccessEmailChangeTooSoonErrorBody,
     WeddingNotFoundErrorBody,
     ChecksRequiredErrorBody,
     ChecksFailedErrorBody,
