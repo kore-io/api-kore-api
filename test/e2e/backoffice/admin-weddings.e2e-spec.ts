@@ -141,6 +141,15 @@ describe('Backoffice: acesso e casamentos (Backoffice - acesso RN01, RN02, RN05 
       await post(admin.cookie, `/weddings/${published.weddingId}/block`, {
         reason: 'Denúncia de conteúdo impróprio.',
       }).expect(200);
+      // Sem dono ativo (decisão 403(1)): a dona que saiu, e quem é só colaboradora.
+      await db.membership.updateMany({
+        where: { weddingId: published.weddingId, role: 'owner' },
+        data: { removedAt: new Date() },
+      });
+      await db.membership.updateMany({
+        where: { weddingId: awaiting.weddingId, role: 'owner' },
+        data: { role: 'collaborator' },
+      });
 
       const all = await get(admin.cookie, '/weddings', { referrerId: juliana.id }).expect(200);
       expect(all.body).toMatchObject({ page: 1, pageSize: 25, total: 3 });
@@ -155,8 +164,10 @@ describe('Backoffice: acesso e casamentos (Backoffice - acesso RN01, RN02, RN05 
         referralSource: 'referral_link',
         referrer: { id: juliana.id, kind: 'planner', name: 'Juliana Prado' },
         rsvpPercent: 0,
+        hasOwner: true,
       });
       expect(byId.get(published.weddingId)).toMatchObject({
+        hasOwner: false,
         status: 'published',
         displayStatus: 'blocked',
         blocked: true,
@@ -166,6 +177,7 @@ describe('Backoffice: acesso e casamentos (Backoffice - acesso RN01, RN02, RN05 
       expect(byId.get(awaiting.weddingId)).toMatchObject({
         status: 'draft',
         displayStatus: 'awaiting_payment',
+        hasOwner: false,
       });
 
       const ids = async (query: Record<string, string>) =>
