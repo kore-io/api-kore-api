@@ -318,7 +318,9 @@ describe('Código Pix de um presente (banco real)', () => {
       await code(slug, item.id).expect(409);
       expect(await redis.get(counterKey(weddingId))).toBeNull();
       await key(weddingId);
-      jest.spyOn(redis, 'incr').mockRejectedValue(new Error('redis fora'));
+      jest.spyOn(redis, 'multi').mockImplementation(() => {
+        throw new Error('redis fora');
+      });
 
       await code(slug, item.id).expect(200);
     });
