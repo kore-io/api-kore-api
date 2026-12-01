@@ -7076,16 +7076,6 @@
             },
             "description": ""
           },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SiteExpiredErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
           "423": {
             "content": {
               "application/json": {

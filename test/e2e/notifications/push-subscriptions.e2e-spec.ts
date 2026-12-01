@@ -100,6 +100,24 @@ describe('Assinaturas de push (banco real)', () => {
     expect(await db.pushSubscription.count({ where: { userId: ana.userId } })).toBe(0);
   });
 
+  it('RN07 (decisão 399(1)(d)) - p256dh ou auth vazio é 400 no campo, e nada é gravado', async () => {
+    const { ana, weddingId } = await scenario();
+
+    for (const empty of ['p256dh', 'auth'] as const) {
+      const response = await http()
+        .post('/v1/me/push-subscriptions')
+        .set('Cookie', ana.cookie)
+        .set('Origin', APP_ORIGIN)
+        .send({ endpoint: endpoint(), keys: { p256dh: 'BPk', auth: 'aut', [empty]: '' } })
+        .expect(400);
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({ path: `keys.${empty}`, code: 'IS_NOT_EMPTY' }),
+      ]);
+    }
+    expect(await db.pushSubscription.count({ where: { userId: ana.userId } })).toBe(0);
+    expect((await preferences(ana.cookie, weddingId)).items[0].push).toBe(false);
+  });
+
   it('RN07 (R8-7) - o mesmo endpoint de outra pessoa passa para a sessão atual', async () => {
     const { ana } = await scenario();
     const marcos = await signedInUser({ app, name: 'Marcos' });
