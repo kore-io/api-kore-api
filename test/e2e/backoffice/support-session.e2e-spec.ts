@@ -76,6 +76,8 @@ describe('Backoffice: Ver como o casal (Backoffice - acesso RN08; banco real)', 
     const { support, weddingId, supportSessionId } = await viewing();
     const me = await http().get('/v1/me').set('Cookie', support.cookie).expect(200);
     expect(me.body.supportSession).toEqual({
+      // O Sair encerra a sessão por este id (decisão 403(11)).
+      supportSessionId,
       weddingId,
       coupleNames: 'Ana & Marcos',
       partnerNames: ['Ana', 'Marcos'],

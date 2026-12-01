@@ -51,6 +51,7 @@ export const ROW_SELECT = {
     },
   },
   payments: { where: { status: 'pending' }, select: { id: true }, take: 1 },
+  _count: { select: { memberships: { where: { role: 'owner', removedAt: null } } } },
 } satisfies Prisma.WeddingSelect;
 
 export type RowSource = Prisma.WeddingGetPayload<{ select: typeof ROW_SELECT }>;
@@ -100,6 +101,8 @@ export function toRow(wedding: RowSource): AdminWeddingRow {
     status: wedding.status,
     displayStatus,
     blocked: wedding.blockedAt !== null,
+    // A mesma conta do Ver como o casal, que recusa o casamento sem dono.
+    hasOwner: wedding._count.memberships > 0,
     origin,
     referralSource: wedding.referralSource,
     referrer,

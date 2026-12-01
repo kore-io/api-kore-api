@@ -15729,6 +15729,11 @@
       "MeSupportSessionResponse": {
         "type": "object",
         "properties": {
+          "supportSessionId": {
+            "type": "string",
+            "description": "Para o Sair encerrar esta sessão (decisão 403(11)).",
+            "format": "uuid"
+          },
           "weddingId": {
             "type": "string",
             "format": "uuid"
@@ -15767,6 +15772,7 @@
           }
         },
         "required": [
+          "supportSessionId",
           "weddingId",
           "coupleNames",
           "partnerNames",
@@ -28177,6 +28183,10 @@
           },
           "blocked": {
             "type": "boolean"
+          },
+          "hasOwner": {
+            "type": "boolean",
+            "description": "Há pessoa dona com vínculo ativo: sem ela, não há Ver como o casal (decisão 403(1))."
           }
         },
         "required": [
@@ -28191,7 +28201,8 @@
           "rsvpPercent",
           "endDate",
           "status",
-          "blocked"
+          "blocked",
+          "hasOwner"
         ]
       },
       "AdminWeddingsResponse": {
