@@ -97,3 +97,11 @@ export class PixKeyUnavailableErrorBody {
   @ApiProperty({ enum: ['PIX_KEY_UNAVAILABLE'] }) error: 'PIX_KEY_UNAVAILABLE';
   @ApiProperty() message: string;
 }
+
+/** Já desfeito, de outro grupo ou de um presente fora da lista (Presentes informados RN05). */
+export class DeclarationNotFoundErrorBody {
+  static readonly status = 404;
+  @ApiProperty({ enum: [404] }) statusCode: 404;
+  @ApiProperty({ enum: ['DECLARATION_NOT_FOUND'] }) error: 'DECLARATION_NOT_FOUND';
+  @ApiProperty() message: string;
+}

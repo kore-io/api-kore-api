@@ -104,3 +104,26 @@ export class GiftSectionUnavailableError extends Error {
 export class PixKeyUnavailableError extends Error {
   override name = 'PixKeyUnavailableError';
 }
+
+/** A chave de idempotência já é de outro envio (Presentes informados RN04). */
+export class DeclarationKeyReusedError extends Error {
+  override name = 'DeclarationKeyReusedError';
+}
+
+/**
+ * Avisos demais: 10 do grupo na última hora, contando os desfeitos (Presentes
+ * informados RN04), ou 20 desfazer por minuto por IP e grupo (RN05).
+ */
+export class DeclarationLimitError extends Error {
+  override name = 'DeclarationLimitError';
+}
+
+/** Já desfeito, de outro grupo ou de um presente fora da lista (Presentes informados RN05). */
+export class DeclarationNotFoundError extends Error {
+  override name = 'DeclarationNotFoundError';
+}
+
+/** Quem assina não é um convidado com nome deste grupo (Presentes informados RN03). */
+export class DeclarationSignerInvalidError extends Error {
+  override name = 'DeclarationSignerInvalidError';
+}

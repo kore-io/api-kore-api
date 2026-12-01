@@ -685,11 +685,36 @@ describe('Migration da F7, Presentes (banco real, usuário kore_api; decisões 3
       expect((await call())?.key).toEqual(
         expect.objectContaining({ keyEncrypted: expect.any(String) }),
       );
+      // Sem o presente na lista, o cifrado não sai.
+      expect((await api.query(sql, [slug, uuidV7()])).rows[0]).toEqual({
+        payload: expect.objectContaining({ gift: null, key: null }),
+      });
       await db.wedding.update({ where: { id: weddingId }, data: { blockedAt: new Date() } });
       expect(await call()).toBeNull();
       await asParty(weddingId, rocha, () => rejects(sql, [slug, open], DENIED));
       for (const staff of [admin, support])
         await asSupport(staff, weddingId, () => rejects(sql, [slug, open], DENIED));
+    });
+
+    it('Presentes informados RN02 - o grupo pergunta só pelos presentes do casamento dele na lista; o app e o suporte não chamam a função', async () => {
+      const { weddingId, rocha, open } = await scenario();
+      const other = await scenario();
+      await db.section.updateMany({ where: { type: 'gifts' }, data: { enabled: true } });
+      await pixKey(weddingId);
+      const sql = 'SELECT party_listed_gift($1, now()) AS gift';
+      const call = async (id: string) =>
+        (await api.query<{ gift: { hasKey: boolean } | null }>(sql, [id])).rows[0].gift;
+
+      await asParty(weddingId, rocha, async () => {
+        expect(await call(open)).toEqual({ title: expect.any(String), hasKey: true });
+        expect(await call(other.open)).toBeNull();
+      });
+      await asParty(other.weddingId, other.rocha, async () => {
+        expect(await call(other.open)).toEqual({ title: expect.any(String), hasKey: false });
+      });
+      await as(ana, () => rejects(sql, [open], DENIED));
+      for (const staff of [admin, support])
+        await asSupport(staff, weddingId, () => rejects(sql, [open], DENIED));
     });
 
     it('RN01 - item com valor, cota com 1 a 4 sugestões, todos de R$ 1 a R$ 20.000', async () => {

@@ -56,6 +56,15 @@ export class PrismaGuestErasure implements GuestErasure {
           UPDATE parties SET plus_one_slots = greatest(plus_one_slots - 1, 0)
           WHERE id = ${guest.partyId}::uuid`;
       await tx.guestTag.deleteMany({ where: { weddingId, guestId } });
+      // Presentes informados RN13: os avisos assinados pela pessoa saem inteiros;
+      // sem outra pessoa no grupo, todos os do grupo. Antes do convidado, para o
+      // vínculo ainda dizer quem assinou.
+      await tx.declaredGift.deleteMany({
+        where: {
+          weddingId,
+          OR: [{ signedByGuestId: guestId }, ...(others === 0 ? [{ partyId: guest.partyId }] : [])],
+        },
+      });
       // As respostas do convidado saem pelo cascade; o histórico do grupo fica,
       // sem quem assinou (SET NULL).
       await tx.guest.delete({ where: { id: guestId } });

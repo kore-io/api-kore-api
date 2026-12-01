@@ -53,6 +53,14 @@ import { GetGiftPixCode } from './application/public/get-gift-pix-code.use-case'
 import { PIX_CODE_FLOOD_QUEUE } from './infrastructure/jobs/pix-code-flood.queue';
 import { PrismaSitePixCodeReader } from './infrastructure/persistence/prisma-site-pix-code.reader';
 import { RedisPixCodeVolume } from './infrastructure/providers/redis-pix-code-volume';
+import { RsvpSessions } from '@/modules/rsvp/application/responses/rsvp-sessions.service';
+import { GiftWithdrawRateLimit } from '@/shared/rate-limit/gift-withdraw-rate-limit';
+import { DECLARATION_STORE } from './application/ports/declaration-store.port';
+import { GIFT_CLOCK, systemGiftClock } from './application/ports/gift-clock.port';
+import { DeclareGift } from './application/public/declare-gift.use-case';
+import { WithdrawDeclaration } from './application/public/withdraw-declaration.use-case';
+import { PublicGiftDeclarationsController } from './presentation/controllers/public-gift-declarations.controller';
+import { PrismaDeclarationStore } from './infrastructure/persistence/prisma-declaration.store';
 
 /** Contexto Presentes (F7): a chave Pix do casal, a lista, o código Pix e os informados. */
 @Module({
@@ -68,6 +76,7 @@ import { RedisPixCodeVolume } from './infrastructure/providers/redis-pix-code-vo
     PixKeyCancellationsController,
     GiftsController,
     PublicGiftsController,
+    PublicGiftDeclarationsController,
   ],
   providers: [
     { provide: PIX_QR_IMAGE_READER, useClass: JsqrPixQrImageReader },
@@ -105,6 +114,13 @@ import { RedisPixCodeVolume } from './infrastructure/providers/redis-pix-code-vo
     { provide: SITE_PIX_CODE_READER, useClass: PrismaSitePixCodeReader },
     { provide: PIX_CODE_VOLUME, useClass: RedisPixCodeVolume },
     PixCodeRateLimitGuard,
+    { provide: DECLARATION_STORE, useClass: PrismaDeclarationStore },
+    // Quem grava pelo site é o mesmo do RSVP: o grupo do cookie, na transação dele.
+    RsvpSessions,
+    { provide: GIFT_CLOCK, useValue: systemGiftClock },
+    DeclareGift,
+    GiftWithdrawRateLimit,
+    WithdrawDeclaration,
   ],
   // A aba Geral do Backoffice (Chave Pix do casal RN12).
   exports: [GetAdminPixKey],

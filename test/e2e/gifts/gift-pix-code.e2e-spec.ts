@@ -3,6 +3,11 @@ import type { TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import type Redis from 'ioredis';
 import request from 'supertest';
+import {
+  ACCESS_IP_LOG_WRITER,
+  type AccessIpLogWriter,
+} from '@/modules/logs/application/ports/access-ip-log-writer.port';
+import { GIFT_CLOCK } from '@/modules/gifts/application/ports/gift-clock.port';
 import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { parseBrCode } from '@/shared/kernel/pix/br-code';
@@ -15,7 +20,12 @@ import { seedWedding } from '../support/factories/weddings';
 
 const SITE_ORIGIN = process.env.SITE_URL ?? 'http://localhost:5174';
 const HOUR = 60 * 60_000;
-const ago = (ms: number) => new Date(Date.now() - ms);
+/** O relógio das rotas (sugestão 3 da revisão do 5b): fixo, e trocado pelo teste. */
+const NOW = new Date('2026-10-01T15:00:00Z');
+const TODAY = localDate({ at: NOW, timezone: 'America/Sao_Paulo' });
+let now = NOW;
+const ago = (ms: number) => new Date(NOW.getTime() - ms);
+const ahead = (ms: number) => new Date(NOW.getTime() + ms);
 const OLD_KEY = 'ana.moreira@gmail.com';
 const NEW_KEY = 'nova.chave@gmail.com';
 
@@ -32,13 +42,18 @@ describe('Código Pix de um presente (banco real)', () => {
   let redis: Redis;
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp({
+      override: (builder) => builder.overrideProvider(GIFT_CLOCK).useValue({ now: () => now }),
+    });
     worker = await createTestWorker();
     db = app.get(BackofficePrismaService);
     redis = app.get<Redis>(REDIS_CLIENT);
   });
 
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.restoreAllMocks();
+    now = NOW;
+  });
 
   afterAll(async () => {
     await worker?.close();
@@ -56,7 +71,7 @@ describe('Código Pix de um presente (banco real)', () => {
       data: {
         slug,
         status: 'published',
-        publishedAt: new Date(),
+        publishedAt: ago(HOUR),
         publicationSource: 'courtesy',
         eventDate: new Date('2027-05-15T00:00:00Z'),
         endDate: new Date('2027-08-15T00:00:00Z'),
@@ -170,15 +185,15 @@ describe('Código Pix de um presente (banco real)', () => {
   it('RN07 e RN10 - a carência usa a chave antiga; vencida a hora, a nova, com o titular dela', async () => {
     const { weddingId, slug, item } = await published();
     await key(weddingId);
-    const next = await key(
+    await key(
       weddingId,
       NEW_KEY,
-      { kind: 'change', status: 'pending_activation', activeFrom: new Date(Date.now() + HOUR) },
+      { kind: 'change', status: 'pending_activation', activeFrom: ahead(HOUR) },
       'Marcos Rocha',
     );
 
     const before = await code(slug, item.id).expect(200);
-    await db.pixKey.update({ where: { id: next.id }, data: { activeFrom: ago(1000) } });
+    now = ahead(HOUR);
     const after = await code(slug, item.id).expect(200);
 
     expect(parseBrCode({ payload: before.body.copyPaste as string })).toMatchObject({
@@ -195,9 +210,9 @@ describe('Código Pix de um presente (banco real)', () => {
       'rascunho',
       { status: 'draft' as const, publishedAt: null, publicationSource: null, endDate: null },
     ],
-    ['bloqueado', { blockedAt: new Date() }],
+    ['bloqueado', { blockedAt: NOW }],
     ['expirado', { status: 'expired' as const }],
-    ['com a exclusão agendada', { deletionScheduledFor: new Date(Date.now() + 7 * 24 * HOUR) }],
+    ['com a exclusão agendada', { deletionScheduledFor: ahead(7 * 24 * HOUR) }],
   ])('RN07 - %s: SITE_NOT_FOUND, como o endereço que não existe', async (_, data) => {
     const { weddingId, slug, item } = await published();
     await key(weddingId);
@@ -222,22 +237,36 @@ describe('Código Pix de um presente (banco real)', () => {
       confirmedAt: null,
       activeFrom: null,
       confirmTokenHash: `hash-${randomUUID()}`,
-      confirmExpiresAt: new Date(Date.now() + HOUR),
+      confirmExpiresAt: ahead(HOUR),
     });
     await code(slug, item.id).expect(409);
     await db.pixKey.deleteMany({ where: { weddingId } });
     await key(weddingId);
 
-    await db.gift.update({ where: { id: item.id }, data: { closedAt: new Date() } });
-    await db.gift.update({ where: { id: fund.id }, data: { deletedAt: new Date() } });
-    for (const id of [item.id, fund.id, other.item.id, randomUUID(), 'abc'])
-      expect((await code(slug, id).expect(404)).body.error).toBe('GIFT_NOT_FOUND');
+    await db.gift.update({ where: { id: item.id }, data: { closedAt: NOW } });
+    await db.gift.update({ where: { id: fund.id }, data: { deletedAt: NOW } });
+    for (const id of [item.id, fund.id, other.item.id, randomUUID(), 'abc']) {
+      const missing = await code(slug, id).expect(404);
+      expect(missing.body.error).toBe('GIFT_NOT_FOUND');
+      expect(missing.headers['cache-control']).toBe('private, no-store');
+      expect(missing.headers['x-robots-tag']).toBe('noindex, nofollow');
+    }
     await db.gift.update({ where: { id: item.id }, data: { closedAt: null } });
     await db.section.updateMany({ where: { weddingId, type: 'gifts' }, data: { enabled: false } });
     expect((await code(slug, item.id).expect(404)).body.error).toBe('GIFT_NOT_FOUND');
   });
 
-  it('RN08 - o 31º pedido do mesmo IP no minuto, contando os 404, dá 429', async () => {
+  it('RN09 - o código não grava acesso nenhum', async () => {
+    const { weddingId, slug, item } = await published();
+    await key(weddingId);
+    const access = jest.spyOn(app.get<AccessIpLogWriter>(ACCESS_IP_LOG_WRITER), 'record');
+
+    await code(slug, item.id).expect(200);
+
+    expect(access).not.toHaveBeenCalled();
+  });
+
+  it('RN08 - o 31º pedido do mesmo IP no minuto, contando os 404, dá 429, também com o cookie de um grupo', async () => {
     const { weddingId, slug, item } = await published();
     await key(weddingId);
     const from = ip();
@@ -246,7 +275,9 @@ describe('Código Pix de um presente (banco real)', () => {
       await code('nao-existe-nunca', item.id, {}, from).expect(404);
     }
 
-    const refused = await code(slug, item.id, {}, from).expect(429);
+    const refused = await code(slug, item.id, {}, from)
+      .set('Cookie', `kore_party_${weddingId}=qualquer`)
+      .expect(429);
 
     expect(refused.body.error).toBe('RATE_LIMITED');
     await code(slug, item.id).expect(200);
@@ -264,10 +295,7 @@ describe('Código Pix de um presente (banco real)', () => {
 
   describe('Volume por casamento (RN08)', () => {
     const counterKey = (weddingId: string) =>
-      `kore:${process.env.APP_ENV}:pix_code:${weddingId}:${localDate({
-        at: new Date(),
-        timezone: 'America/Sao_Paulo',
-      })}`;
+      `kore:${process.env.APP_ENV}:pix_code:${weddingId}:${TODAY}`;
     const alerts = (weddingId: string) =>
       db.alert.findMany({ where: { weddingId, type: 'pix_code_flood' } });
 
@@ -290,7 +318,7 @@ describe('Código Pix de um presente (banco real)', () => {
           entityId: weddingId,
           data: {
             codes: 301,
-            day: localDate({ at: new Date(), timezone: 'America/Sao_Paulo' }),
+            day: TODAY,
           },
         }),
       ]);
@@ -306,7 +334,7 @@ describe('Código Pix de um presente (banco real)', () => {
       // Resolvido, os códigos seguintes do mesmo dia não abrem outro.
       await db.alert.updateMany({
         where: { weddingId },
-        data: { status: 'resolved', resolvedAt: new Date() },
+        data: { status: 'resolved', resolvedAt: NOW },
       });
       await code(slug, item.id).expect(200);
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -318,7 +346,9 @@ describe('Código Pix de um presente (banco real)', () => {
       await code(slug, item.id).expect(409);
       expect(await redis.get(counterKey(weddingId))).toBeNull();
       await key(weddingId);
-      jest.spyOn(redis, 'incr').mockRejectedValue(new Error('redis fora'));
+      jest.spyOn(redis, 'multi').mockImplementation(() => {
+        throw new Error('redis fora');
+      });
 
       await code(slug, item.id).expect(200);
     });

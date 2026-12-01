@@ -118,3 +118,10 @@ export const PIX_CANCEL_FAILURES_PER_MINUTE = 20;
  */
 export const PIX_CODE_THROTTLER = 'pix_code';
 export const PIX_CODES_PER_MINUTE = 30;
+
+/**
+ * O Desfazer de um presente informado (Presentes informados RN05; decisão
+ * 381(8)): o limite da escrita do RSVP, 20 por minuto por IP e grupo.
+ */
+export const GIFT_WITHDRAW_THROTTLER = 'gift_withdraw';
+export const GIFT_WITHDRAWALS_PER_MINUTE = 20;

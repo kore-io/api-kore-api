@@ -10,6 +10,10 @@ import {
 import { toHttpError as toAccessHttpError } from '@/modules/access/presentation/errors/access-http-errors';
 import {
   GiftFieldsInvalidError,
+  DeclarationKeyReusedError,
+  DeclarationLimitError,
+  DeclarationNotFoundError,
+  DeclarationSignerInvalidError,
   GiftHasDeclarationsError,
   GiftImageNotFoundError,
   GiftLimitReachedError,
@@ -72,6 +76,21 @@ export function toHttpError(error: unknown): unknown {
       message: 'The gift list is full.',
     });
   if (error instanceof GiftFieldsInvalidError) return validationError({ errors: error.issues });
+  if (error instanceof DeclarationSignerInvalidError)
+    return validationError({
+      errors: [{ path: 'signedByGuestId', code: 'SIGNER_INVALID', params: {} }],
+    });
+  if (error instanceof DeclarationKeyReusedError)
+    return unprocessable(
+      'IDEMPOTENCY_KEY_REUSED',
+      'This Idempotency-Key was used with another request.',
+    );
+  if (error instanceof DeclarationNotFoundError)
+    return new NotFoundException({
+      statusCode: 404,
+      error: 'DECLARATION_NOT_FOUND',
+      message: 'This declaration is not available.',
+    });
   if (error instanceof PixQrFileTypeError)
     return validationError({
       errors: [{ path: 'file', code: 'UNSUPPORTED_FILE_TYPE', params: {} }],
@@ -102,7 +121,8 @@ export function toHttpError(error: unknown): unknown {
     });
   if (
     error instanceof WeddingPixKeyRateLimitedError ||
-    error instanceof PixKeyCancelRateLimitedError
+    error instanceof PixKeyCancelRateLimitedError ||
+    error instanceof DeclarationLimitError
   )
     return new HttpException(
       { statusCode: 429, error: 'RATE_LIMITED', message: 'Too many requests.' },

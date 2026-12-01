@@ -12,6 +12,14 @@ import { PIX_CODE_FLOOD_QUEUE, type PixCodeFloodJob } from '../jobs/pix-code-flo
 /** A conta de um dia vive 2 dias: o bastante para o dia acabar em qualquer fuso. */
 const TTL_SECONDS = 2 * 24 * 60 * 60;
 
+/** Sem novas tentativas, uma falha do banco perderia o alerta do dia (a trava já ficou). */
+const RETRIES = {
+  attempts: 5,
+  backoff: { type: 'exponential' as const, delay: 30_000 },
+  removeOnComplete: true,
+  removeOnFail: 100,
+};
+
 const logger = new Logger('PixCodeVolume');
 
 /**
@@ -43,13 +51,18 @@ export class RedisPixCodeVolume implements PixCodeVolume {
     try {
       const day = localDate({ at: now, timezone });
       const key = `${this.prefix}:${weddingId}:${day}`;
-      const codes = await this.redis.incr(key);
-      if (codes === 1) await this.redis.expire(key, TTL_SECONDS);
+      // Juntos e atômicos: sem prazo, a chave ficaria no Redis para sempre.
+      const replies = await this.redis.multi().incr(key).expire(key, TTL_SECONDS, 'NX').exec();
+      const [failure, codes] = (replies?.[0] ?? [new Error('Sem resposta do Redis.'), 0]) as [
+        Error | null,
+        number,
+      ];
+      if (failure) throw failure;
       if (codes <= PIX_CODES_PER_WEDDING_PER_DAY) return;
       const asked = `${key}:alert`;
       if ((await this.redis.set(asked, '1', 'EX', TTL_SECONDS, 'NX')) !== 'OK') return;
       try {
-        await this.queue.add('open', { weddingId, day, codes });
+        await this.queue.add('open', { weddingId, day, codes }, RETRIES);
       } catch (error) {
         // O próximo código do dia pede de novo.
         await this.redis.del(asked);
