@@ -64,7 +64,10 @@ export class PrismaDeclaredGiftReader implements DeclaredGiftReader {
       ids: rows.map((row) => row.id),
       access: details,
     });
-    return rows.map(({ partyId, ...row }) => ({
+    // O aviso apagado entre as duas leituras (o pedido do titular) sai da
+    // resposta: quem lê os detalhes nunca recebe uma linha sem eles.
+    const complete = details === 'none' ? rows : rows.filter((row) => detailsOf.has(row.id));
+    return complete.map(({ partyId, ...row }) => ({
       ...row,
       partyName: (partyId && partyNames.get(partyId)) || null,
       details: detailsOf.get(row.id) ?? null,
