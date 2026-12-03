@@ -13343,6 +13343,7 @@
             "name": "from",
             "required": false,
             "in": "query",
+            "description": "O período, pela data do pagamento (ou da criação, sem pagamento), com as\nduas pontas dentro; a lista vem ordenada pela mesma data, da mais nova.",
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -13862,7 +13863,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminReasonBody"
+                "$ref": "#/components/schemas/AdminRefundBody"
               }
             }
           }
@@ -13949,7 +13950,7 @@
             "description": ""
           }
         },
-        "summary": "Tentar o estorno de novo (RN11, o estorno que falhou).",
+        "summary": "Tentar o estorno de novo (RN11, o estorno que falhou): o motivo é\nopcional; `refunded` quando o gateway já tinha estornado (decisão 420(4) e (5)).",
         "tags": [
           "admin"
         ]
@@ -30984,6 +30985,13 @@
           "applied": {
             "type": "boolean",
             "description": "Pago e não aplicado: o pagamento sem destino, com o estorno automático."
+          },
+          "installments": {
+            "type": "number"
+          },
+          "monthsCovered": {
+            "type": "number",
+            "description": "Os meses que o pagamento cobre (\"Extensão (3 meses)\")."
           }
         },
         "required": [
@@ -30998,7 +31006,9 @@
           "createdAt",
           "paidAt",
           "amountCents",
-          "applied"
+          "applied",
+          "installments",
+          "monthsCovered"
         ]
       },
       "AdminPaymentsResponse": {
@@ -31130,6 +31140,132 @@
           "deadline"
         ]
       },
+      "RefundPreviewItemResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "P-0431"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "publication",
+              "extension"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "pix",
+              "card"
+            ]
+          },
+          "monthsCovered": {
+            "type": "number"
+          },
+          "amountCents": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "kind",
+          "method",
+          "monthsCovered",
+          "amountCents"
+        ]
+      },
+      "RefundPreviewCommissionResponse": {
+        "type": "object",
+        "properties": {
+          "referrerName": {
+            "type": "string"
+          },
+          "totalCents": {
+            "type": "number"
+          },
+          "paidCents": {
+            "type": "number",
+            "description": "O que já saiu num repasse (pago ou em processamento) e vira ajuste negativo."
+          }
+        },
+        "required": [
+          "referrerName",
+          "totalCents",
+          "paidCents"
+        ]
+      },
+      "RefundPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "O pagamento e, na publicação, as extensões que vão junto.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundPreviewItemResponse"
+            }
+          },
+          "commissions": {
+            "description": "Uma linha por indicador.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundPreviewCommissionResponse"
+            }
+          },
+          "endDateAfter": {
+            "type": "string",
+            "nullable": true,
+            "description": "Para onde a saída do ar volta; só no reembolso de extensão.",
+            "example": "2026-09-18"
+          },
+          "totalCents": {
+            "type": "number",
+            "description": "O que volta a quem pagou: o recebido pelo gateway (decisão 427)."
+          }
+        },
+        "required": [
+          "items",
+          "commissions",
+          "endDateAfter",
+          "totalCents"
+        ]
+      },
+      "RefundBlockResponse": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "disputed",
+              "already_requested",
+              "later_courtesy",
+              "not_last_extension"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "nullable": true,
+            "description": "O prazo da defesa, ou o dia do pedido; nulo nos outros motivos.",
+            "example": "2026-11-16"
+          }
+        },
+        "required": [
+          "reason",
+          "date"
+        ]
+      },
+      "PaymentMismatchResponse": {
+        "type": "object",
+        "properties": {
+          "receivedCents": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "receivedCents"
+        ]
+      },
       "AdminPaymentDetailResponse": {
         "type": "object",
         "properties": {
@@ -31234,11 +31370,35 @@
           "dispute": {
             "$ref": "#/components/schemas/AdminPaymentDisputeResponse"
           },
-          "installments": {
-            "type": "number"
+          "refundPreview": {
+            "nullable": true,
+            "description": "O que o Reembolsar faria; nulo quando não há o que reembolsar agora (420(1)).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RefundPreviewResponse"
+              }
+            ]
           },
-          "monthsCovered": {
-            "type": "number"
+          "refundBlock": {
+            "nullable": true,
+            "description": "Por que o Reembolsar está desabilitado (420(2)).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RefundBlockResponse"
+              }
+            ]
+          },
+          "mismatch": {
+            "nullable": true,
+            "description": "O valor menor recebido e não aplicado, com o alerta aberto (420(3)).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMismatchResponse"
+              }
+            ]
           },
           "periodStart": {
             "type": "string"
@@ -31277,6 +31437,13 @@
           "applied": {
             "type": "boolean",
             "description": "Pago e não aplicado: o pagamento sem destino, com o estorno automático."
+          },
+          "installments": {
+            "type": "number"
+          },
+          "monthsCovered": {
+            "type": "number",
+            "description": "Os meses que o pagamento cobre (\"Extensão (3 meses)\")."
           }
         },
         "required": [
@@ -31299,8 +31466,9 @@
           "commission",
           "refund",
           "dispute",
-          "installments",
-          "monthsCovered",
+          "refundPreview",
+          "refundBlock",
+          "mismatch",
           "periodStart",
           "periodEnd",
           "activationListCents",
@@ -31312,7 +31480,9 @@
           "payerTaxIdLast4",
           "pastGatewayWindow",
           "amountCents",
-          "applied"
+          "applied",
+          "installments",
+          "monthsCovered"
         ]
       },
       "AdminRefundBody": {
@@ -31928,6 +32098,15 @@
               "wedding_blocked"
             ]
           },
+          "heldBy": {
+            "type": "string",
+            "nullable": true,
+            "description": "\"Comissão em estorno: …\" ou \"Comissão contestada: …\", pelo status do pagamento (424).",
+            "enum": [
+              "refund",
+              "dispute"
+            ]
+          },
           "amountCents": {
             "type": "number"
           }
@@ -31936,7 +32115,31 @@
           "coupleNames",
           "status",
           "blockReason",
+          "heldBy",
           "amountCents"
+        ]
+      },
+      "AdminPayoutReleaseBlockResponse": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "below_minimum",
+              "held",
+              "referrer_blocked",
+              "pix_key_change"
+            ]
+          },
+          "minimumCents": {
+            "type": "number",
+            "description": "O repasse mínimo, para \"Abaixo de R$ 50 depois do estorno\".",
+            "example": 5000
+          }
+        },
+        "required": [
+          "reason",
+          "minimumCents"
         ]
       },
       "AdminPayoutResponse": {
@@ -31958,6 +32161,22 @@
           },
           "referrer": {
             "$ref": "#/components/schemas/AdminPayoutReferrerResponse"
+          },
+          "pixKeyType": {
+            "type": "string",
+            "description": "O tipo da chave gravada no pedido.",
+            "enum": [
+              "cpf",
+              "cnpj",
+              "email",
+              "phone",
+              "random"
+            ]
+          },
+          "receiptUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo até o Pix de saída do Asaas (424(1))."
           },
           "requestedAt": {
             "type": "string",
@@ -31991,6 +32210,16 @@
             "nullable": true,
             "description": "O valor do Liberar (só no retido): sem as estornadas e as bloqueadas."
           },
+          "releaseBlock": {
+            "nullable": true,
+            "description": "No retido, por que o Liberar está desabilitado (424(4)).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminPayoutReleaseBlockResponse"
+              }
+            ]
+          },
           "processingAt": {
             "type": "string",
             "nullable": true,
@@ -32019,24 +32248,32 @@
           },
           "pixKeyMasked": {
             "type": "string"
+          },
+          "canRetry": {
+            "type": "boolean",
+            "description": "No em processamento com a falha aberta: há o Tentar o Pix de novo (424(3))."
           }
         },
         "required": [
           "id",
           "status",
           "referrer",
+          "pixKeyType",
+          "receiptUrl",
           "requestedAt",
           "holdReason",
           "heldCommissions",
           "pixKeyActiveFrom",
           "releaseAmountCents",
+          "releaseBlock",
           "processingAt",
           "lastError",
           "paidAt",
           "rejectedAt",
           "rejectReason",
           "amountCents",
-          "pixKeyMasked"
+          "pixKeyMasked",
+          "canRetry"
         ]
       },
       "AdminPayoutsResponse": {
@@ -33162,6 +33399,15 @@
               }
             ]
           },
+          "refundBlock": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RefundBlockResponse"
+              }
+            ]
+          },
           "amountCents": {
             "type": "number"
           },
@@ -33170,6 +33416,21 @@
           },
           "applied": {
             "type": "boolean"
+          },
+          "installments": {
+            "type": "number"
+          },
+          "installmentCents": {
+            "type": "number",
+            "description": "A parcela (\"Cartão 2x de R$ 168,55\"); a sobra dos centavos vai na primeira."
+          },
+          "monthsCovered": {
+            "type": "number",
+            "description": "Os meses que o pagamento cobre."
+          },
+          "refundable": {
+            "type": "boolean",
+            "description": "O detalhe do pagamento traria o refundPreview: há o botão Reembolsar."
           }
         },
         "required": [
@@ -33181,9 +33442,14 @@
           "createdAt",
           "paidAt",
           "commission",
+          "refundBlock",
           "amountCents",
           "status",
-          "applied"
+          "applied",
+          "installments",
+          "installmentCents",
+          "monthsCovered",
+          "refundable"
         ]
       },
       "AdminWeddingCourtesyResponse": {
@@ -33217,6 +33483,43 @@
           "newEndDate"
         ]
       },
+      "CourtesyOptionResponse": {
+        "type": "object",
+        "properties": {
+          "newEndDate": {
+            "type": "string",
+            "example": "2027-05-14"
+          },
+          "months": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "newEndDate",
+          "months"
+        ]
+      },
+      "CourtesyOptionsResponse": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "description": "Só as quantidades de meses que cabem no limite.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CourtesyOptionResponse"
+            }
+          },
+          "maxEndDate": {
+            "type": "string",
+            "description": "12 meses depois do casamento.",
+            "example": "2027-11-14"
+          }
+        },
+        "required": [
+          "options",
+          "maxEndDate"
+        ]
+      },
       "AdminWeddingBillingResponse": {
         "type": "object",
         "properties": {
@@ -33231,11 +33534,22 @@
             "items": {
               "$ref": "#/components/schemas/AdminWeddingCourtesyResponse"
             }
+          },
+          "courtesy": {
+            "nullable": true,
+            "description": "Nulo quando o casamento não aceita cortesia (420(7)).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CourtesyOptionsResponse"
+              }
+            ]
           }
         },
         "required": [
           "payments",
-          "courtesies"
+          "courtesies",
+          "courtesy"
         ]
       },
       "AdminWeddingDetailResponse": {
@@ -34457,15 +34771,14 @@
           },
           "inPayoutCents": {
             "type": "number",
-            "description": "\"(R$ 158,04 em repasse)\": num repasse solicitado, retido ou em processamento.",
+            "description": "\"(R$ 158,04 em repasse)\": num repasse solicitado, retido ou em\nprocessamento. O servidor omite para o suporte (decisões 69 e 423(1)).",
             "example": 15804
           }
         },
         "required": [
           "availableCents",
           "pendingCents",
-          "receivedCents",
-          "inPayoutCents"
+          "receivedCents"
         ]
       },
       "AdminReferrerRowResponse": {
@@ -34810,6 +35123,26 @@
             ],
             "type": "string"
           },
+          "monthsCovered": {
+            "type": "number",
+            "nullable": true,
+            "description": "Os meses que o pagamento cobre (\"Extensão (3 meses)\")."
+          },
+          "paymentId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "paymentCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "P-0431"
+          },
+          "weddingBlocked": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "O estado atual do casamento: o Dialog avisa antes do pedido (decisão 423(12))."
+          },
           "baseAmountCents": {
             "type": "number",
             "nullable": true,
@@ -34890,6 +35223,10 @@
           "weddingId",
           "coupleNames",
           "paymentKind",
+          "monthsCovered",
+          "paymentId",
+          "paymentCode",
+          "weddingBlocked",
           "baseAmountCents",
           "ratePercent",
           "status",
@@ -34964,6 +35301,11 @@
             "type": "string",
             "example": "jul***@prado.com.br"
           },
+          "receiptUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo até o Pix de saída do Asaas (424(1))."
+          },
           "requestedAt": {
             "type": "string",
             "format": "date-time"
@@ -34994,6 +35336,7 @@
           "holdReason",
           "amountCents",
           "pixKeyMasked",
+          "receiptUrl",
           "requestedAt",
           "processingAt",
           "paidAt",
@@ -35027,6 +35370,42 @@
           "total"
         ]
       },
+      "AdminReferrerPixKeyResponse": {
+        "type": "object",
+        "properties": {
+          "pixKeyMasked": {
+            "type": "string",
+            "example": "jul***@prado.com.br"
+          },
+          "pixKeyType": {
+            "type": "string",
+            "enum": [
+              "cpf",
+              "cnpj",
+              "email",
+              "phone",
+              "random"
+            ]
+          },
+          "activeFrom": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "replacedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo na que vale hoje.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "pixKeyMasked",
+          "pixKeyType",
+          "activeFrom",
+          "replacedAt"
+        ]
+      },
       "AdminReferrerDetailResponse": {
         "type": "object",
         "properties": {
@@ -35054,6 +35433,13 @@
           },
           "payouts": {
             "$ref": "#/components/schemas/AdminReferrerPayoutsPage"
+          },
+          "pixKeyHistory": {
+            "description": "Na aba Repasses: as chaves que já valeram (424(5)).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminReferrerPixKeyResponse"
+            }
           }
         },
         "required": [

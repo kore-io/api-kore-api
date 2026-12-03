@@ -16,8 +16,11 @@ export interface AdminReferrerBalances {
   pendingCents: number;
   /** Já recebido. */
   receivedCents: number;
-  /** "(R$ 158,04 em repasse)": o que está num repasse ainda não pago. */
-  inPayoutCents: number;
+  /**
+   * "(R$ 158,04 em repasse)": o que está num repasse ainda não pago. Só para o
+   * Admin (decisões 69 e 423(1)).
+   */
+  inPayoutCents?: number;
 }
 
 /** Uma linha da lista de Cerimonialistas (Backoffice - cobrança RN08; Penpot 11). */
@@ -80,6 +83,13 @@ export type AdminReferrerStatementEntry =
       /** "Ana & Marcos"; nulo com o casamento apagado ou sem os nomes. */
       coupleNames: string | null;
       paymentKind: 'publication' | 'extension';
+      /** Os meses que o pagamento cobre ("Extensão (3 meses)"; decisão 423(2)). */
+      monthsCovered: number;
+      paymentId: string;
+      /** "P-0431". */
+      paymentCode: string;
+      /** O casamento está bloqueado agora, para o aviso do Dialog (decisão 423(12)). */
+      weddingBlocked: boolean;
       baseAmountCents: number;
       ratePercent: number;
       amountCents: number;
@@ -109,11 +119,21 @@ export interface AdminReferrerPayout {
   holdReason: string | null;
   amountCents: number;
   pixKeyMasked: string;
+  /** Nulo até o Pix de saída do Asaas (decisão 424(1)). */
+  receiptUrl: string | null;
   requestedAt: Date;
   processingAt: Date | null;
   paidAt: Date | null;
   rejectedAt: Date | null;
   rejectReason: string | null;
+}
+
+export interface AdminReferrerPixKey {
+  pixKeyMasked: string;
+  pixKeyType: string;
+  activeFrom: Date | null;
+  /** Nulo na que vale hoje. */
+  replacedAt: Date | null;
 }
 
 /** A leitura das Cerimonialistas pela conexão do backoffice (decisão 180(5)). */
@@ -127,6 +147,8 @@ export interface AdminReferrersReader {
     page: number;
   }): Promise<Page<AdminReferrerStatementEntry>>;
   payouts(input: { referrerId: string; page: number }): Promise<Page<AdminReferrerPayout>>;
+  /** As chaves que já valeram, da mais nova à mais velha (decisão 424(5)). */
+  pixKeyHistory(input: { referrerId: string }): Promise<AdminReferrerPixKey[]>;
 }
 
 export const ADMIN_REFERRERS_READER = Symbol('AdminReferrersReader');

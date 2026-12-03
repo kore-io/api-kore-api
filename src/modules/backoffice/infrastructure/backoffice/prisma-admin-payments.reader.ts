@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@/generated/prisma/client';
+import { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import type {
   AdminPaymentDetail,
@@ -8,6 +8,7 @@ import type {
   AdminPaymentsReader,
 } from '@/modules/backoffice/application/ports/admin-payments.reader.port';
 import type { Page } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
+import type { WeddingRefundState } from '@/modules/billing/domain/refunds/refund-preview';
 import type { PaymentsCsvRow } from '@/modules/backoffice/domain/payments-csv';
 
 const PAGE_SIZE = 50;
@@ -26,6 +27,8 @@ const ROW_SELECT = {
   status: true,
   appliedAt: true,
   refundOrigin: true,
+  installments: true,
+  monthsCovered: true,
   createdAt: true,
   paidAt: true,
   wedding: {
@@ -48,6 +51,8 @@ function toRow(payment: RowSource): AdminPaymentRow {
     status: payment.status,
     applied: payment.appliedAt !== null,
     refundOrigin: payment.refundOrigin,
+    installments: payment.installments,
+    monthsCovered: payment.monthsCovered,
     createdAt: payment.createdAt,
     paidAt: payment.paidAt,
   };
@@ -63,31 +68,45 @@ const referrerName = (referrer: {
 export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
   constructor(private readonly db: BackofficePrismaService) {}
 
+  /**
+   * O período e a ordem pela mesma data: a do pagamento, ou a da criação sem
+   * pagamento (RN03; decisão 419(2)), com o id no desempate. Em SQL porque o
+   * Prisma não ordena por expressão; o índice é o idx_payments_effective_date.
+   */
   async list(query: AdminPaymentQuery): Promise<Page<AdminPaymentRow>> {
-    const where: Prisma.PaymentWhereInput = {
-      ...(query.status ? { status: query.status } : {}),
-      ...(query.kind ? { kind: query.kind } : {}),
-      ...(query.method ? { method: query.method } : {}),
-      ...(query.from || query.to
-        ? {
-            createdAt: {
-              ...(query.from ? { gte: query.from } : {}),
-              ...(query.to ? { lte: query.to } : {}),
-            },
-          }
-        : {}),
-    };
-    const [total, payments] = await Promise.all([
-      this.db.payment.count({ where }),
-      this.db.payment.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (query.page - 1) * PAGE_SIZE,
-        take: PAGE_SIZE,
-        select: ROW_SELECT,
-      }),
+    const date = Prisma.sql`COALESCE(paid_at, created_at)`;
+    const filters = [
+      Prisma.sql`TRUE`,
+      ...(query.status ? [Prisma.sql`status = ${query.status}::payment_status`] : []),
+      ...(query.kind ? [Prisma.sql`kind = ${query.kind}::payment_kind`] : []),
+      ...(query.method ? [Prisma.sql`method = ${query.method}::payment_method`] : []),
+      ...(query.from ? [Prisma.sql`${date} >= ${query.from}::timestamptz`] : []),
+      ...(query.to ? [Prisma.sql`${date} <= ${query.to}::timestamptz`] : []),
+    ];
+    const where = Prisma.join(filters, ' AND ');
+    const [[{ total }], ordered] = await Promise.all([
+      this.db.$queryRaw<[{ total: number }]>`
+        SELECT count(*)::int AS total FROM payments WHERE ${where}`,
+      this.db.$queryRaw<{ id: string }[]>`
+        SELECT id FROM payments WHERE ${where}
+        ORDER BY ${date} DESC, id DESC
+        LIMIT ${PAGE_SIZE} OFFSET ${(query.page - 1) * PAGE_SIZE}`,
     ]);
-    return { items: payments.map(toRow), page: query.page, pageSize: PAGE_SIZE, total };
+    const ids = ordered.map(({ id }) => id);
+    const payments = await this.db.payment.findMany({
+      where: { id: { in: ids } },
+      select: ROW_SELECT,
+    });
+    const byId = new Map(payments.map((payment) => [payment.id, payment]));
+    return {
+      items: ids.flatMap((id) => {
+        const payment = byId.get(id);
+        return payment ? [toRow(payment)] : [];
+      }),
+      page: query.page,
+      pageSize: PAGE_SIZE,
+      total,
+    };
   }
 
   async detail({ paymentId }: { paymentId: string }): Promise<AdminPaymentDetail | null> {
@@ -95,8 +114,6 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       where: { id: paymentId },
       select: {
         ...ROW_SELECT,
-        installments: true,
-        monthsCovered: true,
         periodStart: true,
         periodEnd: true,
         activationListCents: true,
@@ -168,8 +185,6 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
     const referrer = payment.commission?.referrer ?? payment.wedding.referrer;
     return {
       ...toRow(payment),
-      installments: payment.installments,
-      monthsCovered: payment.monthsCovered,
       periodStart: day(payment.periodStart) ?? '',
       periodEnd: day(payment.periodEnd) ?? '',
       activationListCents: payment.activationListCents,
@@ -206,6 +221,104 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
     };
   }
 
+  async refundState({ weddingId }: { weddingId: string }): Promise<WeddingRefundState> {
+    const wedding = await this.db.wedding.findUniqueOrThrow({
+      where: { id: weddingId },
+      select: {
+        timezone: true,
+        endDate: true,
+        courtesyExtensions: { select: { periodStart: true } },
+        payments: {
+          select: {
+            id: true,
+            shortCode: true,
+            kind: true,
+            status: true,
+            method: true,
+            monthsCovered: true,
+            amountCents: true,
+            appliedAt: true,
+            paidAt: true,
+            periodStart: true,
+            periodEnd: true,
+            previousEndDate: true,
+            refundRequestedAt: true,
+            disputeDeadline: true,
+            commission: {
+              select: {
+                referrerId: true,
+                amountCents: true,
+                status: true,
+                payout: { select: { status: true } },
+                adjustments: {
+                  where: { reason: { in: ['refund', 'chargeback'] } },
+                  select: { id: true },
+                },
+                referrer: {
+                  select: {
+                    user: { select: { name: true } },
+                    planner: { select: { creditName: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const alerts = await this.db.alert.findMany({
+      where: {
+        type: 'gateway_amount_mismatch',
+        entityType: 'payment',
+        entityId: { in: wedding.payments.map((payment) => payment.id) },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { entityId: true, status: true, data: true },
+    });
+    return {
+      timezone: wedding.timezone,
+      endDate: day(wedding.endDate),
+      courtesyPeriodStarts: wedding.courtesyExtensions.map((c) => day(c.periodStart) ?? ''),
+      payments: wedding.payments.map((payment) => ({
+        id: payment.id,
+        code: paymentCode(payment.shortCode),
+        kind: payment.kind,
+        status: payment.status,
+        method: payment.method,
+        monthsCovered: payment.monthsCovered,
+        amountCents: payment.amountCents,
+        appliedAt: payment.appliedAt,
+        paidAt: payment.paidAt,
+        periodStart: day(payment.periodStart) ?? '',
+        periodEnd: day(payment.periodEnd) ?? '',
+        previousEndDate: day(payment.previousEndDate),
+        refundRequestedAt: payment.refundRequestedAt,
+        disputeDeadline: day(payment.disputeDeadline),
+      })),
+      commissions: wedding.payments.flatMap(({ id, commission }) =>
+        commission
+          ? [
+              {
+                paymentId: id,
+                referrerId: commission.referrerId,
+                referrerName: referrerName(commission.referrer),
+                amountCents: commission.amountCents,
+                status: commission.status,
+                payoutStatus: commission.payout?.status ?? null,
+                adjusted: commission.adjustments.length > 0,
+              },
+            ]
+          : [],
+      ),
+      mismatches: alerts.flatMap(({ entityId, status, data }) => {
+        const received = (data as { chargedCents?: unknown } | null)?.chargedCents;
+        return typeof received === 'number'
+          ? [{ paymentId: entityId, receivedCents: received, open: status === 'open' }]
+          : [];
+      }),
+    };
+  }
+
   async exportRows({ from, to }: { from: Date; to: Date }): Promise<PaymentsCsvRow[]> {
     const payments = await this.db.payment.findMany({
       where: {
@@ -214,7 +327,6 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       orderBy: [{ paidAt: 'asc' }, { shortCode: 'asc' }],
       select: {
         ...ROW_SELECT,
-        installments: true,
         installmentInterestCents: true,
         gatewayFeeCents: true,
         netCents: true,
@@ -264,7 +376,11 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
   }
 
   async ofWedding({ weddingId }: { weddingId: string }) {
-    if ((await this.db.wedding.count({ where: { id: weddingId } })) === 0) return null;
+    const wedding = await this.db.wedding.findUnique({
+      where: { id: weddingId },
+      select: { status: true, endDate: true, eventDate: true, timezone: true },
+    });
+    if (!wedding) return null;
     const [payments, courtesies] = await Promise.all([
       this.db.payment.findMany({
         where: { weddingId, status: { notIn: ['canceled'] } },
@@ -298,6 +414,12 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       }),
     ]);
     return {
+      wedding: {
+        status: wedding.status,
+        endDate: day(wedding.endDate),
+        eventDate: day(wedding.eventDate),
+        timezone: wedding.timezone,
+      },
       payments: payments.map((payment) => ({
         ...toRow(payment),
         commission: payment.commission

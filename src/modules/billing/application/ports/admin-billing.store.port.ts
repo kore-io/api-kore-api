@@ -46,7 +46,8 @@ export interface AdminBillingStore {
     paymentId: string;
     weddingId: string;
     adminUserId: string;
-    reason: string;
+    /** Opcional (decisão 420(4)). */
+    reason: string | null;
     previousAttempts: number;
     now: Date;
   }): Promise<void>;

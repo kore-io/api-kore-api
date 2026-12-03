@@ -1,3 +1,8 @@
+import type {
+  ReleaseBlockReason,
+  ReleaseRefusal,
+} from '@/modules/billing/domain/payouts/payout-release';
+
 /** As abas da fila de Repasses (Backoffice - cobrança RN09). */
 export const PAYOUT_QUEUE_TABS = ['requested', 'held', 'history'] as const;
 export type PayoutQueueTab = (typeof PAYOUT_QUEUE_TABS)[number];
@@ -9,6 +14,10 @@ export interface PayoutQueueRow {
   amountCents: number;
   /** A chave do pedido, mascarada. */
   pixKeyMasked: string;
+  /** O tipo da chave gravada no pedido (decisão 424(2)). */
+  pixKeyType: string;
+  /** O comprovante do Pix: nulo até o Pix de saída do Asaas (decisão 424(1)). */
+  receiptUrl: string | null;
   requestedAt: Date;
   holdReason: string | null;
   /** O que segura o repasse: as comissões estornadas, em estorno, em contestação ou bloqueadas. */
@@ -18,11 +27,17 @@ export interface PayoutQueueRow {
     status: string;
     /** Só na bloqueada: "Comissão bloqueada: casamento de {casal} bloqueado" (decisão 284(3)). */
     blockReason: string | null;
+    /** Pelo status do pagamento: o holdReason do repasse guarda só o último motivo. */
+    heldBy: 'refund' | 'dispute' | null;
   }[];
   /** A troca da chave que ainda não vale: quando vale. */
   pixKeyActiveFrom: Date | null;
   /** O valor do Liberar: sem as comissões estornadas e bloqueadas, com os ajustes. */
   releaseAmountCents: number | null;
+  /** No retido, por que o Liberar está desabilitado; a mesma regra da rota (424(4)). */
+  releaseBlock: { reason: ReleaseBlockReason; minimumCents: number } | null;
+  /** No em processamento, com a falha aberta (424(3)). */
+  canRetry: boolean;
   processingAt: Date | null;
   lastError: string | null;
   paidAt: Date | null;
@@ -39,10 +54,7 @@ export type ReleaseResult =
   | { result: 'released'; amountCents: number }
   | { result: 'not_found' }
   | { result: 'conflict'; status: string }
-  | { result: 'referrer_blocked' }
-  | { result: 'pix_key_change_pending' }
-  | { result: 'still_held' }
-  | { result: 'below_minimum'; amountCents: number; minimumCents: number };
+  | ReleaseRefusal;
 
 /**
  * A fila de Repasses do Admin (Backoffice - cobrança RN09), na transação

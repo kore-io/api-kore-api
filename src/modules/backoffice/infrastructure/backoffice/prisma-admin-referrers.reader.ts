@@ -16,6 +16,7 @@ import type {
   AdminWeddingRow,
   Page,
 } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
+import { paymentCode } from './prisma-admin-payments.reader';
 import { escapeLike } from './prisma-admin-insights.reader';
 import { ADMIN_PAGE_SIZE, ROW_SELECT, toRow } from './prisma-admin-weddings.reader';
 
@@ -80,7 +81,8 @@ function toRowOf({ row, role }: { row: RowSource; role: StaffRole }): AdminRefer
     availableCents: Number(row.available_cents),
     pendingCents: Number(row.pending_cents),
     receivedCents: Number(row.received_cents),
-    inPayoutCents: Number(row.in_payout_cents),
+    // O valor em repasse é do Admin, como a tag (decisões 69 e 423(1)).
+    ...(role === 'admin' ? { inPayoutCents: Number(row.in_payout_cents) } : {}),
   };
   return {
     id: row.id,
@@ -264,10 +266,11 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
           availableAt: true,
           paidAt: true,
           payoutId: true,
-          payment: { select: { kind: true } },
+          payment: { select: { id: true, shortCode: true, kind: true, monthsCovered: true } },
           wedding: {
             select: {
               status: true,
+              blockedAt: true,
               partners: { select: { slot: true, displayName: true }, orderBy: { slot: 'asc' } },
             },
           },
@@ -300,6 +303,10 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
           ? null
           : partnerNames(first?.displayName ?? null, second?.displayName ?? null) || null,
         paymentKind: commission.payment.kind,
+        monthsCovered: commission.payment.monthsCovered,
+        paymentId: commission.payment.id,
+        paymentCode: paymentCode(commission.payment.shortCode),
+        weddingBlocked: !purged && commission.wedding.blockedAt !== null,
         baseAmountCents: commission.baseAmountCents,
         ratePercent: commission.ratePercent,
         amountCents: commission.amountCents,
@@ -361,6 +368,31 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
         },
       }),
     ]);
-    return { items: payouts, page, pageSize: ADMIN_PAGE_SIZE, total };
+    return {
+      // Nada grava o receiptKey ainda (decisão 424(1)).
+      items: payouts.map((payout) => ({ ...payout, receiptUrl: null })),
+      page,
+      pageSize: ADMIN_PAGE_SIZE,
+      total,
+    };
+  }
+
+  /**
+   * Só as chaves que já valeram: a ativa e as substituídas (a troca só
+   * substitui a que estava ativa); as não confirmadas, as que esperam e as
+   * canceladas ficam de fora (decisão 424(5)).
+   */
+  async pixKeyHistory({ referrerId }: { referrerId: string }) {
+    const keys = await this.db.referrerPixKey.findMany({
+      where: { referrerId, status: { in: ['active', 'replaced'] } },
+      orderBy: [{ activeFrom: 'desc' }, { id: 'desc' }],
+      select: { keyMasked: true, keyType: true, activeFrom: true, replacedAt: true },
+    });
+    return keys.map(({ keyMasked, keyType, activeFrom, replacedAt }) => ({
+      pixKeyMasked: keyMasked,
+      pixKeyType: keyType,
+      activeFrom,
+      replacedAt,
+    }));
   }
 }
