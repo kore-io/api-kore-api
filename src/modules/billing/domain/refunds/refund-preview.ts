@@ -44,8 +44,11 @@ export interface WeddingRefundState {
   payments: RefundPaymentState[];
   courtesyPeriodStarts: string[];
   commissions: RefundCommissionState[];
-  /** O valor recebido de cada pagamento com o `gateway_amount_mismatch` aberto. */
-  mismatches: { paymentId: string; receivedCents: number }[];
+  /**
+   * O recebido de cada `gateway_amount_mismatch`, aberto ou já resolvido, do
+   * mais velho ao mais novo.
+   */
+  mismatches: { paymentId: string; receivedCents: number; open: boolean }[];
 }
 
 export type RefundBlockReason =
@@ -73,13 +76,24 @@ export interface RefundSituation {
   mismatch: { receivedCents: number } | null;
 }
 
-const item = (payment: RefundPaymentState, amountCents = payment.amountCents) => ({
+const item = (payment: RefundPaymentState, amountCents: number) => ({
   code: payment.code,
   kind: payment.kind,
   monthsCovered: payment.monthsCovered,
   method: payment.method,
   amountCents,
 });
+
+/**
+ * O que volta a quem pagou é o recebido pelo gateway, porque o estorno é da
+ * cobrança inteira (decisão 427): o do alerta de valor diferente, o aberto ou o
+ * último; sem alerta, o valor do pagamento.
+ */
+function receivedCents(payment: RefundPaymentState, wedding: WeddingRefundState): number {
+  const alerts = wedding.mismatches.filter((entry) => entry.paymentId === payment.id);
+  const alert = alerts.find((entry) => entry.open) ?? alerts.at(-1);
+  return alert?.receivedCents ?? payment.amountCents;
+}
 
 /** Só a última extensão (RN03), contando as cortesias; a cortesia fala mais alto (420(2)). */
 function extensionBlock(
@@ -144,15 +158,16 @@ export function refundSituation({
   if (target.status !== 'paid' || !target.paidAt) return nothing;
 
   if (!target.appliedAt) {
-    const mismatch = wedding.mismatches.find((entry) => entry.paymentId === target.id);
-    if (!mismatch) return nothing;
+    const open = wedding.mismatches.some((entry) => entry.paymentId === target.id && entry.open);
+    if (!open) return nothing;
+    const received = receivedCents(target, wedding);
     // O valor menor: só este pagamento, o recebido, sem mexer no site nem na comissão.
     return {
       refundBlock: null,
-      mismatch: { receivedCents: mismatch.receivedCents },
+      mismatch: { receivedCents: received },
       refundPreview: {
-        totalCents: mismatch.receivedCents,
-        items: [item(target, mismatch.receivedCents)],
+        totalCents: received,
+        items: [item(target, received)],
         commissions: [],
         endDateAfter: null,
       },
@@ -177,12 +192,13 @@ export function refundSituation({
           )
           .sort((a, b) => a.periodStart.localeCompare(b.periodStart));
   const ids = new Set(refunded.map((payment) => payment.id));
+  const items = refunded.map((payment) => item(payment, receivedCents(payment, wedding)));
   return {
     refundBlock: null,
     mismatch: null,
     refundPreview: {
-      totalCents: refunded.reduce((total, payment) => total + payment.amountCents, 0),
-      items: refunded.map((payment) => item(payment)),
+      totalCents: items.reduce((total, { amountCents }) => total + amountCents, 0),
+      items,
       commissions: commissionLines(wedding.commissions.filter((c) => ids.has(c.paymentId))),
       endDateAfter: refundEndDate({
         kind: target.kind,

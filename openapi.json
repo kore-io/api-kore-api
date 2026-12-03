@@ -27005,7 +27005,7 @@
           },
           "totalCents": {
             "type": "number",
-            "description": "No valor menor não aplicado, o recebido."
+            "description": "O que volta a quem pagou: o recebido pelo gateway (decisão 427)."
           }
         },
         "required": [

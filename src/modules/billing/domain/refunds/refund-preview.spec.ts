@@ -149,4 +149,75 @@ describe('refundSituation (Backoffice - cobrança RN05 e RN11; decisão 420)', (
         }),
       ).toEqual(nothing);
   });
+
+  it('RN05 (decisão 427) - item e total pelo recebido: o do alerta aberto ou resolvido; sem alerta, o valor do pagamento', () => {
+    const extension = payment({ id: 'a' });
+    const state = wedding({
+      payments: [publication, extension],
+      mismatches: [
+        { paymentId: 'pub', receivedCents: 34000, open: false },
+        { paymentId: 'pub', receivedCents: 34210, open: false },
+      ],
+    });
+    const preview = refundSituation({ paymentId: 'pub', wedding: state });
+    expect(preview.mismatch).toBeNull();
+    expect(preview.refundPreview?.items.map((line) => line.amountCents)).toEqual([34210, 8700]);
+    expect(preview.refundPreview?.totalCents).toBe(42910);
+    expect(
+      refundSituation({
+        paymentId: 'pub',
+        wedding: {
+          ...state,
+          mismatches: [{ paymentId: 'pub', receivedCents: 30000, open: true }, ...state.mismatches],
+        },
+      }).refundPreview?.items[0].amountCents,
+    ).toBe(30000);
+  });
+
+  it('RN11 - o não aplicado só com o alerta aberto: com ele resolvido, nada', () => {
+    const unapplied = { ...publication, appliedAt: null };
+    expect(
+      refundSituation({
+        paymentId: 'pub',
+        wedding: wedding({
+          payments: [unapplied],
+          mismatches: [{ paymentId: 'pub', receivedCents: 30000, open: false }],
+        }),
+      }),
+    ).toEqual(nothing);
+  });
+
+  it('RN03 - a extensão posterior só conta se aplicada, paga ou contestada, e de período depois', () => {
+    const target = payment({ id: 'a' });
+    const blockWith = (over: Partial<RefundPaymentState>) =>
+      refundSituation({
+        paymentId: 'a',
+        wedding: wedding({
+          payments: [publication, target, payment({ id: 'b', periodStart: '2027-05-14', ...over })],
+        }),
+      }).refundBlock?.reason ?? null;
+    expect(blockWith({})).toBe('not_last_extension');
+    expect(blockWith({ status: 'disputed' })).toBe('not_last_extension');
+    expect(blockWith({ appliedAt: null })).toBeNull();
+    expect(blockWith({ status: 'refunded' })).toBeNull();
+    expect(blockWith({ periodStart: target.periodStart })).toBeNull();
+  });
+
+  it('RN05 - a publicação não leva a extensão paga e não aplicada, e a comissão do que não entra fica de fora', () => {
+    const applied = payment({ id: 'a' });
+    const unapplied = payment({ id: 'b', periodStart: '2027-05-14', appliedAt: null });
+    const state = wedding({
+      payments: [publication, applied, unapplied],
+      commissions: [
+        commission({ amountCents: 6742 }),
+        commission({ paymentId: 'a', referrerId: 'r2', referrerName: 'Bruno', amountCents: 1740 }),
+        commission({ paymentId: 'b', referrerId: 'r3', referrerName: 'Caio', amountCents: 900 }),
+      ],
+    });
+    const all = refundSituation({ paymentId: 'pub', wedding: state }).refundPreview!;
+    expect(all.items.map((line) => line.code)).toEqual(['P-pub', 'P-a']);
+    expect(all.commissions.map((line) => line.referrerName)).toEqual(['Bruno', 'Juliana Prado']);
+    const only = refundSituation({ paymentId: 'a', wedding: state }).refundPreview!;
+    expect(only.commissions).toEqual([{ referrerName: 'Bruno', totalCents: 1740, paidCents: 0 }]);
+  });
 });

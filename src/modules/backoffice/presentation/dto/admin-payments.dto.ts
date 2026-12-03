@@ -176,7 +176,7 @@ class RefundPreviewCommissionResponse {
 }
 
 class RefundPreviewResponse {
-  /** No valor menor não aplicado, o recebido. */
+  /** O que volta a quem pagou: o recebido pelo gateway (decisão 427). */
   totalCents: number;
   /** O pagamento e, na publicação, as extensões que vão junto. */
   @ApiProperty({ type: [RefundPreviewItemResponse] }) items: RefundPreviewItemResponse[];

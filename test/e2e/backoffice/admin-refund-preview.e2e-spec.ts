@@ -15,6 +15,7 @@ import { createTestApp } from '../support/harness/create-test-app';
 import {
   devPaymentEvent,
   expectStatus,
+  payForPublication,
   publishByPayment,
   seedPaidExtension,
 } from '../support/factories/payments';
@@ -303,5 +304,46 @@ describe('Backoffice: a prévia do Reembolsar (decisão 420; banco real)', () =>
       refundBlock: null,
       mismatch: null,
     });
+  });
+
+  it('RN05 (decisão 427) - valor diferente no gateway: o maior aplicado e o menor que o Admin aplicou mostram o recebido', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    for (const difference of [500, -500]) {
+      const ana = await signedInUser({ app });
+      const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+      await db.wedding.update({ where: { id: weddingId }, data: { eventDate: day(eventDate) } });
+      const created = expectStatus(
+        await payForPublication({ app, cookie: ana.cookie, weddingId, endDate }),
+        201,
+      );
+      const paymentId = created.body.paymentId as string;
+      const { amountCents } = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+      const received = amountCents + difference;
+      expectStatus(
+        await devPaymentEvent({
+          app,
+          paymentId,
+          event: 'confirm',
+          body: { amountCents: received },
+        }),
+        200,
+      );
+      if (difference < 0) {
+        expect((await detail(admin.cookie, paymentId)).mismatch).toEqual({
+          receivedCents: received,
+        });
+        await post(admin.cookie, `/payments/${paymentId}/apply`, {
+          reason: 'Diferença aceita pelo Kore.',
+        }).expect(200);
+      }
+      expect(await detail(admin.cookie, paymentId)).toMatchObject({
+        mismatch: null,
+        refundBlock: null,
+        refundPreview: {
+          totalCents: received,
+          items: [expect.objectContaining({ amountCents: received })],
+        },
+      });
+    }
   });
 });

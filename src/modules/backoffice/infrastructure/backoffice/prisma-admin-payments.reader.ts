@@ -269,11 +269,11 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
     const alerts = await this.db.alert.findMany({
       where: {
         type: 'gateway_amount_mismatch',
-        status: 'open',
         entityType: 'payment',
         entityId: { in: wedding.payments.map((payment) => payment.id) },
       },
-      select: { entityId: true, data: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { entityId: true, status: true, data: true },
     });
     return {
       timezone: wedding.timezone,
@@ -310,10 +310,10 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
             ]
           : [],
       ),
-      mismatches: alerts.flatMap(({ entityId, data }) => {
+      mismatches: alerts.flatMap(({ entityId, status, data }) => {
         const received = (data as { chargedCents?: unknown } | null)?.chargedCents;
         return typeof received === 'number'
-          ? [{ paymentId: entityId, receivedCents: received }]
+          ? [{ paymentId: entityId, receivedCents: received, open: status === 'open' }]
           : [];
       }),
     };
