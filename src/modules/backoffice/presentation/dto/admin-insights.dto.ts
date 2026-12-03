@@ -22,6 +22,7 @@ import type { Page } from '@/modules/backoffice/application/ports/admin-weddings
 import { ALERT_TYPES } from '@/modules/backoffice/application/admin-insights.use-cases';
 import { AdminLogActorResponse } from './admin-log-actor.dto';
 import { AdminWeddingRowResponse } from './admin-weddings.dto';
+import { NotWith } from '@/shared/http/not-with.decorator';
 import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
 
 class MonthPointResponse {
@@ -85,6 +86,7 @@ class AdminSearchReferrerResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ enum: ['planner', 'seller'] }) kind: 'planner' | 'seller';
   name: string;
+  email: string;
   referralCode: string;
   @ApiProperty({ enum: ['active', 'blocked', 'inactive'] }) status: string;
 }
@@ -120,6 +122,13 @@ export class AdminLogsQuery extends PageQuery {
   @ApiProperty({ required: false, format: 'uuid' }) @IsOptional() @IsUUID() userId?: string;
   @ApiProperty({ required: false, format: 'uuid' }) @IsOptional() @IsUUID() weddingId?: string;
 
+  /** Kore (automático): só as linhas do sistema. Não combina com `userId`. */
+  @ApiProperty({ required: false, enum: ['system'] })
+  @IsOptional()
+  @IsIn(['system'])
+  @NotWith('userId')
+  actorKind?: 'system';
+
   @ApiProperty({ required: false, format: 'date-time' })
   @IsOptional()
   @Type(() => Date)
@@ -131,6 +140,30 @@ export class AdminLogsQuery extends PageQuery {
   @Type(() => Date)
   @IsDate()
   to?: Date;
+}
+
+/** O filtro Usuário do Log (decisão 415(3)): o termo nas regras da busca (RN03). */
+export class AdminLogActorsQuery {
+  /** Nome ou e-mail de quem agiu. */
+  @ApiProperty({ minLength: 2, maxLength: 100 })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  @NoControlCharacters()
+  q: string;
+}
+
+class AdminLogActorOptionResponse {
+  @ApiProperty({ format: 'uuid' }) userId: string;
+  @ApiProperty({ type: String, nullable: true }) name: string | null;
+  email: string;
+}
+
+export class AdminLogActorsResponse {
+  @ApiProperty({ type: [AdminLogActorOptionResponse] }) items: AdminLogActorOptionResponse[];
+  /** Quantas pessoas batem; `items` traz até 25. */
+  total: number;
 }
 
 class AdminLogRowResponse {
@@ -192,9 +225,17 @@ class AdminAlertResponse {
   /** A pessoa do alerta de usuário. */
   @ApiProperty({ type: AdminAlertUserResponse, nullable: true })
   user: AdminAlertUserResponse | null;
+  /** Falso sem casamento. */
+  weddingBlocked: boolean;
   entityType: string;
   entityId: string;
-  /** O detalhe do tipo; o app monta o texto (RN12). */
+  /**
+   * O detalhe do tipo; o app monta o texto (RN12). Resolvidos na leitura
+   * (decisão 415(8)), nulos quando não há de onde ler: `payout_failed`
+   * `amountCents` e `referrerName`; `manual_adjustment` `referrerName` e
+   * `adminName`; `access_email_changed` e `access_email_unlocked` `byName`;
+   * `webhook_failure` `shortCode` (número).
+   */
   @ApiProperty({ type: Object, nullable: true }) data: unknown;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) resolvedAt: string | null;
   @ApiProperty({ type: String, nullable: true }) resolvedByName: string | null;

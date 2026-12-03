@@ -90,7 +90,7 @@ describe('Backoffice: trocar o e-mail de acesso (Backoffice - acesso RN09; decis
   }
 
   it('RN09 - o suporte troca o e-mail de Ana: sessões e Google apagados, alerta, log e os dois e-mails', async () => {
-    const support = await staffUser({ app, role: 'support' });
+    const support = await staffUser({ app, role: 'support', name: 'Bruno Tavares' });
     const { ana, weddingId } = await paidWedding();
     const target = newEmail();
 
@@ -108,13 +108,29 @@ describe('Backoffice: trocar o e-mail de acesso (Backoffice - acesso RN09; decis
     expect(user.accessEmailChangedAt).toEqual(expect.any(Date));
     await http().get('/v1/me').set('Cookie', ana.cookie).expect(401);
     expect(await db.authIdentity.count({ where: { userId: ana.userId } })).toBe(0);
-    await db.alert.findFirstOrThrow({
+    const alert = await db.alert.findFirstOrThrow({
       where: {
         type: 'access_email_changed',
         entityType: 'user',
         entityId: ana.userId,
         status: 'open',
       },
+    });
+    // Decisão 415(8): o alerta grava o id de quem trocou; o nome é lido na hora.
+    expect(alert.data).toEqual({
+      byRole: 'support',
+      repeatWithin7Days: false,
+      byUserId: support.userId,
+    });
+    const shown = await http().get('/v1/admin/alerts').set('Cookie', support.cookie).expect(200);
+    expect(
+      (shown.body.items as { id: string; data: unknown }[]).find((item) => item.id === alert.id)
+        ?.data,
+    ).toEqual({
+      byRole: 'support',
+      repeatWithin7Days: false,
+      byUserId: support.userId,
+      byName: 'Bruno Tavares',
     });
     const log = await db.applicationLog.findFirstOrThrow({
       where: { action: 'user.access_email_changed', entityId: ana.userId },
@@ -259,9 +275,14 @@ describe('Backoffice: trocar o e-mail de acesso (Backoffice - acesso RN09; decis
       'ACTION_NOT_ALLOWED',
     );
     await unlock(admin.cookie, weddingId).expect(200);
-    await db.alert.findFirstOrThrow({
+    const unlocked = await db.alert.findFirstOrThrow({
       where: { type: 'access_email_unlocked', entityId: weddingId },
     });
+    const shown = await http().get('/v1/admin/alerts').set('Cookie', admin.cookie).expect(200);
+    expect(
+      (shown.body.items as { id: string; data: unknown }[]).find((item) => item.id === unlocked.id)
+        ?.data,
+    ).toEqual({ byUserId: admin.userId, byName: 'Renata Lima' });
     expect((await general(admin.cookie, weddingId)).accessEmailChange.lockedUntil).toBeNull();
     expect((await unlock(admin.cookie, weddingId).expect(409)).body.error).toBe('UNLOCK_TOO_SOON');
     // A liberação não pula a conferência: com os dígitos certos, a troca vale.

@@ -307,6 +307,33 @@ describe('Backoffice: ações na cerimonialista (Backoffice - cobrança RN08; ba
         where: { type: 'manual_adjustment', entityId: plus.body.id as string, status: 'open' },
       }),
     ).toBe(1);
+    // Decisão 415(8): os nomes são lidos na hora; o alerta só grava ids e o valor.
+    const referrer = await db.referrer.findUniqueOrThrow({
+      where: { id: person.referrerId },
+      select: { planner: { select: { creditName: true } }, user: { select: { name: true } } },
+    });
+    const referrerName = referrer.planner?.creditName ?? referrer.user.name;
+    const adminName = (await db.user.findUniqueOrThrow({ where: { id: admin.userId } })).name;
+    const shown = await http().get('/v1/admin/alerts').set('Cookie', admin.cookie).expect(200);
+    expect(
+      (shown.body.items as { entityId: string; data: unknown }[]).find(
+        (item) => item.entityId === (plus.body.id as string),
+      )?.data,
+    ).toEqual({
+      referrerId: person.referrerId,
+      amountCents: 60_000,
+      adminUserId: admin.userId,
+      referrerName,
+      adminName,
+    });
+    const stored = await db.alert.findFirstOrThrow({
+      where: { type: 'manual_adjustment', entityId: plus.body.id as string },
+    });
+    expect(Object.keys(stored.data as object).sort()).toEqual([
+      'adminUserId',
+      'amountCents',
+      'referrerId',
+    ]);
   });
 
   it('RN08 (decisão 74; B6-7) - corrigir o CPF: sessão recente, a autoindicação de novo e o repasse retido; o de outro indicador dá 409 TAX_ID_IN_USE', async () => {
