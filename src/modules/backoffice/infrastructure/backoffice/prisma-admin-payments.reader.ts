@@ -376,7 +376,11 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
   }
 
   async ofWedding({ weddingId }: { weddingId: string }) {
-    if ((await this.db.wedding.count({ where: { id: weddingId } })) === 0) return null;
+    const wedding = await this.db.wedding.findUnique({
+      where: { id: weddingId },
+      select: { status: true, endDate: true, eventDate: true, timezone: true },
+    });
+    if (!wedding) return null;
     const [payments, courtesies] = await Promise.all([
       this.db.payment.findMany({
         where: { weddingId, status: { notIn: ['canceled'] } },
@@ -410,6 +414,12 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       }),
     ]);
     return {
+      wedding: {
+        status: wedding.status,
+        endDate: day(wedding.endDate),
+        eventDate: day(wedding.eventDate),
+        timezone: wedding.timezone,
+      },
       payments: payments.map((payment) => ({
         ...toRow(payment),
         commission: payment.commission

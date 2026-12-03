@@ -14,6 +14,7 @@ import {
   type RefundReceiptContentType,
 } from '@/modules/billing/domain/refunds/refund-receipt';
 import { AdminReasonBody } from './admin-weddings.dto';
+import { RefundBlockResponse } from './refund-block.dto';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const iso = (value: Date | null) => value?.toISOString() ?? null;
@@ -65,7 +66,7 @@ export class AdminPaymentsExportQuery {
   @ApiProperty({ format: 'date-time' }) @Type(() => Date) @IsDate() to: Date;
 }
 
-/** Reembolsar (RN05): o motivo é opcional e vai ao log. */
+/** Reembolsar (RN05) e Tentar o estorno de novo (RN11): o motivo é opcional e vai ao log. */
 export class AdminRefundBody {
   @ApiProperty({ required: false, maxLength: 500 })
   @IsOptional()
@@ -185,15 +186,6 @@ class RefundPreviewResponse {
   commissions: RefundPreviewCommissionResponse[];
   /** Para onde a saída do ar volta; só no reembolso de extensão. */
   @ApiProperty({ type: String, nullable: true, example: '2026-09-18' }) endDateAfter: string | null;
-}
-
-class RefundBlockResponse {
-  @ApiProperty({
-    enum: ['disputed', 'already_requested', 'later_courtesy', 'not_last_extension'],
-  })
-  reason: string;
-  /** O prazo da defesa, ou o dia do pedido; nulo nos outros motivos. */
-  @ApiProperty({ type: String, nullable: true, example: '2026-11-16' }) date: string | null;
 }
 
 class PaymentMismatchResponse {

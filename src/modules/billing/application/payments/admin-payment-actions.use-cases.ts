@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
 import {
@@ -6,6 +6,7 @@ import {
   type ObjectStorage,
   type PresignedPut,
 } from '@/shared/storage/application/object-storage.port';
+import { withDeadline } from '@/shared/kernel/time/with-deadline';
 import {
   PaymentNotFoundError,
   PaymentNotMismatchedError,
@@ -31,10 +32,20 @@ import {
   type PaymentLedger,
 } from '@/modules/billing/application/ports/payment-ledger.port';
 import {
+  PAYMENT_GATEWAY,
+  type GatewayCharge,
+  type PaymentGateway,
+} from '@/modules/billing/application/ports/payment-gateway.port';
+import {
   REFUND_QUEUE,
   type RefundQueue,
 } from '@/modules/billing/application/ports/refund-queue.port';
 import { SyncPaymentWithGateway } from './sync-payment.use-case';
+
+const logger = new Logger('AdminPaymentActions');
+
+/** Quanto o Tentar de novo espera a consulta antes de seguir pela fila (decisão 420(5)). */
+export const RETRY_CONSULT_DEADLINE_MS = 5000;
 
 /**
  * As ações dos alertas de dinheiro (Backoffice - cobrança RN11; B10-3, B2-7 e
@@ -49,6 +60,7 @@ export class AdminPaymentActions {
     @Inject(ADMIN_BILLING_STORE) private readonly store: AdminBillingStore,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly sync: SyncPaymentWithGateway,
+    @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
   ) {}
 
   /** Aplicar mesmo assim: só com o `gateway_amount_mismatch` aberto (409 PAYMENT_NOT_MISMATCHED). */
@@ -65,10 +77,14 @@ export class AdminPaymentActions {
 
   /**
    * Tentar o estorno de novo (o `refund_failed`): só em refund_requested com a
-   * falha (409 REFUND_NOT_FAILED). A marca da desistência sai e o job, depois do
-   * commit, consulta a cobrança antes de chamar a porta (Pagamentos e arrependimento RN05).
+   * falha (409 REFUND_NOT_FAILED). Antes de responder, a consulta ao gateway,
+   * fora da transação e com prazo (decisão 420(5)): estorno já feito, o
+   * pagamento vira refunded aqui. Senão, ou sem resposta a tempo, a marca da
+   * desistência sai e o job, depois do commit, consulta a cobrança antes de
+   * chamar a porta (Pagamentos e arrependimento RN05). Daqui nunca sai um
+   * estorno: não há como pedir dois.
    */
-  retryRefund({
+  async retryRefund({
     paymentId,
     adminUserId,
     reason,
@@ -76,15 +92,17 @@ export class AdminPaymentActions {
   }: {
     paymentId: string;
     adminUserId: string;
-    reason: string;
+    reason: string | null;
     now: Date;
-  }): Promise<void> {
+  }): Promise<'refunded' | 'refund_retried'> {
+    await this.transaction.run(() => this.lockFailedRefund({ paymentId }));
+    const charge = await this.consultRefunded({ paymentId });
+    // O que o gateway diz entra pela mesma máquina do webhook (idempotente).
+    if (charge) await this.sync.execute({ paymentId, charge, now });
     return this.transaction.run(async () => {
-      const locked = await this.ledger.lock({ paymentId });
-      if (!locked) throw new PaymentNotFoundError();
-      const { payment, wedding } = locked;
-      if (payment.status !== 'refund_requested' || !payment.refundFailedAt)
-        throw new RefundNotFailedError();
+      const { payment, wedding } = charge
+        ? await this.lockPayment({ paymentId })
+        : await this.lockFailedRefund({ paymentId });
       await this.store.clearRefundFailure({
         paymentId,
         weddingId: wedding.id,
@@ -93,10 +111,44 @@ export class AdminPaymentActions {
         previousAttempts: payment.refundAttempts,
         now,
       });
+      if (payment.status === 'refunded') return 'refunded';
       // Pagamentos RN05 (decisão 275): zera a contagem; recomeça na tentativa
       // 1, com o 1 h, 6 h e 24 h se ela falhar. O id é o da tentativa 1 (RN04).
       this.transaction.schedule(() => this.refunds.enqueue({ paymentId, attempt: 1, delayMs: 0 }));
+      return 'refund_retried';
     });
+  }
+
+  private async lockPayment({ paymentId }: { paymentId: string }) {
+    const locked = await this.ledger.lock({ paymentId });
+    if (!locked) throw new PaymentNotFoundError();
+    return locked;
+  }
+
+  private async lockFailedRefund({ paymentId }: { paymentId: string }) {
+    const locked = await this.lockPayment({ paymentId });
+    if (locked.payment.status !== 'refund_requested' || !locked.payment.refundFailedAt)
+      throw new RefundNotFailedError();
+    return locked;
+  }
+
+  /** A cobrança, só se o gateway a diz estornada; sem resposta, nulo. */
+  private async consultRefunded({
+    paymentId,
+  }: {
+    paymentId: string;
+  }): Promise<GatewayCharge | null> {
+    try {
+      const charge = await withDeadline({
+        work: this.gateway.getCharge({ externalReference: paymentId }),
+        ms: RETRY_CONSULT_DEADLINE_MS,
+      });
+      return charge?.status === 'refunded' ? charge : null;
+    } catch (error) {
+      // Só o tipo do erro (decisão 134); o job consulta de novo.
+      logger.warn(`Consulta do estorno de ${paymentId} sem resposta: ${(error as Error).name}`);
+      return null;
+    }
   }
 
   /**

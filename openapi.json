@@ -11248,7 +11248,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminReasonBody"
+                "$ref": "#/components/schemas/AdminRefundBody"
               }
             }
           }
@@ -11335,7 +11335,7 @@
             "description": ""
           }
         },
-        "summary": "Tentar o estorno de novo (RN11, o estorno que falhou).",
+        "summary": "Tentar o estorno de novo (RN11, o estorno que falhou): o motivo é\nopcional; `refunded` quando o gateway já tinha estornado (decisão 420(4) e (5)).",
         "tags": [
           "admin"
         ]
@@ -29142,6 +29142,15 @@
               }
             ]
           },
+          "refundBlock": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RefundBlockResponse"
+              }
+            ]
+          },
           "amountCents": {
             "type": "number"
           },
@@ -29150,6 +29159,21 @@
           },
           "applied": {
             "type": "boolean"
+          },
+          "installments": {
+            "type": "number"
+          },
+          "installmentCents": {
+            "type": "number",
+            "description": "A parcela (\"Cartão 2x de R$ 168,55\"); a sobra dos centavos vai na primeira."
+          },
+          "monthsCovered": {
+            "type": "number",
+            "description": "Os meses que o pagamento cobre."
+          },
+          "refundable": {
+            "type": "boolean",
+            "description": "O detalhe do pagamento traria o refundPreview: há o botão Reembolsar."
           }
         },
         "required": [
@@ -29161,9 +29185,14 @@
           "createdAt",
           "paidAt",
           "commission",
+          "refundBlock",
           "amountCents",
           "status",
-          "applied"
+          "applied",
+          "installments",
+          "installmentCents",
+          "monthsCovered",
+          "refundable"
         ]
       },
       "AdminWeddingCourtesyResponse": {
@@ -29197,6 +29226,43 @@
           "newEndDate"
         ]
       },
+      "CourtesyOptionResponse": {
+        "type": "object",
+        "properties": {
+          "newEndDate": {
+            "type": "string",
+            "example": "2027-05-14"
+          },
+          "months": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "newEndDate",
+          "months"
+        ]
+      },
+      "CourtesyOptionsResponse": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "description": "Só as quantidades de meses que cabem no limite.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CourtesyOptionResponse"
+            }
+          },
+          "maxEndDate": {
+            "type": "string",
+            "description": "12 meses depois do casamento.",
+            "example": "2027-11-14"
+          }
+        },
+        "required": [
+          "options",
+          "maxEndDate"
+        ]
+      },
       "AdminWeddingBillingResponse": {
         "type": "object",
         "properties": {
@@ -29211,11 +29277,22 @@
             "items": {
               "$ref": "#/components/schemas/AdminWeddingCourtesyResponse"
             }
+          },
+          "courtesy": {
+            "nullable": true,
+            "description": "Nulo quando o casamento não aceita cortesia (420(7)).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CourtesyOptionsResponse"
+              }
+            ]
           }
         },
         "required": [
           "payments",
-          "courtesies"
+          "courtesies",
+          "courtesy"
         ]
       },
       "AdminWeddingDetailResponse": {
