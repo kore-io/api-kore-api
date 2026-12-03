@@ -40,8 +40,16 @@ describe('Envios (banco real)', () => {
 
   const http = () => request(app.getHttpServer());
   // O dia de São Paulo, como a API: o dia UTC já é o seguinte das 21h à meia-noite.
+  // As datas do cenário são relativas: com o casamento no passado, a rotina de
+  // pós-evento de outra suíte no mesmo banco fecha os envios no meio do caso (409).
   const day = (offset: number) =>
     localDate({ at: new Date(Date.now() + offset * DAY_MS), timezone: 'America/Sao_Paulo' });
+
+  // A data do casamento por extenso, como a mensagem a escreve.
+  const longDate = (offset: number) =>
+    new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+      new Date(`${day(offset)}T00:00:00Z`),
+    );
 
   /** Ana & Marcos publicado em kore.com.br/<slug>, com a Família Moreira (Célia contato, com telefone). */
   async function scenario({ status = 'published' }: { status?: 'published' | 'draft' } = {}) {
@@ -58,11 +66,11 @@ describe('Envios (banco real)', () => {
       data: {
         slug,
         status,
-        eventDate: new Date('2026-11-14T00:00:00Z'),
+        eventDate: new Date(`${day(60)}T00:00:00Z`),
         ...(status === 'published'
           ? {
               publishedAt: new Date(),
-              endDate: new Date('2027-02-14T00:00:00Z'),
+              endDate: new Date(`${day(150)}T00:00:00Z`),
               publicationSource: 'courtesy' as const,
             }
           : {}),
@@ -107,7 +115,7 @@ describe('Envios (banco real)', () => {
     expect(response.headers['cache-control']).toBe('private, no-store');
     const [item] = response.body.items as QueueItem[];
     const link = `${SITE_URL}/${slug}/grupo/${moreira.linkToken}`;
-    const text = `Oi, Família Moreira! Vamos nos casar no dia 14 de novembro, em Campinas, e contamos com a sua presença.\nA confirmação é por este link: ${link}\n\nCom carinho, Ana & Marcos`;
+    const text = `Oi, Família Moreira! Vamos nos casar no dia ${longDate(60)}, em Campinas, e contamos com a sua presença.\nA confirmação é por este link: ${link}\n\nCom carinho, Ana & Marcos`;
     expect(item).toMatchObject({
       id: moreira.id,
       deliveryStatus: 'not_sent',

@@ -78,6 +78,13 @@ describe('Backoffice: Ver como o casal (Backoffice - acesso RN08; banco real)', 
       SELECT has_column_privilege('kore_support', 'parties', 'link_token', 'SELECT') AS link,
              has_column_privilege('kore_support', 'parties', 'name', 'SELECT') AS name`;
     expect({ link, name }).toEqual({ link: false, name: true });
+    // E a leitura de verdade no papel: o banco recusa.
+    await expect(
+      db.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL ROLE kore_support`;
+        return tx.$queryRaw`SELECT link_token FROM parties LIMIT 1`;
+      }),
+    ).rejects.toThrow(/permission denied/);
 
     const list = await http()
       .get(`/v1/weddings/${weddingId}/parties`)
@@ -96,10 +103,12 @@ describe('Backoffice: Ver como o casal (Backoffice - acesso RN08; banco real)', 
       .expect(200);
     expect(viewed.body).toMatchObject({ name: 'Família Moreira', link: { url: null } });
     expect(JSON.stringify(viewed.body)).not.toContain(own.body.link.url as string);
+    const { linkToken } = await db.party.findUniqueOrThrow({ where: { id: partyId } });
+    expect(JSON.stringify(viewed.body)).not.toContain(linkToken);
 
     const queue = await http()
       .get(`/v1/weddings/${weddingId}/deliveries/queue`)
-      .query({ kind: 'invitation', partyIds: partyId })
+      .query({ kind: 'invite', partyIds: partyId })
       .set('Cookie', support.cookie)
       .expect(403);
     expect(queue.body.error).toBe('SUPPORT_READ_ONLY');

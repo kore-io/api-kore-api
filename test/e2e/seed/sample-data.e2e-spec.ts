@@ -139,6 +139,8 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       .set('Cookie', cookie)
       .expect(200);
 
+    // Sem a ordem: num banco que envelhece, o expurgo de outra suíte leva um item
+    // vencido e o seed o recria como o excluído mais recente.
     expect(response.body.data).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ type: 'party', name: 'Amigos do vôlei', guests: 4 }),

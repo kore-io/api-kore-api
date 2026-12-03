@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/providers/wedding-pseudonymizer';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
@@ -249,7 +250,8 @@ describe('Convites de acesso: envio e cancelamento (banco real, Mailpit)', () =>
 
   it('RN14 - o link do casal sem e-mail: URL só na resposta, Gerar novo link invalida o anterior, e registra cerim_link_gerado', async () => {
     const { cookie, weddingId } = await plannerWedding();
-    const eventsBefore = await db.productEvent.count({ where: { name: 'cerim_link_gerado' } });
+    // Pelo weddingRef deste casamento: o kore_test é compartilhado.
+    const weddingRef = app.get(WeddingPseudonymizer).weddingRef({ weddingId });
 
     const first = await send(cookie, weddingId, { kind: 'couple' }).expect(201);
     const second = await send(cookie, weddingId, { kind: 'couple', emails: [] }).expect(201);
@@ -259,8 +261,8 @@ describe('Convites de acesso: envio e cancelamento (banco real, Mailpit)', () =>
     expect(second.body.invitations[0].resent).toBe(true);
     const links = await db.accessInvitation.findMany({ where: { weddingId, email: null } });
     expect(links.filter((link) => !link.supersededAt)).toHaveLength(1);
-    expect(await db.productEvent.count({ where: { name: 'cerim_link_gerado' } })).toBe(
-      eventsBefore + 2,
+    expect(await db.productEvent.count({ where: { name: 'cerim_link_gerado', weddingRef } })).toBe(
+      2,
     );
   });
 

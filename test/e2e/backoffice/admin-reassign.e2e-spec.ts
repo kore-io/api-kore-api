@@ -2,11 +2,12 @@ import { INestApplication } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { addMonths } from '@/modules/billing/domain/payments/pricing';
+import { LocalGatewayStore } from '@/modules/billing/infrastructure/backoffice/local-gateway/local-gateway.store';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { localDate } from '@/shared/kernel/time/local-date';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
-import { publishByPayment } from '../support/factories/payments';
+import { publishByPayment, seedPaidExtension } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
@@ -240,6 +241,16 @@ describe('Backoffice: reatribuir o indicador (Backoffice - acesso RN07; banco re
       reason,
     }).expect(409);
     expect(refused.body).toMatchObject({ error: 'ALREADY_PAID', paidAt: expect.any(String) });
+    // Com uma extensão também paga, e de data anterior: a data é a da publicação.
+    await seedPaidExtension({
+      db,
+      gateway: app.get(LocalGatewayStore),
+      weddingId: paid.weddingId,
+      ownerId: paid.paula.userId,
+      periodStart: endDate,
+      periodEnd: addMonths({ day: endDate, months: 3 }),
+      paidAt: new Date(new Date((refused.body as { paidAt: string }).paidAt).getTime() - 60_000),
+    });
     // A mesma data no Geral, para o motivo do botão (decisão 395); o suporte não a recebe.
     expect((await general(admin.cookie, paid.weddingId)).publicationPaidAt).toBe(
       (refused.body as { paidAt: string }).paidAt,

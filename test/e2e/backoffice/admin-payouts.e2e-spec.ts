@@ -232,7 +232,7 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
 
   it('RN09 e decisão 355(1) - com o alerta payout_failed, o Tentar de novo consulta o gateway; fora do ar, 503 sem mudar nada', async () => {
     const admin = await staffUser({ app, role: 'admin' });
-    const { payoutId } = await fabiana();
+    const { payoutId, total } = await fabiana();
     expect(
       (await post(admin.cookie, `/${payoutId}/pay`, {}, randomUUID()).expect(200)).body,
     ).toEqual({ status: 'processing' });
@@ -251,6 +251,20 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
         data: { reason: 'transfer_not_found' },
       },
     });
+    // Decisão 415(8): o valor e o nome do indicador são lidos na hora, pelo repasse.
+    const shown = await http().get('/v1/admin/alerts').set('Cookie', admin.cookie).expect(200);
+    expect(
+      (shown.body.items as { entityId: string; data: unknown }[]).find(
+        (item) => item.entityId === payoutId,
+      ),
+    ).toMatchObject({
+      weddingBlocked: false,
+      data: { reason: 'transfer_not_found', amountCents: total, referrerName: 'Fabiana Soares' },
+    });
+    expect(
+      (await db.alert.findFirstOrThrow({ where: { type: 'payout_failed', entityId: payoutId } }))
+        .data,
+    ).toEqual({ reason: 'transfer_not_found' });
     const before = await db.payout.findUniqueOrThrow({ where: { id: payoutId } });
 
     // O gateway fora do ar na consulta: 503, e o repasse fica como estava.

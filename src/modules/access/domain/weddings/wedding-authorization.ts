@@ -78,7 +78,7 @@ const ALL_ACTIONS = {
   hide_declared_gifts: true,
 } satisfies Record<WeddingAction, true>;
 
-export const WEDDING_ACTIONS = Object.keys(ALL_ACTIONS) as WeddingAction[];
+export const WEDDING_ACTIONS = Object.keys(ALL_ACTIONS) as readonly WeddingAction[];
 
 /**
  * O que cada papel pode (decisão 408(5)): uma lista de permissão por papel.

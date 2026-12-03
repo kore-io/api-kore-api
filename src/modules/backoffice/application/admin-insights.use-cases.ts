@@ -18,6 +18,7 @@ import {
   ADMIN_INSIGHTS_READER,
   type AdminAlertRow,
   type AdminInsightsReader,
+  type AdminLogActorOption,
   type AdminLogQuery,
   type AdminLogRow,
   type AdminOverview,
@@ -46,6 +47,8 @@ export const ALERT_TYPES = [
   'access_email_locked',
   'access_email_unlocked',
 ] as const;
+
+const normalizeTerm = (term: string) => term.trim().replace(/\s+/g, ' ');
 
 /**
  * Visão geral, busca, log e alertas do Backoffice (Backoffice - acesso RN02,
@@ -79,23 +82,64 @@ export class AdminInsights {
     term: string;
     ip: string | null;
   }): Promise<AdminSearchResult> {
-    const normalized = term.trim().replace(/\s+/g, ' ');
+    const normalized = normalizeTerm(term);
     const result = await this.reader.search({ term: normalized });
-    await this.log.record({
+    await this.recordSearch({
+      staff,
+      term: normalized,
+      ip,
+      found: { weddings: result.weddings.length, referrers: result.referrers.length },
+    });
+    return result;
+  }
+
+  /**
+   * O filtro Usuário do Log (decisão 415(3)): só quem agiu em linhas que o
+   * papel de quem busca vê; registrado como a busca (RN03).
+   */
+  async logActors({
+    staff,
+    term,
+    ip,
+  }: {
+    staff: StaffMember;
+    term: string;
+    ip: string | null;
+  }): Promise<{ items: AdminLogActorOption[]; total: number }> {
+    const normalized = normalizeTerm(term);
+    const result = await this.reader.logActors({
+      term: normalized,
+      hiddenActionPrefixes: hiddenLogActionPrefixes({ role: staff.role }),
+    });
+    await this.recordSearch({ staff, term: normalized, ip, found: { actors: result.total } });
+    return result;
+  }
+
+  /** O log `admin.search`: o termo só em hash, nunca em claro (B9-4). */
+  private recordSearch({
+    staff,
+    term,
+    ip,
+    found,
+  }: {
+    staff: StaffMember;
+    term: string;
+    ip: string | null;
+    found: Record<string, number>;
+  }): Promise<void> {
+    return this.log.record({
       entry: {
         action: 'admin.search',
         actorKind: 'admin',
         actorUserId: staff.userId,
         data: {
           role: staff.role,
-          termHash: this.hasher.hash({ term: normalized.toLocaleLowerCase('pt-BR') }),
-          weddings: result.weddings.length,
-          referrers: result.referrers.length,
+          termHash: this.hasher.hash({ term: term.toLocaleLowerCase('pt-BR') }),
+          ...found,
         },
         ...(ip ? { ip } : {}),
       },
     });
-    return result;
   }
 
   async logs({
