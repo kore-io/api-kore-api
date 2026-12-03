@@ -1,4 +1,9 @@
-import { roleAllows, type WeddingAction } from './wedding-authorization';
+import {
+  roleAllows,
+  WEDDING_ACTIONS,
+  type MembershipRole,
+  type WeddingAction,
+} from './wedding-authorization';
 
 describe('Matriz de papéis (Papéis e permissões)', () => {
   it.each<WeddingAction>(['view', 'invite_partner', 'invite_planner', 'remove_collaborator'])(
@@ -72,4 +77,24 @@ describe('Matriz de papéis (Papéis e permissões)', () => {
       expect(roleAllows({ role: 'collaborator', action })).toBe(false);
     },
   );
+
+  it('decisão 408(5) - lista de permissão por papel: o dono faz exatamente todas as ações; o colaborador, exatamente as 5 da lista', () => {
+    const allowed = (role: MembershipRole) =>
+      WEDDING_ACTIONS.filter((action) => roleAllows({ role, action })).sort();
+    expect(allowed('owner')).toEqual([...WEDDING_ACTIONS].sort());
+    expect(allowed('collaborator')).toEqual([
+      'export_guests',
+      'manage_gifts',
+      'manage_guests',
+      'manage_site',
+      'view',
+    ]);
+  });
+
+  it('decisão 408(5) - recusa por padrão: um papel desconhecido não faz nada e nenhum papel faz uma ação desconhecida (nem o dono)', () => {
+    for (const action of WEDDING_ACTIONS)
+      expect(roleAllows({ role: 'novo_papel' as MembershipRole, action })).toBe(false);
+    expect(roleAllows({ role: 'owner', action: 'nova_acao' as WeddingAction })).toBe(false);
+    expect(roleAllows({ role: 'collaborator', action: 'nova_acao' as WeddingAction })).toBe(false);
+  });
 });

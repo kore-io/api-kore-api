@@ -10375,16 +10375,6 @@
             },
             "description": ""
           },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SiteExpiredErrorBody"
-                }
-              }
-            },
-            "description": ""
-          },
           "423": {
             "content": {
               "application/json": {
@@ -10989,6 +10979,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/SupportSessionEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportReadOnlyErrorBody"
                     }
                   ]
                 }
@@ -11034,7 +11027,7 @@
             "description": ""
           }
         },
-        "summary": "A fila de envio, com as URLs prontas e o contato inteiro só nelas (RN07 e RN11).",
+        "summary": "A fila de envio, com as URLs prontas e o contato inteiro só nelas (RN07 e RN11).\nFechada no Ver como o casal: leva o link do grupo (decisão 412(1)).",
         "tags": [
           "rsvp"
         ]
@@ -16291,6 +16284,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccessEmailChangeTooSoonErrorBody"
                     }
                   ]
                 }
@@ -18351,6 +18347,11 @@
       "MeSupportSessionResponse": {
         "type": "object",
         "properties": {
+          "supportSessionId": {
+            "type": "string",
+            "description": "Para o Sair encerrar esta sessão (decisão 403(11)).",
+            "format": "uuid"
+          },
           "weddingId": {
             "type": "string",
             "format": "uuid"
@@ -18389,6 +18390,7 @@
           }
         },
         "required": [
+          "supportSessionId",
           "weddingId",
           "coupleNames",
           "partnerNames",
@@ -26919,11 +26921,15 @@
         "properties": {
           "p256dh": {
             "type": "string",
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^\\P{Cc}*$",
+            "minLength": 1
           },
           "auth": {
             "type": "string",
-            "maxLength": 100
+            "maxLength": 100,
+            "pattern": "^\\P{Cc}*$",
+            "minLength": 1
           }
         },
         "required": [
@@ -26936,7 +26942,8 @@
         "properties": {
           "endpoint": {
             "type": "string",
-            "maxLength": 1000
+            "maxLength": 1000,
+            "pattern": "^\\P{Cc}*$"
           },
           "keys": {
             "$ref": "#/components/schemas/PushKeysBody"
@@ -26952,7 +26959,8 @@
         "properties": {
           "endpoint": {
             "type": "string",
-            "maxLength": 1000
+            "maxLength": 1000,
+            "pattern": "^\\P{Cc}*$"
           }
         },
         "required": [
@@ -32394,6 +32402,10 @@
           },
           "blocked": {
             "type": "boolean"
+          },
+          "hasOwner": {
+            "type": "boolean",
+            "description": "Há pessoa dona com vínculo ativo: sem ela, não há Ver como o casal (decisão 403(1))."
           }
         },
         "required": [
@@ -32408,7 +32420,8 @@
           "rsvpPercent",
           "endDate",
           "status",
-          "blocked"
+          "blocked",
+          "hasOwner"
         ]
       },
       "AdminWeddingsResponse": {
@@ -33334,6 +33347,31 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "AccessEmailChangeTooSoonErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              403
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ACCESS_EMAIL_CHANGE_TOO_SOON"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
         ]
       },
       "ChecksRequiredErrorBody": {

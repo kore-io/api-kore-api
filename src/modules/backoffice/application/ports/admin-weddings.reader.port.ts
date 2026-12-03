@@ -39,6 +39,8 @@ export interface AdminWeddingRow {
   /** O que a lista mostra: o Bloqueado e o Aguardando pagamento por cima do status (RN05). */
   displayStatus: AdminWeddingFilter;
   blocked: boolean;
+  /** Há pessoa dona com vínculo ativo (o Ver como o casal exige; decisão 403(1)). */
+  hasOwner: boolean;
   origin: WeddingOrigin;
   referralSource: string | null;
   referrer: AdminReferrer | null;

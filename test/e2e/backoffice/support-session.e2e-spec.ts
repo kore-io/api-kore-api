@@ -72,10 +72,45 @@ describe('Backoffice: Ver como o casal (Backoffice - acesso RN08; banco real)', 
     return { support, ana, weddingId, supportSessionId: started.body.supportSessionId as string };
   }
 
+  it('RN08 e decisão 412(1) - o suporte não lê o link do grupo: o banco nega a coluna, o grupo vem sem o link e a fila de envio fica fechada', async () => {
+    const { support, ana, weddingId } = await viewing();
+    const [{ link, name }] = await db.$queryRaw<{ link: boolean; name: boolean }[]>`
+      SELECT has_column_privilege('kore_support', 'parties', 'link_token', 'SELECT') AS link,
+             has_column_privilege('kore_support', 'parties', 'name', 'SELECT') AS name`;
+    expect({ link, name }).toEqual({ link: false, name: true });
+
+    const list = await http()
+      .get(`/v1/weddings/${weddingId}/parties`)
+      .set('Cookie', ana.cookie)
+      .expect(200);
+    const partyId = (list.body.data as { id: string }[])[0].id;
+    const own = await http()
+      .get(`/v1/weddings/${weddingId}/parties/${partyId}`)
+      .set('Cookie', ana.cookie)
+      .expect(200);
+    expect(own.body.link.url).toEqual(expect.stringContaining('/'));
+
+    const viewed = await http()
+      .get(`/v1/weddings/${weddingId}/parties/${partyId}`)
+      .set('Cookie', support.cookie)
+      .expect(200);
+    expect(viewed.body).toMatchObject({ name: 'Família Moreira', link: { url: null } });
+    expect(JSON.stringify(viewed.body)).not.toContain(own.body.link.url as string);
+
+    const queue = await http()
+      .get(`/v1/weddings/${weddingId}/deliveries/queue`)
+      .query({ kind: 'invitation', partyIds: partyId })
+      .set('Cookie', support.cookie)
+      .expect(403);
+    expect(queue.body.error).toBe('SUPPORT_READ_ONLY');
+  });
+
   it('RN08 - começa com o motivo; o /me traz a faixa; as telas do casal leem como a colaboradora', async () => {
     const { support, weddingId, supportSessionId } = await viewing();
     const me = await http().get('/v1/me').set('Cookie', support.cookie).expect(200);
     expect(me.body.supportSession).toEqual({
+      // O Sair encerra a sessão por este id (decisão 403(11)).
+      supportSessionId,
       weddingId,
       coupleNames: 'Ana & Marcos',
       partnerNames: ['Ana', 'Marcos'],

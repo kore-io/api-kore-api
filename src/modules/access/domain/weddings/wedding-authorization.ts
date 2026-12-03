@@ -52,26 +52,54 @@ export type WeddingAction =
   /** Ocultar e reexibir um presente informado (Presentes informados RN07; F7): só o dono. */
   | 'hide_declared_gifts';
 
-const OWNER_ONLY: ReadonlySet<WeddingAction> = new Set([
-  'invite_partner',
-  'invite_planner',
-  'remove_collaborator',
-  'trash_responded',
-  'publish_site',
-  'edit_response_after_deadline',
-  'manage_planner_credit',
-  'manage_billing',
-  'manage_pix_key',
-  'remove_declared_gift',
-  'view_declared_gift_details',
-  'export_declared_gifts',
-  'hide_declared_gifts',
-]);
+/**
+ * Toda ação que existe. O `satisfies Record<WeddingAction, true>` faz o
+ * compilador exigir uma entrada para cada ação do tipo: uma ação nova sem
+ * entrada aqui não compila, em vez de virar 403 para o dono.
+ */
+const ALL_ACTIONS = {
+  view: true,
+  invite_partner: true,
+  invite_planner: true,
+  remove_collaborator: true,
+  manage_guests: true,
+  export_guests: true,
+  trash_responded: true,
+  manage_site: true,
+  publish_site: true,
+  edit_response_after_deadline: true,
+  manage_planner_credit: true,
+  manage_billing: true,
+  manage_gifts: true,
+  manage_pix_key: true,
+  remove_declared_gift: true,
+  view_declared_gift_details: true,
+  export_declared_gifts: true,
+  hide_declared_gifts: true,
+} satisfies Record<WeddingAction, true>;
+
+export const WEDDING_ACTIONS = Object.keys(ALL_ACTIONS) as WeddingAction[];
 
 /**
- * A matriz de papéis (RN02 a RN04 de Papéis): o dono faz tudo; o colaborador
- * (cerimonialista, ou vendedor antes do aceite) não gerencia colaboradores nem
- * convida. A autorização central é esta função; a RLS é a segunda barreira.
+ * O que cada papel pode (decisão 408(5)): uma lista de permissão por papel.
+ * Papel sem linha aqui, ou ação fora da lista dele, é recusado: um papel novo
+ * não herda nada. O `Record` obriga quem cria um papel a listá-lo.
+ */
+const ROLE_ALLOWED: Readonly<Record<MembershipRole, ReadonlySet<WeddingAction>>> = {
+  owner: new Set<WeddingAction>(WEDDING_ACTIONS),
+  collaborator: new Set<WeddingAction>([
+    'view',
+    'manage_guests',
+    'export_guests',
+    'manage_site',
+    'manage_gifts',
+  ]),
+};
+
+/**
+ * A matriz de papéis (RN02 a RN04 de Papéis): o dono faz tudo o que existe; o
+ * colaborador (cerimonialista, ou vendedor antes do aceite) só o que está na
+ * lista dele. A autorização central é esta função; a RLS é a segunda barreira.
  */
 export function roleAllows({
   role,
@@ -80,8 +108,7 @@ export function roleAllows({
   role: MembershipRole;
   action: WeddingAction;
 }): boolean {
-  if (role === 'owner') return true;
-  return !OWNER_ONLY.has(action);
+  return ROLE_ALLOWED[role]?.has(action) ?? false;
 }
 
 /**

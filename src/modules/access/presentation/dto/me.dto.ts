@@ -69,6 +69,8 @@ class MeIdentityResponse {
 
 /** O Ver como o casal aberto (Backoffice - acesso RN08): a faixa "Você está vendo como…". */
 class MeSupportSessionResponse {
+  /** Para o Sair encerrar esta sessão (decisão 403(11)). */
+  @ApiProperty({ format: 'uuid' }) supportSessionId: string;
   @ApiProperty({ format: 'uuid' }) weddingId: string;
   @ApiProperty({ example: 'Ana & Marcos' }) coupleNames: string;
   /** Os primeiros nomes, como na central: a faixa diz "Ana e Marcos" (decisão 316(12)). */
