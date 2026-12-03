@@ -160,6 +160,46 @@ class AdminPaymentDisputeResponse {
   @ApiProperty({ type: String, nullable: true }) deadline: string | null;
 }
 
+class RefundPreviewItemResponse {
+  @ApiProperty({ example: 'P-0431' }) code: string;
+  @ApiProperty({ enum: ['publication', 'extension'] }) kind: string;
+  monthsCovered: number;
+  @ApiProperty({ enum: ['pix', 'card'] }) method: string;
+  amountCents: number;
+}
+
+class RefundPreviewCommissionResponse {
+  referrerName: string;
+  totalCents: number;
+  /** O que já saiu num repasse (pago ou em processamento) e vira ajuste negativo. */
+  paidCents: number;
+}
+
+class RefundPreviewResponse {
+  /** No valor menor não aplicado, o recebido. */
+  totalCents: number;
+  /** O pagamento e, na publicação, as extensões que vão junto. */
+  @ApiProperty({ type: [RefundPreviewItemResponse] }) items: RefundPreviewItemResponse[];
+  /** Uma linha por indicador. */
+  @ApiProperty({ type: [RefundPreviewCommissionResponse] })
+  commissions: RefundPreviewCommissionResponse[];
+  /** Para onde a saída do ar volta; só no reembolso de extensão. */
+  @ApiProperty({ type: String, nullable: true, example: '2026-09-18' }) endDateAfter: string | null;
+}
+
+class RefundBlockResponse {
+  @ApiProperty({
+    enum: ['disputed', 'already_requested', 'later_courtesy', 'not_last_extension'],
+  })
+  reason: string;
+  /** O prazo da defesa, ou o dia do pedido; nulo nos outros motivos. */
+  @ApiProperty({ type: String, nullable: true, example: '2026-11-16' }) date: string | null;
+}
+
+class PaymentMismatchResponse {
+  receivedCents: number;
+}
+
 /** O detalhe do pagamento (RN04). */
 export class AdminPaymentDetailResponse extends AdminPaymentRowResponse {
   periodStart: string;
@@ -190,6 +230,15 @@ export class AdminPaymentDetailResponse extends AdminPaymentRowResponse {
    * o mesmo booleano (259(2)).
    */
   pastGatewayWindow: boolean;
+  /** O que o Reembolsar faria; nulo quando não há o que reembolsar agora (420(1)). */
+  @ApiProperty({ type: RefundPreviewResponse, nullable: true })
+  refundPreview: RefundPreviewResponse | null;
+  /** Por que o Reembolsar está desabilitado (420(2)). */
+  @ApiProperty({ type: RefundBlockResponse, nullable: true })
+  refundBlock: RefundBlockResponse | null;
+  /** O valor menor recebido e não aplicado, com o alerta aberto (420(3)). */
+  @ApiProperty({ type: PaymentMismatchResponse, nullable: true })
+  mismatch: PaymentMismatchResponse | null;
 
   static fromDetail({ detail }: { detail: AdminPaymentDetailView }): AdminPaymentDetailResponse {
     return {

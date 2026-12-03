@@ -696,6 +696,18 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
         data: { chargedCents: 30000 },
       },
     });
+    // Decisão 420(1) e (3): o detalhe traz o recebido, e a prévia é só dele.
+    const shown = (await get(admin.cookie, `/payments/${mismatch.paymentId}`).expect(200)).body;
+    expect(shown).toMatchObject({
+      mismatch: { receivedCents: 30000 },
+      refundBlock: null,
+      refundPreview: {
+        totalCents: 30000,
+        items: [expect.objectContaining({ amountCents: 30000 })],
+        commissions: [],
+        endDateAfter: null,
+      },
+    });
     const before = await db.wedding.findUniqueOrThrow({ where: { id: mismatch.weddingId } });
 
     const response = await post(admin.cookie, `/payments/${mismatch.paymentId}/refund`, {
@@ -786,6 +798,11 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
         data: { applied: true },
       },
     });
+    // Decisão 420(3): no aplicado não há o que aplicar; o mismatch fica nulo.
+    const { amountCents } = await db.payment.findUniqueOrThrow({ where: { id: over.paymentId } });
+    expect((await get(admin.cookie, `/payments/${over.paymentId}`).expect(200)).body).toMatchObject(
+      { mismatch: null, refundBlock: null, refundPreview: { totalCents: amountCents } },
+    );
     await post(admin.cookie, `/payments/${over.paymentId}/refund`).expect(202);
     expect(
       await db.alert.count({

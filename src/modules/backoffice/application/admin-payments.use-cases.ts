@@ -12,14 +12,20 @@ import {
 } from './ports/admin-payments.reader.port';
 import type { Page } from './ports/admin-weddings.reader.port';
 import { PaymentNotFoundError } from '@/modules/billing/domain/billing.errors';
+import {
+  refundSituation,
+  type RefundSituation,
+} from '@/modules/billing/domain/refunds/refund-preview';
 import { pastGatewayWindow } from '@/modules/billing/domain/refunds/refund-receipt';
 
 /**
  * O detalhe com o aviso do Reembolsar (Backoffice - cobrança RN05; decisão
  * 316(11)(e)): passou do prazo de estorno do gateway, pela mesma constante da
- * resposta do Reembolsar (259(2)).
+ * resposta do Reembolsar (259(2)). E o que o Reembolsar faria, ou por que está
+ * desabilitado (decisão 420(1) a (3)).
  */
-export type AdminPaymentDetailView = AdminPaymentDetail & { pastGatewayWindow: boolean };
+export type AdminPaymentDetailView = AdminPaymentDetail &
+  RefundSituation & { pastGatewayWindow: boolean };
 
 /** A Cobrança do Backoffice (RN03, RN04 e RN07): só o Admin. */
 @Injectable()
@@ -42,8 +48,10 @@ export class AdminPayments {
   }): Promise<AdminPaymentDetailView> {
     const payment = await this.reader.detail({ paymentId });
     if (!payment) throw new PaymentNotFoundError();
+    const wedding = await this.reader.refundState({ weddingId: payment.weddingId });
     return {
       ...payment,
+      ...refundSituation({ paymentId, wedding }),
       pastGatewayWindow: pastGatewayWindow({
         method: payment.method as 'pix' | 'card',
         paidAt: payment.paidAt,
