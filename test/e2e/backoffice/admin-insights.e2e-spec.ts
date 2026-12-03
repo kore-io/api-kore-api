@@ -108,6 +108,8 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     });
     expect(logs).toHaveLength(4);
     for (const log of logs) {
+      // A leitura do staff vai ao log com o IP em hash.
+      expect(log.ipHash).toEqual(expect.any(String));
       expect(log.data).toMatchObject({ termHash: expect.any(String) });
       expect(JSON.stringify(log.data)).not.toContain(token);
       expect(JSON.stringify(log.data)).not.toContain(ana.email);
@@ -698,6 +700,7 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     });
     expect(logs).toHaveLength(2);
     for (const log of logs) {
+      expect(log.ipHash).toEqual(expect.any(String));
       expect(log.data).toMatchObject({ role: 'support', termHash: expect.any(String) });
       expect(JSON.stringify(log.data)).not.toContain(mark);
       expect(JSON.stringify(log.data)).not.toContain(bruno.email);
