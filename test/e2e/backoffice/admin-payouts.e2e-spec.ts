@@ -313,6 +313,37 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
     });
   });
 
+  it('RN09 (decisões 355(1) e 424(3)) - com o payout_failed já resolvido, não há o Tentar de novo: canRetry falso na fila e 409 PAYOUT_NOT_FAILED na rota', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const { payoutId, referrerId } = await fabiana();
+    expect(
+      (await post(admin.cookie, `/${payoutId}/pay`, {}, randomUUID()).expect(200)).body,
+    ).toEqual({ status: 'processing' });
+    await db.alert.create({
+      data: {
+        id: uuidV7(),
+        type: 'payout_failed',
+        entityType: 'payout',
+        entityId: payoutId,
+        status: 'resolved',
+        resolvedByUserId: admin.userId,
+        resolvedAt: new Date(),
+        data: { reason: 'transfer_not_found' },
+      },
+    });
+
+    const response = await list(admin.cookie, 'requested', referrerId).expect(200);
+    expect(response.body.items).toEqual([
+      expect.objectContaining({ id: payoutId, status: 'processing', canRetry: false }),
+    ]);
+    expect((await post(admin.cookie, `/${payoutId}/retry`).expect(409)).body.error).toBe(
+      'PAYOUT_NOT_FAILED',
+    );
+    expect(
+      await db.applicationLog.count({ where: { action: 'payout.retried', entityId: payoutId } }),
+    ).toBe(0);
+  });
+
   it('RN09 e Repasse RN05 - as conferências do Pagar pela rota: valor diferente da soma, repasse retido e troca da chave em curso, sem Pix', async () => {
     const admin = await staffUser({ app, role: 'admin' });
     const pay = async (payoutId: string) =>
