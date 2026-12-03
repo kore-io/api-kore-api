@@ -25,6 +25,7 @@ const PARAM_NAMES: Record<string, readonly string[]> = {
   arrayMinSize: ['min'],
   isIn: ['values'],
   isNotIn: ['values'],
+  notWith: ['other'],
   maxDate: ['max'],
   minDate: ['min'],
 };

@@ -16771,6 +16771,18 @@
             }
           },
           {
+            "name": "actorKind",
+            "required": false,
+            "in": "query",
+            "description": "Kore (automático): só as linhas do sistema. Não combina com `userId`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "system"
+              ]
+            }
+          },
+          {
             "name": "from",
             "required": false,
             "in": "query",
@@ -16841,6 +16853,81 @@
             "description": ""
           }
         },
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/logs/actors": {
+      "get": {
+        "operationId": "AdminInsightsController_logActors_v1",
+        "parameters": [
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "Nome ou e-mail de quem agiu.",
+            "schema": {
+              "minLength": 2,
+              "maxLength": 100,
+              "pattern": "^\\P{Cc}*$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLogActorsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffOnlyErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "O filtro Usuário do Log (decisão 415(3)): quem agiu, até 25.",
         "tags": [
           "admin"
         ]
@@ -21726,7 +21813,7 @@
           "url": {
             "type": "string",
             "nullable": true,
-            "description": "<SITE_URL>/<slug>/grupo/<token>; nulo enquanto o casamento não tem endereço."
+            "description": "<SITE_URL>/<slug>/grupo/<token>; nulo enquanto o casamento não tem endereço e no Ver como o casal."
           },
           "regeneratedAt": {
             "type": "string",
@@ -33851,6 +33938,9 @@
           "name": {
             "type": "string"
           },
+          "email": {
+            "type": "string"
+          },
           "referralCode": {
             "type": "string"
           }
@@ -33860,6 +33950,7 @@
           "kind",
           "status",
           "name",
+          "email",
           "referralCode"
         ]
       },
@@ -33996,6 +34087,46 @@
           "total"
         ]
       },
+      "AdminLogActorOptionResponse": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "email"
+        ]
+      },
+      "AdminLogActorsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminLogActorOptionResponse"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "Quantas pessoas batem; `items` traz até 25."
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
       "AdminAlertUserResponse": {
         "type": "object",
         "properties": {
@@ -34081,7 +34212,7 @@
           },
           "data": {
             "type": "object",
-            "description": "O detalhe do tipo; o app monta o texto (RN12).",
+            "description": "O detalhe do tipo; o app monta o texto (RN12). Resolvidos na leitura\n(decisão 415(8)), nulos quando não há de onde ler: `payout_failed`\n`amountCents` e `referrerName`; `manual_adjustment` `referrerName` e\n`adminName`; `access_email_changed` e `access_email_unlocked` `byName`;\n`webhook_failure` `shortCode` (número).",
             "nullable": true
           },
           "resolvedAt": {
@@ -34092,6 +34223,10 @@
           "resolvedByName": {
             "type": "string",
             "nullable": true
+          },
+          "weddingBlocked": {
+            "type": "boolean",
+            "description": "Falso sem casamento."
           },
           "entityType": {
             "type": "string"
@@ -34112,6 +34247,7 @@
           "data",
           "resolvedAt",
           "resolvedByName",
+          "weddingBlocked",
           "entityType",
           "entityId"
         ]

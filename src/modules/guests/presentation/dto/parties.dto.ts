@@ -296,7 +296,7 @@ export class PartyGuestResponse {
 }
 
 export class PartyLinkResponse {
-  /** <SITE_URL>/<slug>/grupo/<token>; nulo enquanto o casamento não tem endereço. */
+  /** <SITE_URL>/<slug>/grupo/<token>; nulo enquanto o casamento não tem endereço e no Ver como o casal. */
   @ApiProperty({ type: String, nullable: true }) url: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) regeneratedAt: string | null;
 }

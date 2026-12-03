@@ -25,6 +25,8 @@ export async function createTestApp({
     siteOrigin: moduleRef.get(AppConfigService).siteOrigin,
     trustProxyHops: moduleRef.get(AppConfigService).get({ key: 'TRUST_PROXY_HOPS' }),
   });
-  await app.init();
+  // Já escutando: sem isso o supertest abre e fecha uma porta a cada pedido, e a
+  // suíte completa dava EADDRINUSE e EADDRNOTAVAIL.
+  await app.listen(0);
   return app;
 }

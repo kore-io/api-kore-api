@@ -40,8 +40,16 @@ export interface AdminSearchReferrer {
   id: string;
   kind: 'planner' | 'seller';
   name: string;
+  email: string;
   referralCode: string;
   status: string;
+}
+
+/** Uma pessoa do filtro Usuário do Log (decisão 415(3)): sem o papel, que depende da linha. */
+export interface AdminLogActorOption {
+  userId: string;
+  name: string | null;
+  email: string;
 }
 
 export interface AdminSearchResult {
@@ -53,6 +61,8 @@ export interface AdminLogQuery {
   action?: string;
   userId?: string;
   weddingId?: string;
+  /** Kore (automático): as linhas sem pessoa (decisão 415(3)). */
+  actorKind?: 'system';
   from: Date;
   to: Date;
   page: number;
@@ -104,8 +114,11 @@ export interface AdminAlertRow {
   userId: string | null;
   /** A pessoa do alerta de usuário (o nome e o e-mail, para a tela 19). */
   user: { name: string | null; email: string | null } | null;
+  /** Falso sem casamento: o app não oferece Bloquear num já bloqueado. */
+  weddingBlocked: boolean;
   entityType: string;
   entityId: string;
+  /** O gravado (ids e valores) mais o que se lê na hora: nomes e códigos (decisão 415(8)). */
   data: unknown;
   resolvedAt: Date | null;
   resolvedByName: string | null;
@@ -116,6 +129,11 @@ export interface AdminInsightsReader {
   overview(input: { role: StaffRole; now: Date }): Promise<AdminOverview>;
   search(input: { term: string }): Promise<AdminSearchResult>;
   logs(input: AdminLogQuery): Promise<Page<AdminLogRow>>;
+  /** Quem agiu em alguma linha fora dos prefixos escondidos e bate com o termo. */
+  logActors(input: {
+    term: string;
+    hiddenActionPrefixes: string[];
+  }): Promise<{ items: AdminLogActorOption[]; total: number }>;
   alerts(input: {
     status: 'open' | 'resolved';
     types: string[];

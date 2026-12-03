@@ -5,6 +5,7 @@ import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import type {
   AdminAlertRow,
   AdminInsightsReader,
+  AdminLogActorOption,
   AdminLogQuery,
   AdminLogRow,
   AdminOverview,
@@ -13,6 +14,7 @@ import type {
 } from '@/modules/backoffice/application/ports/admin-insights.reader.port';
 import type { Page } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
 import { MONEY_ALERT_TYPES, type StaffRole } from '@/modules/backoffice/domain/staff';
+import { loadAlertDetails } from './alert-details';
 import { loadLogActors } from './log-actors';
 import { ROW_SELECT, toRow } from './prisma-admin-weddings.reader';
 
@@ -20,6 +22,7 @@ const TZ = 'America/Sao_Paulo';
 const LOG_PAGE_SIZE = 50;
 const ALERT_PAGE_SIZE = 50;
 const SEARCH_LIMIT = 10;
+const ACTOR_SEARCH_LIMIT = 25;
 const IP_HASH_SHORT = 8;
 
 const firstName = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] ?? '';
@@ -172,7 +175,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
           kind: true,
           status: true,
           referralCode: true,
-          user: { select: { name: true } },
+          user: { select: { name: true, email: true } },
           planner: { select: { creditName: true } },
         },
       }),
@@ -183,6 +186,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
         id: referrer.id,
         kind: referrer.kind,
         name: referrer.planner?.creditName ?? referrer.user.name ?? '',
+        email: referrer.user.email,
         referralCode: referrer.referralCode,
         status: referrer.status,
       })),
@@ -194,6 +198,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
       createdAt: { gte: query.from, lte: query.to },
       ...(query.action ? { action: query.action } : {}),
       ...(query.userId ? { actorUserId: query.userId } : {}),
+      ...(query.actorKind ? { actorKind: query.actorKind } : {}),
       ...(query.weddingId ? { weddingId: query.weddingId } : {}),
       ...(query.hiddenActionPrefixes?.length
         ? { NOT: query.hiddenActionPrefixes.map((prefix) => ({ action: { startsWith: prefix } })) }
@@ -228,6 +233,37 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
       page: query.page,
       pageSize: LOG_PAGE_SIZE,
       total,
+    };
+  }
+
+  /**
+   * Nome ou e-mail, entre quem agiu em ao menos uma linha fora dos prefixos
+   * escondidos: o suporte não descobre aqui quem só agiu no que ele não lê
+   * (decisão 415(3)). O convidado não tem `actor_user_id` (338(8)).
+   */
+  async logActors({
+    term,
+    hiddenActionPrefixes,
+  }: {
+    term: string;
+    hiddenActionPrefixes: string[];
+  }): Promise<{ items: AdminLogActorOption[]; total: number }> {
+    const pattern = `%${escapeLike(term)}%`;
+    const rows = await this.db.$queryRaw<(AdminLogActorOption & { total: bigint })[]>`
+      SELECT u.id::text AS "userId", u.name, u.email::text AS email, count(*) OVER () AS total
+      FROM users u
+      WHERE (u.name ILIKE ${pattern} OR u.email::text ILIKE ${pattern})
+        AND EXISTS (
+          SELECT 1 FROM application_logs l
+          WHERE l.actor_user_id = u.id
+            AND NOT EXISTS (
+              SELECT 1 FROM unnest(${hiddenActionPrefixes}::text[]) AS hidden(prefix)
+              WHERE starts_with(l.action, hidden.prefix)))
+      ORDER BY u.name NULLS LAST, u.email, u.id
+      LIMIT ${ACTOR_SEARCH_LIMIT}`;
+    return {
+      items: rows.map(({ userId, name, email }) => ({ userId, name, email })),
+      total: num(rows[0]?.total),
     };
   }
 
@@ -276,6 +312,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
       ]);
     const resolverName = new Map(resolvers.map((user) => [user.id, user.name] as const));
     const userOf = new Map(resolvers.map((user) => [user.id, user] as const));
+    const details = await loadAlertDetails({ db: this.db, rows, weddingIds });
     return {
       items: rows.map((row) => ({
         id: row.id,
@@ -292,9 +329,10 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
               email: userOf.get(row.userId)?.email ?? null,
             }
           : null,
+        weddingBlocked: details.blocked(row.weddingId),
         entityType: row.entityType,
         entityId: row.entityId,
-        data: row.data,
+        data: details.dataOf(row),
         resolvedAt: row.resolvedAt,
         resolvedByName: row.resolvedByUserId
           ? (resolverName.get(row.resolvedByUserId) ?? null)
