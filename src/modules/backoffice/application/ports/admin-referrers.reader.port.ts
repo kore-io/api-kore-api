@@ -16,8 +16,11 @@ export interface AdminReferrerBalances {
   pendingCents: number;
   /** Já recebido. */
   receivedCents: number;
-  /** "(R$ 158,04 em repasse)": o que está num repasse ainda não pago. */
-  inPayoutCents: number;
+  /**
+   * "(R$ 158,04 em repasse)": o que está num repasse ainda não pago. Só para o
+   * Admin (decisões 69 e 423(1)).
+   */
+  inPayoutCents?: number;
 }
 
 /** Uma linha da lista de Cerimonialistas (Backoffice - cobrança RN08; Penpot 11). */
@@ -80,6 +83,13 @@ export type AdminReferrerStatementEntry =
       /** "Ana & Marcos"; nulo com o casamento apagado ou sem os nomes. */
       coupleNames: string | null;
       paymentKind: 'publication' | 'extension';
+      /** Os meses que o pagamento cobre ("Extensão (3 meses)"; decisão 423(2)). */
+      monthsCovered: number;
+      paymentId: string;
+      /** "P-0431". */
+      paymentCode: string;
+      /** O casamento está bloqueado agora, para o aviso do Dialog (decisão 423(12)). */
+      weddingBlocked: boolean;
       baseAmountCents: number;
       ratePercent: number;
       amountCents: number;

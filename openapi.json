@@ -30207,15 +30207,14 @@
           },
           "inPayoutCents": {
             "type": "number",
-            "description": "\"(R$ 158,04 em repasse)\": num repasse solicitado, retido ou em processamento.",
+            "description": "\"(R$ 158,04 em repasse)\": num repasse solicitado, retido ou em\nprocessamento. O servidor omite para o suporte (decisões 69 e 423(1)).",
             "example": 15804
           }
         },
         "required": [
           "availableCents",
           "pendingCents",
-          "receivedCents",
-          "inPayoutCents"
+          "receivedCents"
         ]
       },
       "AdminReferrerRowResponse": {
@@ -30560,6 +30559,26 @@
             ],
             "type": "string"
           },
+          "monthsCovered": {
+            "type": "number",
+            "nullable": true,
+            "description": "Os meses que o pagamento cobre (\"Extensão (3 meses)\")."
+          },
+          "paymentId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "paymentCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "P-0431"
+          },
+          "weddingBlocked": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "O estado atual do casamento: o Dialog avisa antes do pedido (decisão 423(12))."
+          },
           "baseAmountCents": {
             "type": "number",
             "nullable": true,
@@ -30640,6 +30659,10 @@
           "weddingId",
           "coupleNames",
           "paymentKind",
+          "monthsCovered",
+          "paymentId",
+          "paymentCode",
+          "weddingBlocked",
           "baseAmountCents",
           "ratePercent",
           "status",

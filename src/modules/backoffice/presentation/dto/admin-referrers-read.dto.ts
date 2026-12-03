@@ -85,8 +85,11 @@ class AdminReferrerBalancesResponse {
   @ApiProperty({ example: 1740 }) pendingCents: number;
   /** Já recebido. */
   @ApiProperty({ example: 6742 }) receivedCents: number;
-  /** "(R$ 158,04 em repasse)": num repasse solicitado, retido ou em processamento. */
-  @ApiProperty({ example: 15804 }) inPayoutCents: number;
+  /**
+   * "(R$ 158,04 em repasse)": num repasse solicitado, retido ou em
+   * processamento. O servidor omite para o suporte (decisões 69 e 423(1)).
+   */
+  @ApiProperty({ example: 15804, required: false }) inPayoutCents?: number;
 }
 
 export class AdminReferrerRowResponse {
@@ -181,6 +184,12 @@ class AdminReferrerStatementEntryResponse {
   @ApiProperty({ type: String, nullable: true }) coupleNames: string | null;
   @ApiProperty({ enum: ['publication', 'extension'], nullable: true })
   paymentKind: 'publication' | 'extension' | null;
+  /** Os meses que o pagamento cobre ("Extensão (3 meses)"). */
+  @ApiProperty({ type: Number, nullable: true }) monthsCovered: number | null;
+  @ApiProperty({ type: String, nullable: true, format: 'uuid' }) paymentId: string | null;
+  @ApiProperty({ type: String, nullable: true, example: 'P-0431' }) paymentCode: string | null;
+  /** O estado atual do casamento: o Dialog avisa antes do pedido (decisão 423(12)). */
+  @ApiProperty({ type: Boolean, nullable: true }) weddingBlocked: boolean | null;
   /** O pago sem os juros do cartão. */
   @ApiProperty({ type: Number, nullable: true }) baseAmountCents: number | null;
   @ApiProperty({ type: Number, nullable: true }) ratePercent: number | null;
@@ -223,6 +232,10 @@ class AdminReferrerStatementEntryResponse {
         weddingId: entry.weddingId,
         coupleNames: entry.coupleNames,
         paymentKind: entry.paymentKind,
+        monthsCovered: entry.monthsCovered,
+        paymentId: entry.paymentId,
+        paymentCode: entry.paymentCode,
+        weddingBlocked: entry.weddingBlocked,
         baseAmountCents: entry.baseAmountCents,
         ratePercent: entry.ratePercent,
         status: entry.status,
@@ -239,6 +252,10 @@ class AdminReferrerStatementEntryResponse {
       weddingId: null,
       coupleNames: null,
       paymentKind: null,
+      monthsCovered: null,
+      paymentId: null,
+      paymentCode: null,
+      weddingBlocked: null,
       baseAmountCents: null,
       ratePercent: null,
       status: null,
