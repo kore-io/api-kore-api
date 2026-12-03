@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@/generated/prisma/client';
+import { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import type {
   AdminPaymentDetail,
@@ -26,6 +26,8 @@ const ROW_SELECT = {
   status: true,
   appliedAt: true,
   refundOrigin: true,
+  installments: true,
+  monthsCovered: true,
   createdAt: true,
   paidAt: true,
   wedding: {
@@ -48,6 +50,8 @@ function toRow(payment: RowSource): AdminPaymentRow {
     status: payment.status,
     applied: payment.appliedAt !== null,
     refundOrigin: payment.refundOrigin,
+    installments: payment.installments,
+    monthsCovered: payment.monthsCovered,
     createdAt: payment.createdAt,
     paidAt: payment.paidAt,
   };
@@ -63,31 +67,45 @@ const referrerName = (referrer: {
 export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
   constructor(private readonly db: BackofficePrismaService) {}
 
+  /**
+   * O período e a ordem pela mesma data: a do pagamento, ou a da criação sem
+   * pagamento (RN03; decisão 419(2)), com o id no desempate. Em SQL porque o
+   * Prisma não ordena por expressão; o índice é o idx_payments_effective_date.
+   */
   async list(query: AdminPaymentQuery): Promise<Page<AdminPaymentRow>> {
-    const where: Prisma.PaymentWhereInput = {
-      ...(query.status ? { status: query.status } : {}),
-      ...(query.kind ? { kind: query.kind } : {}),
-      ...(query.method ? { method: query.method } : {}),
-      ...(query.from || query.to
-        ? {
-            createdAt: {
-              ...(query.from ? { gte: query.from } : {}),
-              ...(query.to ? { lte: query.to } : {}),
-            },
-          }
-        : {}),
-    };
-    const [total, payments] = await Promise.all([
-      this.db.payment.count({ where }),
-      this.db.payment.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (query.page - 1) * PAGE_SIZE,
-        take: PAGE_SIZE,
-        select: ROW_SELECT,
-      }),
+    const date = Prisma.sql`COALESCE(paid_at, created_at)`;
+    const filters = [
+      Prisma.sql`TRUE`,
+      ...(query.status ? [Prisma.sql`status = ${query.status}::payment_status`] : []),
+      ...(query.kind ? [Prisma.sql`kind = ${query.kind}::payment_kind`] : []),
+      ...(query.method ? [Prisma.sql`method = ${query.method}::payment_method`] : []),
+      ...(query.from ? [Prisma.sql`${date} >= ${query.from}::timestamptz`] : []),
+      ...(query.to ? [Prisma.sql`${date} <= ${query.to}::timestamptz`] : []),
+    ];
+    const where = Prisma.join(filters, ' AND ');
+    const [[{ total }], ordered] = await Promise.all([
+      this.db.$queryRaw<[{ total: number }]>`
+        SELECT count(*)::int AS total FROM payments WHERE ${where}`,
+      this.db.$queryRaw<{ id: string }[]>`
+        SELECT id FROM payments WHERE ${where}
+        ORDER BY ${date} DESC, id DESC
+        LIMIT ${PAGE_SIZE} OFFSET ${(query.page - 1) * PAGE_SIZE}`,
     ]);
-    return { items: payments.map(toRow), page: query.page, pageSize: PAGE_SIZE, total };
+    const ids = ordered.map(({ id }) => id);
+    const payments = await this.db.payment.findMany({
+      where: { id: { in: ids } },
+      select: ROW_SELECT,
+    });
+    const byId = new Map(payments.map((payment) => [payment.id, payment]));
+    return {
+      items: ids.flatMap((id) => {
+        const payment = byId.get(id);
+        return payment ? [toRow(payment)] : [];
+      }),
+      page: query.page,
+      pageSize: PAGE_SIZE,
+      total,
+    };
   }
 
   async detail({ paymentId }: { paymentId: string }): Promise<AdminPaymentDetail | null> {
@@ -95,8 +113,6 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       where: { id: paymentId },
       select: {
         ...ROW_SELECT,
-        installments: true,
-        monthsCovered: true,
         periodStart: true,
         periodEnd: true,
         activationListCents: true,
@@ -168,8 +184,6 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
     const referrer = payment.commission?.referrer ?? payment.wedding.referrer;
     return {
       ...toRow(payment),
-      installments: payment.installments,
-      monthsCovered: payment.monthsCovered,
       periodStart: day(payment.periodStart) ?? '',
       periodEnd: day(payment.periodEnd) ?? '',
       activationListCents: payment.activationListCents,
@@ -214,7 +228,6 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       orderBy: [{ paidAt: 'asc' }, { shortCode: 'asc' }],
       select: {
         ...ROW_SELECT,
-        installments: true,
         installmentInterestCents: true,
         gatewayFeeCents: true,
         netCents: true,

@@ -20,7 +20,7 @@ export interface AdminPaymentQuery {
   status?: AdminPaymentStatus;
   kind?: 'publication' | 'extension';
   method?: 'pix' | 'card';
-  /** Pelo pagamento (ou a criação, sem pagamento). */
+  /** Pelo pagamento (ou a criação, sem pagamento); a lista é ordenada pela mesma data. */
   from?: Date;
   to?: Date;
   page: number;
@@ -39,13 +39,14 @@ export interface AdminPaymentRow {
   /** Recebido e não aplicado (o pagamento sem destino, Publicar e pagar RN08). */
   applied: boolean;
   refundOrigin: string | null;
+  installments: number;
+  /** Os meses que o pagamento cobre ("Extensão (3 meses)"; decisão 419(1)). */
+  monthsCovered: number;
   createdAt: Date;
   paidAt: Date | null;
 }
 
 export interface AdminPaymentDetail extends AdminPaymentRow {
-  installments: number;
-  monthsCovered: number;
   periodStart: string;
   periodEnd: string;
   activationListCents: number;
