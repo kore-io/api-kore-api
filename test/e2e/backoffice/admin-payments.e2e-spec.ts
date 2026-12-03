@@ -570,14 +570,26 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
     expect(lines[0].split(',')[13]).toBe('nao');
   });
 
+  /** Um maio sem pagamento: o banco de teste guarda os das rodadas anteriores. */
+  async function emptyMay() {
+    for (;;) {
+      const year = 2100 + randomInt(700);
+      const start = new Date(`${year}-05-01T00:00:00-03:00`);
+      const next = new Date(`${year}-06-01T00:00:00-03:00`);
+      const range = { gte: start, lt: next };
+      const used = await db.payment.count({
+        where: { OR: [{ paidAt: range }, { paidAt: null, createdAt: range }] },
+      });
+      if (used === 0) return { start, next };
+    }
+  }
+
   /**
    * Um mês só do caso, num ano distante (o kore_test é compartilhado), com as
    * bordas em Brasília; e cópias canceladas de um pagamento, com as datas dadas.
    */
   async function ownMonth() {
-    const year = 2100 + randomInt(700);
-    const start = new Date(`${year}-05-01T00:00:00-03:00`);
-    const next = new Date(`${year}-06-01T00:00:00-03:00`);
+    const { start, next } = await emptyMay();
     const { paymentId } = await paid();
     const base = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
     const copy = async (dates: { createdAt: Date; paidAt: Date | null }) => {
