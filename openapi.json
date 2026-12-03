@@ -26924,6 +26924,132 @@
           "deadline"
         ]
       },
+      "RefundPreviewItemResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "P-0431"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "publication",
+              "extension"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "pix",
+              "card"
+            ]
+          },
+          "monthsCovered": {
+            "type": "number"
+          },
+          "amountCents": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "kind",
+          "method",
+          "monthsCovered",
+          "amountCents"
+        ]
+      },
+      "RefundPreviewCommissionResponse": {
+        "type": "object",
+        "properties": {
+          "referrerName": {
+            "type": "string"
+          },
+          "totalCents": {
+            "type": "number"
+          },
+          "paidCents": {
+            "type": "number",
+            "description": "O que já saiu num repasse (pago ou em processamento) e vira ajuste negativo."
+          }
+        },
+        "required": [
+          "referrerName",
+          "totalCents",
+          "paidCents"
+        ]
+      },
+      "RefundPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "O pagamento e, na publicação, as extensões que vão junto.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundPreviewItemResponse"
+            }
+          },
+          "commissions": {
+            "description": "Uma linha por indicador.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundPreviewCommissionResponse"
+            }
+          },
+          "endDateAfter": {
+            "type": "string",
+            "nullable": true,
+            "description": "Para onde a saída do ar volta; só no reembolso de extensão.",
+            "example": "2026-09-18"
+          },
+          "totalCents": {
+            "type": "number",
+            "description": "O que volta a quem pagou: o recebido pelo gateway (decisão 427)."
+          }
+        },
+        "required": [
+          "items",
+          "commissions",
+          "endDateAfter",
+          "totalCents"
+        ]
+      },
+      "RefundBlockResponse": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "disputed",
+              "already_requested",
+              "later_courtesy",
+              "not_last_extension"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "nullable": true,
+            "description": "O prazo da defesa, ou o dia do pedido; nulo nos outros motivos.",
+            "example": "2026-11-16"
+          }
+        },
+        "required": [
+          "reason",
+          "date"
+        ]
+      },
+      "PaymentMismatchResponse": {
+        "type": "object",
+        "properties": {
+          "receivedCents": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "receivedCents"
+        ]
+      },
       "AdminPaymentDetailResponse": {
         "type": "object",
         "properties": {
@@ -27028,6 +27154,36 @@
           "dispute": {
             "$ref": "#/components/schemas/AdminPaymentDisputeResponse"
           },
+          "refundPreview": {
+            "nullable": true,
+            "description": "O que o Reembolsar faria; nulo quando não há o que reembolsar agora (420(1)).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RefundPreviewResponse"
+              }
+            ]
+          },
+          "refundBlock": {
+            "nullable": true,
+            "description": "Por que o Reembolsar está desabilitado (420(2)).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RefundBlockResponse"
+              }
+            ]
+          },
+          "mismatch": {
+            "nullable": true,
+            "description": "O valor menor recebido e não aplicado, com o alerta aberto (420(3)).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMismatchResponse"
+              }
+            ]
+          },
           "periodStart": {
             "type": "string"
           },
@@ -27094,6 +27250,9 @@
           "commission",
           "refund",
           "dispute",
+          "refundPreview",
+          "refundBlock",
+          "mismatch",
           "periodStart",
           "periodEnd",
           "activationListCents",

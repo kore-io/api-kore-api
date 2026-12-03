@@ -8,6 +8,7 @@ import type {
   AdminPaymentsReader,
 } from '@/modules/backoffice/application/ports/admin-payments.reader.port';
 import type { Page } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
+import type { WeddingRefundState } from '@/modules/billing/domain/refunds/refund-preview';
 import type { PaymentsCsvRow } from '@/modules/backoffice/domain/payments-csv';
 
 const PAGE_SIZE = 50;
@@ -217,6 +218,104 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
         outsideGateway: payment.refundedOutsideGateway,
       },
       dispute: { disputedAt: payment.disputedAt, deadline: day(payment.disputeDeadline) },
+    };
+  }
+
+  async refundState({ weddingId }: { weddingId: string }): Promise<WeddingRefundState> {
+    const wedding = await this.db.wedding.findUniqueOrThrow({
+      where: { id: weddingId },
+      select: {
+        timezone: true,
+        endDate: true,
+        courtesyExtensions: { select: { periodStart: true } },
+        payments: {
+          select: {
+            id: true,
+            shortCode: true,
+            kind: true,
+            status: true,
+            method: true,
+            monthsCovered: true,
+            amountCents: true,
+            appliedAt: true,
+            paidAt: true,
+            periodStart: true,
+            periodEnd: true,
+            previousEndDate: true,
+            refundRequestedAt: true,
+            disputeDeadline: true,
+            commission: {
+              select: {
+                referrerId: true,
+                amountCents: true,
+                status: true,
+                payout: { select: { status: true } },
+                adjustments: {
+                  where: { reason: { in: ['refund', 'chargeback'] } },
+                  select: { id: true },
+                },
+                referrer: {
+                  select: {
+                    user: { select: { name: true } },
+                    planner: { select: { creditName: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const alerts = await this.db.alert.findMany({
+      where: {
+        type: 'gateway_amount_mismatch',
+        entityType: 'payment',
+        entityId: { in: wedding.payments.map((payment) => payment.id) },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { entityId: true, status: true, data: true },
+    });
+    return {
+      timezone: wedding.timezone,
+      endDate: day(wedding.endDate),
+      courtesyPeriodStarts: wedding.courtesyExtensions.map((c) => day(c.periodStart) ?? ''),
+      payments: wedding.payments.map((payment) => ({
+        id: payment.id,
+        code: paymentCode(payment.shortCode),
+        kind: payment.kind,
+        status: payment.status,
+        method: payment.method,
+        monthsCovered: payment.monthsCovered,
+        amountCents: payment.amountCents,
+        appliedAt: payment.appliedAt,
+        paidAt: payment.paidAt,
+        periodStart: day(payment.periodStart) ?? '',
+        periodEnd: day(payment.periodEnd) ?? '',
+        previousEndDate: day(payment.previousEndDate),
+        refundRequestedAt: payment.refundRequestedAt,
+        disputeDeadline: day(payment.disputeDeadline),
+      })),
+      commissions: wedding.payments.flatMap(({ id, commission }) =>
+        commission
+          ? [
+              {
+                paymentId: id,
+                referrerId: commission.referrerId,
+                referrerName: referrerName(commission.referrer),
+                amountCents: commission.amountCents,
+                status: commission.status,
+                payoutStatus: commission.payout?.status ?? null,
+                adjusted: commission.adjustments.length > 0,
+              },
+            ]
+          : [],
+      ),
+      mismatches: alerts.flatMap(({ entityId, status, data }) => {
+        const received = (data as { chargedCents?: unknown } | null)?.chargedCents;
+        return typeof received === 'number'
+          ? [{ paymentId: entityId, receivedCents: received, open: status === 'open' }]
+          : [];
+      }),
     };
   }
 
