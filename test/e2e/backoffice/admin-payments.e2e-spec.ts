@@ -572,7 +572,7 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
 
   /** Um maio sem pagamento: o banco de teste guarda os das rodadas anteriores. */
   async function emptyMay() {
-    for (;;) {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
       const year = 2100 + randomInt(700);
       const start = new Date(`${year}-05-01T00:00:00-03:00`);
       const next = new Date(`${year}-06-01T00:00:00-03:00`);
@@ -582,6 +582,7 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
       });
       if (used === 0) return { start, next };
     }
+    throw new Error('nenhum maio vazio em 50 sorteios: apague os pagamentos do banco de teste');
   }
 
   /**
@@ -645,6 +646,8 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
       expect(month.items.map((item) => item.id)).not.toContain(id);
   });
 
+  // Prova que as páginas não repetem nem pulam, não que a ordem pelo id vem da
+  // consulta: sem o `id DESC`, o índice da data efetiva devolve a mesma ordem.
   it('RN03 (decisão 419) - na mesma data o id desempata, e as páginas não repetem nem pulam', async () => {
     const admin = await staffUser({ app, role: 'admin' });
     const { start, next, copy } = await ownMonth();
