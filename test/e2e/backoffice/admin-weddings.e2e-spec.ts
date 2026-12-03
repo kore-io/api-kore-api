@@ -389,7 +389,7 @@ describe('Backoffice: acesso e casamentos (Backoffice - acesso RN01, RN02, RN05 
       });
     });
 
-    it('decisão 415(6) - o previousStatus do rascunho e do rascunho com Pix pendente (Aguardando pagamento)', async () => {
+    it('decisão 415(6) - o previousStatus do rascunho, do rascunho com Pix pendente (Aguardando pagamento) e do publicado com extensão pendente', async () => {
       const support = await staffUser({ app, role: 'support' });
       const juliana = await referrer();
       const previousStatusOf = async (weddingId: string) => {
@@ -416,6 +416,20 @@ describe('Backoffice: acesso e casamentos (Backoffice - acesso RN01, RN02, RN05 
         201,
       );
       expect(await previousStatusOf(waiting.weddingId)).toBe('awaiting_payment');
+
+      // O Pix pendente de extensão não tira o publicado do ar: o status é o dele.
+      const extending = await referredWedding({ referrerId: juliana.id, publish: true });
+      expectStatus(
+        await payForExtension({
+          app,
+          cookie: extending.ana.cookie,
+          weddingId: extending.weddingId,
+          endDate: addMonths({ day: endDate, months: 2 }),
+          method: 'pix',
+        }),
+        201,
+      );
+      expect(await previousStatusOf(extending.weddingId)).toBe('published');
     });
   });
 });
