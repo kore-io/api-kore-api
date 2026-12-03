@@ -270,7 +270,7 @@ const greeting = (firstName: string | null): EmailBlock => ({
   text: firstName ? `Olá, ${firstName}.` : 'Olá!',
 });
 const paragraph = (text: string): EmailBlock => ({ kind: 'paragraph', text });
-/** "e mais 3 presentes." (decisão 409(1); texto provisório, a Pena confirma). */
+/** "e mais 3 presentes." (decisão 409(1)). */
 export const omittedLine = ({ omitted }: { omitted: number }): string =>
   `e mais ${omitted} ${omitted === 1 ? 'presente' : 'presentes'}.`;
 const giftBlocks = (gifts: readonly EmailGift[], omitted = 0): EmailBlock[] => [
