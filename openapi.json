@@ -10728,6 +10728,7 @@
             "name": "from",
             "required": false,
             "in": "query",
+            "description": "O período, pela data do pagamento (ou da criação, sem pagamento), com as\nduas pontas dentro; a lista vem ordenada pela mesma data, da mais nova.",
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -26768,6 +26769,13 @@
           "applied": {
             "type": "boolean",
             "description": "Pago e não aplicado: o pagamento sem destino, com o estorno automático."
+          },
+          "installments": {
+            "type": "number"
+          },
+          "monthsCovered": {
+            "type": "number",
+            "description": "Os meses que o pagamento cobre (\"Extensão (3 meses)\")."
           }
         },
         "required": [
@@ -26782,7 +26790,9 @@
           "createdAt",
           "paidAt",
           "amountCents",
-          "applied"
+          "applied",
+          "installments",
+          "monthsCovered"
         ]
       },
       "AdminPaymentsResponse": {
@@ -27018,12 +27028,6 @@
           "dispute": {
             "$ref": "#/components/schemas/AdminPaymentDisputeResponse"
           },
-          "installments": {
-            "type": "number"
-          },
-          "monthsCovered": {
-            "type": "number"
-          },
           "periodStart": {
             "type": "string"
           },
@@ -27061,6 +27065,13 @@
           "applied": {
             "type": "boolean",
             "description": "Pago e não aplicado: o pagamento sem destino, com o estorno automático."
+          },
+          "installments": {
+            "type": "number"
+          },
+          "monthsCovered": {
+            "type": "number",
+            "description": "Os meses que o pagamento cobre (\"Extensão (3 meses)\")."
           }
         },
         "required": [
@@ -27083,8 +27094,6 @@
           "commission",
           "refund",
           "dispute",
-          "installments",
-          "monthsCovered",
           "periodStart",
           "periodEnd",
           "activationListCents",
@@ -27096,7 +27105,9 @@
           "payerTaxIdLast4",
           "pastGatewayWindow",
           "amountCents",
-          "applied"
+          "applied",
+          "installments",
+          "monthsCovered"
         ]
       },
       "AdminRefundBody": {

@@ -34,6 +34,10 @@ export class AdminPaymentsQuery {
   @IsIn(['pix', 'card'])
   method?: 'pix' | 'card';
 
+  /**
+   * O período, pela data do pagamento (ou da criação, sem pagamento), com as
+   * duas pontas dentro; a lista vem ordenada pela mesma data, da mais nova.
+   */
   @ApiProperty({ required: false, format: 'date-time' })
   @IsOptional()
   @Type(() => Date)
@@ -105,6 +109,9 @@ export class AdminPaymentRowResponse {
   /** Pago e não aplicado: o pagamento sem destino, com o estorno automático. */
   applied: boolean;
   @ApiProperty({ type: String, nullable: true }) refundOrigin: string | null;
+  installments: number;
+  /** Os meses que o pagamento cobre ("Extensão (3 meses)"). */
+  monthsCovered: number;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) paidAt: string | null;
 
@@ -155,8 +162,6 @@ class AdminPaymentDisputeResponse {
 
 /** O detalhe do pagamento (RN04). */
 export class AdminPaymentDetailResponse extends AdminPaymentRowResponse {
-  installments: number;
-  monthsCovered: number;
   periodStart: string;
   periodEnd: string;
   activationListCents: number;
