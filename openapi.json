@@ -19111,7 +19111,7 @@
           "url": {
             "type": "string",
             "nullable": true,
-            "description": "<SITE_URL>/<slug>/grupo/<token>; nulo enquanto o casamento não tem endereço."
+            "description": "<SITE_URL>/<slug>/grupo/<token>; nulo enquanto o casamento não tem endereço e no Ver como o casal."
           },
           "regeneratedAt": {
             "type": "string",
