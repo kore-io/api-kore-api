@@ -209,7 +209,10 @@ export class AdminPaymentsController {
     }
   }
 
-  /** Tentar o estorno de novo (RN11, o estorno que falhou). */
+  /**
+   * Tentar o estorno de novo (RN11, o estorno que falhou): o motivo é
+   * opcional; `refunded` quando o gateway já tinha estornado (decisão 420(4) e (5)).
+   */
   @Post(':id/refund/retry')
   @OwnTransactions()
   @HttpCode(HttpStatus.ACCEPTED)
@@ -224,16 +227,16 @@ export class AdminPaymentsController {
   async retryRefund(
     @CurrentStaff() staff: StaffMember,
     @Param('id', paymentIdPipe) paymentId: string,
-    @Body() body: AdminReasonBody,
+    @Body() body: AdminRefundBody,
   ): Promise<AdminPaymentActionResponse> {
     try {
-      await this.actions.retryRefund({
+      const status = await this.actions.retryRefund({
         paymentId,
         adminUserId: staff.userId,
-        reason: body.reason,
+        reason: body.reason || null,
         now: new Date(),
       });
-      return { status: 'refund_retried' };
+      return { status };
     } catch (error) {
       throw toHttpError(error);
     }

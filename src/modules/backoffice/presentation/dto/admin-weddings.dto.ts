@@ -42,6 +42,7 @@ import {
   type AdminWeddingTab,
 } from '@/modules/backoffice/application/admin-weddings.use-cases';
 import { AdminLogActorResponse } from './admin-log-actor.dto';
+import { RefundBlockResponse } from './refund-block.dto';
 
 class PageQuery {
   /** A página, a partir de 1. */
@@ -374,6 +375,15 @@ class AdminWeddingPaymentResponse {
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) paidAt: string | null;
   @ApiProperty({ type: AdminWeddingPaymentCommissionResponse, nullable: true })
   commission: AdminWeddingPaymentCommissionResponse | null;
+  installments: number;
+  /** A parcela ("Cartão 2x de R$ 168,55"); a sobra dos centavos vai na primeira. */
+  installmentCents: number;
+  /** Os meses que o pagamento cobre. */
+  monthsCovered: number;
+  /** O detalhe do pagamento traria o refundPreview: há o botão Reembolsar. */
+  refundable: boolean;
+  @ApiProperty({ type: RefundBlockResponse, nullable: true })
+  refundBlock: RefundBlockResponse | null;
 }
 
 class AdminWeddingCourtesyResponse {
@@ -385,9 +395,24 @@ class AdminWeddingCourtesyResponse {
   newEndDate: string;
 }
 
+class CourtesyOptionResponse {
+  months: number;
+  @ApiProperty({ example: '2027-05-14' }) newEndDate: string;
+}
+
+class CourtesyOptionsResponse {
+  /** Só as quantidades de meses que cabem no limite. */
+  @ApiProperty({ type: [CourtesyOptionResponse] }) options: CourtesyOptionResponse[];
+  /** 12 meses depois do casamento. */
+  @ApiProperty({ example: '2027-11-14' }) maxEndDate: string;
+}
+
 class AdminWeddingBillingResponse {
   @ApiProperty({ type: [AdminWeddingPaymentResponse] }) payments: AdminWeddingPaymentResponse[];
   @ApiProperty({ type: [AdminWeddingCourtesyResponse] }) courtesies: AdminWeddingCourtesyResponse[];
+  /** Nulo quando o casamento não aceita cortesia (420(7)). */
+  @ApiProperty({ type: CourtesyOptionsResponse, nullable: true })
+  courtesy: CourtesyOptionsResponse | null;
 }
 
 /** O detalhe por aba (`?tab=`): só a aba pedida vem preenchida. */
@@ -439,6 +464,7 @@ export class AdminWeddingDetailResponse {
               ...courtesy,
               createdAt: courtesy.createdAt.toISOString(),
             })),
+            courtesy: detail.billing.courtesy,
           },
         };
     }

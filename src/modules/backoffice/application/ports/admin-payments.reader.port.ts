@@ -90,6 +90,13 @@ export interface AdminPaymentsReader {
   exportRows(input: { from: Date; to: Date }): Promise<PaymentsCsvRow[]>;
   /** A aba Cobrança do casamento: os pagamentos (com a comissão) e as cortesias. */
   ofWedding(input: { weddingId: string }): Promise<{
+    /** O que a cortesia olha (decisão 420(7)). */
+    wedding: {
+      status: string;
+      endDate: string | null;
+      eventDate: string | null;
+      timezone: string | null;
+    };
     payments: (AdminPaymentRow & {
       commission: { amountCents: number; status: string; referrerName: string } | null;
     })[];

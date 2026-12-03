@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
-import { localDate } from '@/shared/kernel/time/local-date';
 import { WeddingNotFoundError } from '@/modules/access/domain/access.errors';
 import { endDateRange } from '@/modules/site/domain/publication';
 import {
@@ -8,6 +7,7 @@ import {
   NotPublishedError,
 } from '@/modules/billing/domain/billing.errors';
 import { addMonths } from '@/modules/billing/domain/payments/pricing';
+import { courtesyStart } from '@/modules/billing/domain/wedding-lifecycle/courtesy';
 import {
   ADMIN_BILLING_STORE,
   type AdminBillingStore,
@@ -17,7 +17,6 @@ import {
   type RefundQueue,
 } from '@/modules/billing/application/ports/refund-queue.port';
 
-const EXTENDABLE = ['published', 'post_event', 'grace', 'expired'];
 const day = (value: Date | null) => (value ? value.toISOString().slice(0, 10) : null);
 
 /**
@@ -54,12 +53,18 @@ export class ExtendAsCourtesy {
     return this.transaction.run(async () => {
       const wedding = await this.store.lockWeddingForCourtesy({ weddingId });
       if (!wedding) throw new WeddingNotFoundError();
-      const previousEndDate = day(wedding.endDate);
-      if (!EXTENDABLE.includes(wedding.status) || !previousEndDate) throw new NotPublishedError();
-      const today = localDate({ at: now, timezone: wedding.timezone });
-      const from = wedding.status === 'expired' ? today : previousEndDate;
+      const eventDate = day(wedding.eventDate);
+      const start = courtesyStart({
+        status: wedding.status,
+        endDate: day(wedding.endDate),
+        eventDate,
+        timezone: wedding.timezone,
+        now,
+      });
+      if (!start) throw new NotPublishedError();
+      const { previousEndDate, from } = start;
       const newEndDate = addMonths({ day: from, months });
-      const range = endDateRange({ eventDate: day(wedding.eventDate), timezone: wedding.timezone });
+      const range = endDateRange({ eventDate, timezone: wedding.timezone });
       if (!range || newEndDate > range.max)
         throw new BillingEndDateOutOfRangeError(range?.min ?? null, range?.max ?? null);
       const { pendingExtensionIds } = await this.store.recordCourtesy({

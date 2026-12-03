@@ -101,7 +101,7 @@ export class PrismaAdminBillingStore implements AdminBillingStore {
     paymentId: string;
     weddingId: string;
     adminUserId: string;
-    reason: string;
+    reason: string | null;
     previousAttempts: number;
     now: Date;
   }): Promise<void> {
@@ -119,7 +119,7 @@ export class PrismaAdminBillingStore implements AdminBillingStore {
         weddingId,
         entityType: 'payment',
         entityId: paymentId,
-        data: { reason, previousAttempts },
+        data: { ...(reason ? { reason } : {}), previousAttempts },
       },
     });
   }
