@@ -207,6 +207,12 @@ describe('Prazo de resposta e respostas pelo casal (banco real)', () => {
     });
     const pedro = byName(created.guests, 'Pedro Moreira').id;
     await alter(ana.cookie, weddingId, pedro, { version: 1, status: 'confirmed' }).expect(200);
+    // A 1ª resposta vai para um minuto atrás: o histórico ordena pela hora da
+    // gravação, e o relógio desta máquina (WSL) volta mais de 1 s entre pedidos.
+    await db.rsvpSubmission.updateMany({
+      where: { weddingId },
+      data: { createdAt: new Date(Date.now() - 60_000) },
+    });
     await db.wedding.update({
       where: { id: weddingId },
       data: { rsvpDeadline: new Date(`${day(-1)}T00:00:00Z`) },
