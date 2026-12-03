@@ -484,6 +484,8 @@ describe('Backoffice: ações na cerimonialista (Backoffice - cobrança RN08; ba
             amountCents: target.amountCents,
             status: 'blocked',
             blockReason: 'wedding_blocked',
+            // Bloqueada pelo casamento, não por estorno nem contestação (decisão 424).
+            heldBy: null,
           },
         ],
       }),

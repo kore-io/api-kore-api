@@ -6,6 +6,7 @@ import {
   type PayoutQueueRow,
   type PayoutQueueTab,
 } from '@/modules/billing/application/ports/payout-admin.store.port';
+import { RELEASE_BLOCK_REASONS } from '@/modules/billing/domain/payouts/payout-release';
 
 export class AdminPayoutsQuery {
   /** Solicitados · Retidos · Histórico (decisão 259(3)). */
@@ -47,6 +48,15 @@ class AdminHeldCommissionResponse {
     enum: ['self_referral', 'referrer_blocked', 'admin', 'wedding_blocked'],
   })
   blockReason: string | null;
+  /** "Comissão em estorno: …" ou "Comissão contestada: …", pelo status do pagamento (424). */
+  @ApiProperty({ type: String, nullable: true, enum: ['refund', 'dispute'] })
+  heldBy: string | null;
+}
+
+class AdminPayoutReleaseBlockResponse {
+  @ApiProperty({ enum: RELEASE_BLOCK_REASONS }) reason: string;
+  /** O repasse mínimo, para "Abaixo de R$ 50 depois do estorno". */
+  @ApiProperty({ example: 5000 }) minimumCents: number;
 }
 
 class AdminPayoutResponse {
@@ -55,6 +65,10 @@ class AdminPayoutResponse {
   @ApiProperty({ type: AdminPayoutReferrerResponse }) referrer: AdminPayoutReferrerResponse;
   amountCents: number;
   pixKeyMasked: string;
+  /** O tipo da chave gravada no pedido. */
+  @ApiProperty({ enum: ['cpf', 'cnpj', 'email', 'phone', 'random'] }) pixKeyType: string;
+  /** Nulo até o Pix de saída do Asaas (424(1)). */
+  @ApiProperty({ type: String, nullable: true }) receiptUrl: string | null;
   @ApiProperty({ format: 'date-time' }) requestedAt: string;
   @ApiProperty({
     type: String,
@@ -69,6 +83,11 @@ class AdminPayoutResponse {
     string | null;
   /** O valor do Liberar (só no retido): sem as estornadas e as bloqueadas. */
   @ApiProperty({ type: Number, nullable: true }) releaseAmountCents: number | null;
+  /** No retido, por que o Liberar está desabilitado (424(4)). */
+  @ApiProperty({ type: AdminPayoutReleaseBlockResponse, nullable: true })
+  releaseBlock: AdminPayoutReleaseBlockResponse | null;
+  /** No em processamento com a falha aberta: há o Tentar o Pix de novo (424(3)). */
+  canRetry: boolean;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) processingAt: string | null;
   @ApiProperty({ type: String, nullable: true }) lastError: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) paidAt: string | null;

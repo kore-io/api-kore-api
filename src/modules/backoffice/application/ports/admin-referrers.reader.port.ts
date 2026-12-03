@@ -109,11 +109,21 @@ export interface AdminReferrerPayout {
   holdReason: string | null;
   amountCents: number;
   pixKeyMasked: string;
+  /** Nulo até o Pix de saída do Asaas (decisão 424(1)). */
+  receiptUrl: string | null;
   requestedAt: Date;
   processingAt: Date | null;
   paidAt: Date | null;
   rejectedAt: Date | null;
   rejectReason: string | null;
+}
+
+export interface AdminReferrerPixKey {
+  pixKeyMasked: string;
+  pixKeyType: string;
+  activeFrom: Date | null;
+  /** Nulo na que vale hoje. */
+  replacedAt: Date | null;
 }
 
 /** A leitura das Cerimonialistas pela conexão do backoffice (decisão 180(5)). */
@@ -127,6 +137,8 @@ export interface AdminReferrersReader {
     page: number;
   }): Promise<Page<AdminReferrerStatementEntry>>;
   payouts(input: { referrerId: string; page: number }): Promise<Page<AdminReferrerPayout>>;
+  /** As chaves que já valeram, da mais nova à mais velha (decisão 424(5)). */
+  pixKeyHistory(input: { referrerId: string }): Promise<AdminReferrerPixKey[]>;
 }
 
 export const ADMIN_REFERRERS_READER = Symbol('AdminReferrersReader');

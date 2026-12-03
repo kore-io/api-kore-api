@@ -27712,6 +27712,15 @@
               "wedding_blocked"
             ]
           },
+          "heldBy": {
+            "type": "string",
+            "nullable": true,
+            "description": "\"Comissão em estorno: …\" ou \"Comissão contestada: …\", pelo status do pagamento (424).",
+            "enum": [
+              "refund",
+              "dispute"
+            ]
+          },
           "amountCents": {
             "type": "number"
           }
@@ -27720,7 +27729,31 @@
           "coupleNames",
           "status",
           "blockReason",
+          "heldBy",
           "amountCents"
+        ]
+      },
+      "AdminPayoutReleaseBlockResponse": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "below_minimum",
+              "held",
+              "referrer_blocked",
+              "pix_key_change"
+            ]
+          },
+          "minimumCents": {
+            "type": "number",
+            "description": "O repasse mínimo, para \"Abaixo de R$ 50 depois do estorno\".",
+            "example": 5000
+          }
+        },
+        "required": [
+          "reason",
+          "minimumCents"
         ]
       },
       "AdminPayoutResponse": {
@@ -27742,6 +27775,22 @@
           },
           "referrer": {
             "$ref": "#/components/schemas/AdminPayoutReferrerResponse"
+          },
+          "pixKeyType": {
+            "type": "string",
+            "description": "O tipo da chave gravada no pedido.",
+            "enum": [
+              "cpf",
+              "cnpj",
+              "email",
+              "phone",
+              "random"
+            ]
+          },
+          "receiptUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo até o Pix de saída do Asaas (424(1))."
           },
           "requestedAt": {
             "type": "string",
@@ -27775,6 +27824,16 @@
             "nullable": true,
             "description": "O valor do Liberar (só no retido): sem as estornadas e as bloqueadas."
           },
+          "releaseBlock": {
+            "nullable": true,
+            "description": "No retido, por que o Liberar está desabilitado (424(4)).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminPayoutReleaseBlockResponse"
+              }
+            ]
+          },
           "processingAt": {
             "type": "string",
             "nullable": true,
@@ -27803,24 +27862,32 @@
           },
           "pixKeyMasked": {
             "type": "string"
+          },
+          "canRetry": {
+            "type": "boolean",
+            "description": "No em processamento com a falha aberta: há o Tentar o Pix de novo (424(3))."
           }
         },
         "required": [
           "id",
           "status",
           "referrer",
+          "pixKeyType",
+          "receiptUrl",
           "requestedAt",
           "holdReason",
           "heldCommissions",
           "pixKeyActiveFrom",
           "releaseAmountCents",
+          "releaseBlock",
           "processingAt",
           "lastError",
           "paidAt",
           "rejectedAt",
           "rejectReason",
           "amountCents",
-          "pixKeyMasked"
+          "pixKeyMasked",
+          "canRetry"
         ]
       },
       "AdminPayoutsResponse": {
@@ -30703,6 +30770,11 @@
             "type": "string",
             "example": "jul***@prado.com.br"
           },
+          "receiptUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo até o Pix de saída do Asaas (424(1))."
+          },
           "requestedAt": {
             "type": "string",
             "format": "date-time"
@@ -30733,6 +30805,7 @@
           "holdReason",
           "amountCents",
           "pixKeyMasked",
+          "receiptUrl",
           "requestedAt",
           "processingAt",
           "paidAt",
@@ -30766,6 +30839,42 @@
           "total"
         ]
       },
+      "AdminReferrerPixKeyResponse": {
+        "type": "object",
+        "properties": {
+          "pixKeyMasked": {
+            "type": "string",
+            "example": "jul***@prado.com.br"
+          },
+          "pixKeyType": {
+            "type": "string",
+            "enum": [
+              "cpf",
+              "cnpj",
+              "email",
+              "phone",
+              "random"
+            ]
+          },
+          "activeFrom": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "replacedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo na que vale hoje.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "pixKeyMasked",
+          "pixKeyType",
+          "activeFrom",
+          "replacedAt"
+        ]
+      },
       "AdminReferrerDetailResponse": {
         "type": "object",
         "properties": {
@@ -30793,6 +30902,13 @@
           },
           "payouts": {
             "$ref": "#/components/schemas/AdminReferrerPayoutsPage"
+          },
+          "pixKeyHistory": {
+            "description": "Na aba Repasses: as chaves que já valeram (424(5)).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminReferrerPixKeyResponse"
+            }
           }
         },
         "required": [

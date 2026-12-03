@@ -264,11 +264,21 @@ class AdminReferrerPayoutResponse {
   holdReason: string | null;
   @ApiProperty({ example: 15804 }) amountCents: number;
   @ApiProperty({ example: 'jul***@prado.com.br' }) pixKeyMasked: string;
+  /** Nulo até o Pix de saída do Asaas (424(1)). */
+  @ApiProperty({ type: String, nullable: true }) receiptUrl: string | null;
   @ApiProperty({ format: 'date-time' }) requestedAt: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) processingAt: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) paidAt: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) rejectedAt: string | null;
   @ApiProperty({ type: String, nullable: true }) rejectReason: string | null;
+}
+
+class AdminReferrerPixKeyResponse {
+  @ApiProperty({ example: 'jul***@prado.com.br' }) pixKeyMasked: string;
+  @ApiProperty({ enum: ['cpf', 'cnpj', 'email', 'phone', 'random'] }) pixKeyType: string;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) activeFrom: string | null;
+  /** Nulo na que vale hoje. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) replacedAt: string | null;
 }
 
 class AdminReferrerWeddingsPage {
@@ -306,6 +316,9 @@ export class AdminReferrerDetailResponse {
   statement?: AdminReferrerStatementPage;
   @ApiProperty({ type: AdminReferrerPayoutsPage, required: false })
   payouts?: AdminReferrerPayoutsPage;
+  /** Na aba Repasses: as chaves que já valeram (424(5)). */
+  @ApiProperty({ type: [AdminReferrerPixKeyResponse], required: false })
+  pixKeyHistory?: AdminReferrerPixKeyResponse[];
 
   static from({ detail }: { detail: AdminReferrerDetail }): AdminReferrerDetailResponse {
     const { referrer } = detail;
@@ -360,6 +373,11 @@ export class AdminReferrerDetailResponse {
               rejectedAt: iso(payout.rejectedAt),
             })),
           },
+          pixKeyHistory: detail.pixKeyHistory.map((key) => ({
+            ...key,
+            activeFrom: iso(key.activeFrom),
+            replacedAt: iso(key.replacedAt),
+          })),
         };
     }
   }

@@ -149,6 +149,10 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
       pixKeyMasked: 'fab***@soares.com.br',
       holdReason: null,
       releaseAmountCents: null,
+      pixKeyType: 'email',
+      receiptUrl: null,
+      releaseBlock: null,
+      canRetry: false,
     });
     expect((await list(support.cookie, 'requested').expect(403)).body.error).toBe(
       'ACTION_NOT_ALLOWED',
@@ -241,6 +245,15 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
       () => app.get(LocalGatewayStore).transferByReference({ externalReference: externalRef }),
       (value) => value !== null,
     );
+    const row = async () => {
+      const { referrerId } = await db.payout.findUniqueOrThrow({ where: { id: payoutId } });
+      const response = await list(admin.cookie, 'requested', referrerId).expect(200);
+      return (response.body.items as { id: string; canRetry: boolean }[]).find(
+        (item) => item.id === payoutId,
+      )!;
+    };
+    // Decisão 424(3): sem a falha, não há o Tentar de novo.
+    expect(await row()).toMatchObject({ status: 'processing', canRetry: false });
     // O alerta que a conciliação abre no Pix sem resposta (B7-2).
     await db.alert.create({
       data: {
@@ -265,6 +278,7 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
       (await db.alert.findFirstOrThrow({ where: { type: 'payout_failed', entityId: payoutId } }))
         .data,
     ).toEqual({ reason: 'transfer_not_found' });
+    expect(await row()).toMatchObject({ canRetry: true });
     const before = await db.payout.findUniqueOrThrow({ where: { id: payoutId } });
 
     // O gateway fora do ar na consulta: 503, e o repasse fica como estava.
@@ -402,6 +416,7 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
         expect.objectContaining({ coupleNames: 'Ana & Marcos', status: 'reversed' }),
       ],
       releaseAmountCents: kept.amountCents,
+      releaseBlock: null,
     });
     expect((await post(admin.cookie, `/${two.payoutId}/release`).expect(200)).body).toEqual({
       status: 'requested',
@@ -424,7 +439,121 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
       where: { id: one.commissions[0].id },
       data: { status: 'reversed', reversedAt: new Date() },
     });
+    // Decisão 424(4): a fila diz o motivo antes, com o mínimo da recusa.
+    const { payoutMinCents } = await db.referralSettings.findFirstOrThrow();
+    const blocked = await list(admin.cookie, 'held', one.referrerId).expect(200);
+    expect(blocked.body.items[0]).toMatchObject({
+      releaseAmountCents: 0,
+      releaseBlock: { reason: 'below_minimum', minimumCents: payoutMinCents },
+    });
     const below = await post(admin.cookie, `/${one.payoutId}/release`).expect(409);
     expect(below.body).toMatchObject({ error: 'PAYOUT_BELOW_MINIMUM', amountCents: 0 });
+  });
+
+  it('RN09 (decisão 424) - o retido diz por que cada comissão está retida e por que o Liberar não vale, na mesma ordem da rota', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const person = await fabiana({ weddings: 2 });
+    const [first, second] = person.commissions;
+    const hold = (commissionId: string) =>
+      db.commission.update({ where: { id: commissionId }, data: { status: 'held' } });
+    await db.payment.update({
+      where: { id: first.paymentId },
+      data: { status: 'refund_requested', refundOrigin: 'couple', refundRequestedAt: new Date() },
+    });
+    await hold(first.id);
+    await db.payment.update({
+      where: { id: second.paymentId },
+      data: { status: 'disputed', disputedAt: new Date() },
+    });
+    await hold(second.id);
+    const row = async () =>
+      (await list(admin.cookie, 'held', person.referrerId).expect(200)).body.items[0] as {
+        heldCommissions: { heldBy: string | null }[];
+        releaseBlock: { reason: string } | null;
+      };
+    const refused = async () =>
+      (await post(admin.cookie, `/${person.payoutId}/release`).expect(409)).body.error as string;
+
+    const held = await row();
+    expect(held.heldCommissions.map((commission) => commission.heldBy).sort()).toEqual([
+      'dispute',
+      'refund',
+    ]);
+    expect(held.releaseBlock?.reason).toBe('held');
+    expect(await refused()).toBe('PAYOUT_HELD');
+
+    await db.referrerPixKey.create({
+      data: {
+        id: uuidV7(),
+        referrerId: person.referrerId,
+        keyType: 'email',
+        keyEncrypted: 'cifrado',
+        keyHash: `hash-${randomUUID()}`,
+        keyMasked: 'nov***@soares.com.br',
+        status: 'pending_activation',
+        confirmedAt: new Date(),
+        activeFrom: new Date(Date.now() + 48 * 60 * 60_000),
+      },
+    });
+    expect((await row()).releaseBlock?.reason).toBe('pix_key_change');
+    expect(await refused()).toBe('PIX_KEY_CHANGE_PENDING');
+
+    await db.referrer.update({ where: { id: person.referrerId }, data: { status: 'blocked' } });
+    expect((await row()).releaseBlock?.reason).toBe('referrer_blocked');
+    expect(await refused()).toBe('REFERRER_BLOCKED');
+  });
+
+  it('RN09 (decisão 424(1) e (5)) - a aba Repasses do detalhe: o comprovante ainda nulo e só as chaves que já valeram', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const person = await fabiana();
+    // A aba decifra o CPF para a máscara; o do cenário é só um preenchimento.
+    await db.referrer.update({
+      where: { id: person.referrerId },
+      data: {
+        taxIdEncrypted: await app.get<FieldCipher>(FIELD_CIPHER).encrypt({
+          plaintext: '52998224725',
+          context: { table: 'referrers', column: 'tax_id_encrypted' },
+        }),
+      },
+    });
+    const key = (keyMasked: string, status: 'replaced' | 'canceled' | 'pending_activation') =>
+      db.referrerPixKey.create({
+        data: {
+          id: uuidV7(),
+          referrerId: person.referrerId,
+          keyType: 'phone',
+          keyEncrypted: 'cifrado',
+          keyHash: `hash-${randomUUID()}`,
+          keyMasked,
+          status,
+          activeFrom: new Date('2026-01-10T12:00:00Z'),
+          ...(status === 'replaced' ? { replacedAt: new Date('2026-02-10T12:00:00Z') } : {}),
+          ...(status === 'canceled' ? { canceledAt: new Date() } : {}),
+        },
+      });
+    await key('antiga', 'replaced');
+    await key('cancelada', 'canceled');
+    await key('esperando', 'pending_activation');
+
+    const { body } = await http()
+      .get(`/v1/admin/referrers/${person.referrerId}`)
+      .query({ tab: 'payouts' })
+      .set('Cookie', admin.cookie)
+      .expect(200);
+    expect(body.payouts.items[0]).toMatchObject({ id: person.payoutId, receiptUrl: null });
+    expect(body.pixKeyHistory).toEqual([
+      {
+        pixKeyMasked: 'fab***@soares.com.br',
+        pixKeyType: 'email',
+        activeFrom: expect.any(String),
+        replacedAt: null,
+      },
+      {
+        pixKeyMasked: 'antiga',
+        pixKeyType: 'phone',
+        activeFrom: '2026-01-10T12:00:00.000Z',
+        replacedAt: '2026-02-10T12:00:00.000Z',
+      },
+    ]);
   });
 });
