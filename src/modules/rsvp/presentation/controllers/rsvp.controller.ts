@@ -84,7 +84,7 @@ export class RsvpController {
     RsvpClosedErrorBody,
     RsvpRateLimitedErrorBody,
     SiteNotFoundErrorBody,
-    SiteExpiredErrorBody,
+    // No expirado, a gravação é 409, nunca o 410 da leitura (decisão 399(1)(b)).
     SiteExpiredConflictErrorBody,
     SiteUnavailableErrorBody,
     SiteDraftErrorBody,

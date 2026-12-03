@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '@/shared/redis/redis.module';
+import { rateLimitTracker } from './rate-limit-tracker';
 import {
   PARTY_LINK_FAILURES_PER_MINUTE,
   PARTY_LINK_THROTTLER,
@@ -40,6 +41,6 @@ export class PartyLinkFailures {
   }
 
   private key({ ip }: { ip: string }): string {
-    return `${PARTY_LINK_THROTTLER}:ip:${ip}`;
+    return `${PARTY_LINK_THROTTLER}:ip:${rateLimitTracker({ ip })}`;
   }
 }

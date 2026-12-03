@@ -125,6 +125,8 @@ export class AdminWeddingRowResponse {
   /** O que a lista mostra: Bloqueado e Aguardando pagamento por cima do status (decisão 251). */
   @ApiProperty({ enum: ADMIN_WEDDING_FILTERS }) displayStatus: AdminWeddingFilter;
   blocked: boolean;
+  /** Há pessoa dona com vínculo ativo: sem ela, não há Ver como o casal (decisão 403(1)). */
+  hasOwner: boolean;
   /** Quem trouxe: Casal (sem indicador) · Cerimonialista · Vendedor (decisão 251(2)). */
   @ApiProperty({ enum: ['couple', 'planner', 'seller'] }) origin: 'couple' | 'planner' | 'seller';
   @ApiProperty({ type: String, nullable: true }) referralSource: string | null;

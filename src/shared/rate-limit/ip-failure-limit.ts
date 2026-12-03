@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { AppConfigService } from '@/shared/config/app-config.service';
 import { REDIS_CLIENT } from '@/shared/redis/redis.module';
+import { rateLimitTracker } from './rate-limit-tracker';
 import { RATE_LIMIT_WINDOW_MS } from './rate-limits';
 
 /** O relógio do limite de falhas, trocado no teste para virar a janela sem esperar. */
@@ -63,7 +64,7 @@ export class IpFailureLimit {
 
   private key({ throttler, ip }: { throttler: string; ip: string }): string {
     const window = Math.floor(this.clock.now().getTime() / RATE_LIMIT_WINDOW_MS);
-    return `${this.prefix}${throttler}:ip:${ip}:${window}`;
+    return `${this.prefix}${throttler}:ip:${rateLimitTracker({ ip })}:${window}`;
   }
 }
 

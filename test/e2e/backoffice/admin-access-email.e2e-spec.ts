@@ -293,7 +293,7 @@ describe('Backoffice: trocar o e-mail de acesso (Backoffice - acesso RN09; decis
     }
   });
 
-  it('decisão 253(1) - a 2ª troca no mesmo User em 7 dias só pelo Admin', async () => {
+  it('decisões 253(1) e 402(2) - a 2ª troca no mesmo User em 7 dias só pelo Admin, com código próprio para o suporte', async () => {
     const support = await staffUser({ app, role: 'support' });
     const admin = await staffUser({ app, role: 'admin' });
     const { ana, weddingId } = await paidWedding();
@@ -310,7 +310,7 @@ describe('Backoffice: trocar o e-mail de acesso (Backoffice - acesso RN09; decis
           payerLast4: '4725',
         }).expect(403)
       ).body.error,
-    ).toBe('ACTION_NOT_ALLOWED');
+    ).toBe('ACCESS_EMAIL_CHANGE_TOO_SOON');
     await change(admin.cookie, weddingId, {
       userId: ana.userId,
       newEmail: newEmail(),

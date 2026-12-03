@@ -59,7 +59,8 @@ export interface PartyDetailsRow {
   contactGuestId: string | null;
   plusOneSlots: number;
   internalNote: string | null;
-  linkToken: string;
+  /** Nulo no Ver como o casal: o link do grupo não chega a quem só lê (decisão 412(1)). */
+  linkToken: string | null;
   linkRegeneratedAt: Date | null;
   deliveryStatus: DeliveryStatus;
   weddingSlug: string | null;

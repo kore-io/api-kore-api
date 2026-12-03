@@ -40,7 +40,8 @@ export function toPartyView({
     internalNote: row.internalNote,
     tags: row.tags,
     link: {
-      url: links.url({ slug: row.weddingSlug, token: row.linkToken }),
+      url:
+        row.linkToken === null ? null : links.url({ slug: row.weddingSlug, token: row.linkToken }),
       regeneratedAt: row.linkRegeneratedAt,
     },
     deliveryStatus: row.deliveryStatus,
