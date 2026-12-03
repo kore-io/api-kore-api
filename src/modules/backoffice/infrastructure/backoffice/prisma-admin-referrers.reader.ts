@@ -368,6 +368,31 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
         },
       }),
     ]);
-    return { items: payouts, page, pageSize: ADMIN_PAGE_SIZE, total };
+    return {
+      // Nada grava o receiptKey ainda (decisão 424(1)).
+      items: payouts.map((payout) => ({ ...payout, receiptUrl: null })),
+      page,
+      pageSize: ADMIN_PAGE_SIZE,
+      total,
+    };
+  }
+
+  /**
+   * Só as chaves que já valeram: a ativa e as substituídas (a troca só
+   * substitui a que estava ativa); as não confirmadas, as que esperam e as
+   * canceladas ficam de fora (decisão 424(5)).
+   */
+  async pixKeyHistory({ referrerId }: { referrerId: string }) {
+    const keys = await this.db.referrerPixKey.findMany({
+      where: { referrerId, status: { in: ['active', 'replaced'] } },
+      orderBy: [{ activeFrom: 'desc' }, { id: 'desc' }],
+      select: { keyMasked: true, keyType: true, activeFrom: true, replacedAt: true },
+    });
+    return keys.map(({ keyMasked, keyType, activeFrom, replacedAt }) => ({
+      pixKeyMasked: keyMasked,
+      pixKeyType: keyType,
+      activeFrom,
+      replacedAt,
+    }));
   }
 }

@@ -14,6 +14,7 @@ import {
   PayoutReferrerBlockedError,
   PayoutStatusConflictError,
 } from '@/modules/billing/domain/payout.errors';
+import { canRetryPayout } from '@/modules/billing/domain/payouts/payout-release';
 import { payoutPaidEmail } from '@/modules/billing/infrastructure/mail/templates/payout.email';
 import {
   GatewayUnavailableError,
@@ -237,7 +238,9 @@ export class RetryPayout {
       if (locked.status !== 'processing')
         throw new PayoutStatusConflictError(locked.status, 'processing');
       // Só o repasse que falhou (decisão 355(1)): o que não falhou pode pagar duas vezes.
-      if (!(await this.ledger.hasOpenFailedAlert({ payoutId }))) throw new PayoutNotFailedError();
+      const openFailedAlert = await this.ledger.hasOpenFailedAlert({ payoutId });
+      if (!canRetryPayout({ status: locked.status, openFailedAlert }))
+        throw new PayoutNotFailedError();
       return locked;
     });
     // O gateway fora do ar na consulta sobe como GatewayUnavailableError (503), sem tocar no repasse.

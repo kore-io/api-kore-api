@@ -8,6 +8,14 @@ import type {
   RejectResult,
   ReleaseResult,
 } from '@/modules/billing/application/ports/payout-admin.store.port';
+import {
+  canRetryPayout,
+  heldBy,
+  isReleasableCommission,
+  releaseAmountCents,
+  releaseBlockReason,
+  releaseRefusal,
+} from '@/modules/billing/domain/payouts/payout-release';
 
 const PAGE_SIZE = 50;
 const TAB_STATUSES: Record<PayoutQueueTab, Prisma.PayoutWhereInput['status']> = {
@@ -18,9 +26,6 @@ const TAB_STATUSES: Record<PayoutQueueTab, Prisma.PayoutWhereInput['status']> = 
 };
 
 const firstName = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] ?? '';
-
-/** O que entra no valor do pedido: as comissões que não saíram, mais os ajustes. */
-const RELEASABLE = ['pending', 'available'] as const;
 
 /** Na transação corrente da BackofficeTransaction (kore_backoffice). */
 @Injectable()
@@ -56,6 +61,7 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
           status: true,
           amountCents: true,
           pixKeyMasked: true,
+          pixKey: { select: { keyType: true } },
           requestedAt: true,
           holdReason: true,
           processingAt: true,
@@ -67,6 +73,7 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
             select: {
               id: true,
               kind: true,
+              status: true,
               user: { select: { name: true } },
               planner: { select: { creditName: true } },
               pixKeys: {
@@ -81,6 +88,7 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
               amountCents: true,
               status: true,
               blockReason: true,
+              payment: { select: { status: true } },
               wedding: {
                 select: { partners: { orderBy: { slot: 'asc' }, select: { displayName: true } } },
               },
@@ -90,12 +98,33 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
         },
       }),
     ]);
+    const [minimumCents, failed] = await Promise.all([
+      this.minimumCents(),
+      this.db().alert.findMany({
+        where: {
+          type: 'payout_failed',
+          status: 'open',
+          entityType: 'payout',
+          entityId: { in: payouts.map((payout) => payout.id) },
+        },
+        select: { entityId: true },
+      }),
+    ]);
+    const failedIds = new Set(failed.map((alert) => alert.entityId));
     const items: PayoutQueueRow[] = payouts.map((payout) => {
-      const releasable =
-        payout.commissions
-          .filter((c) => (RELEASABLE as readonly string[]).includes(c.status))
-          .reduce((sum, c) => sum + c.amountCents, 0) +
-        payout.adjustments.reduce((sum, a) => sum + a.amountCents, 0);
+      const amounts = {
+        commissions: payout.commissions,
+        adjustmentsCents: payout.adjustments.reduce((sum, a) => sum + a.amountCents, 0),
+      };
+      const refusal =
+        payout.status === 'held'
+          ? releaseRefusal({
+              ...amounts,
+              referrerStatus: payout.referrer.status,
+              pendingPixKey: payout.referrer.pixKeys.length > 0,
+              minimumCents,
+            })
+          : null;
       return {
         id: payout.id,
         status: payout.status,
@@ -106,12 +135,13 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
         },
         amountCents: payout.amountCents,
         pixKeyMasked: payout.pixKeyMasked,
+        pixKeyType: payout.pixKey.keyType,
+        // Nada grava o receiptKey ainda (424(1)).
+        receiptUrl: null,
         requestedAt: payout.requestedAt,
         holdReason: payout.holdReason,
         heldCommissions: payout.commissions
-          .filter(
-            (c) => !(RELEASABLE as readonly string[]).includes(c.status) && c.status !== 'paid',
-          )
+          .filter((c) => !isReleasableCommission(c.status) && c.status !== 'paid')
           .map((c) => ({
             coupleNames: c.wedding.partners.length
               ? c.wedding.partners.map((p) => firstName(p.displayName)).join(' & ')
@@ -119,9 +149,15 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
             amountCents: c.amountCents,
             status: c.status,
             blockReason: c.blockReason,
+            heldBy: heldBy(c.payment.status),
           })),
         pixKeyActiveFrom: payout.referrer.pixKeys[0]?.activeFrom ?? null,
-        releaseAmountCents: payout.status === 'held' ? releasable : null,
+        releaseAmountCents: payout.status === 'held' ? releaseAmountCents(amounts) : null,
+        releaseBlock: refusal ? { reason: releaseBlockReason(refusal), minimumCents } : null,
+        canRetry: canRetryPayout({
+          status: payout.status,
+          openFailedAlert: failedIds.has(payout.id),
+        }),
         processingAt: payout.processingAt,
         lastError: payout.lastError,
         paidAt: payout.paidAt,
@@ -130,6 +166,13 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
       };
     });
     return { items, total, pageSize: PAGE_SIZE };
+  }
+
+  private async minimumCents(): Promise<number> {
+    const settings = await this.db().referralSettings.findFirstOrThrow({
+      select: { payoutMinCents: true },
+    });
+    return settings.payoutMinCents;
   }
 
   /** Referrer → Payout (RN18); nulo sem o repasse. */
@@ -226,29 +269,27 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
     if (!locked) return { result: 'not_found' };
     if (locked.payout.status !== 'held')
       return { result: 'conflict', status: locked.payout.status };
-    if (locked.referrer.status !== 'active') return { result: 'referrer_blocked' };
     const pendingKey = await this.db().referrerPixKey.count({
       where: { referrerId: locked.referrerId, status: 'pending_activation' },
     });
-    if (pendingKey > 0) return { result: 'pix_key_change_pending' };
     const commissions = await this.db().commission.findMany({
       where: { payoutId },
       select: { id: true, status: true, amountCents: true },
     });
-    // Em estorno ou em contestação: o desfecho decide; o trigger devolve o pedido.
-    if (commissions.some((c) => c.status === 'held')) return { result: 'still_held' };
     const adjustments = await this.db().commissionAdjustment.aggregate({
       where: { payoutId },
       _sum: { amountCents: true },
     });
-    const kept = commissions.filter((c) => (RELEASABLE as readonly string[]).includes(c.status));
-    const amountCents =
-      kept.reduce((sum, c) => sum + c.amountCents, 0) + (adjustments._sum.amountCents ?? 0);
-    const settings = await this.db().referralSettings.findFirstOrThrow({
-      select: { payoutMinCents: true },
+    const amounts = { commissions, adjustmentsCents: adjustments._sum.amountCents ?? 0 };
+    const refusal = releaseRefusal({
+      ...amounts,
+      referrerStatus: locked.referrer.status,
+      pendingPixKey: pendingKey > 0,
+      minimumCents: await this.minimumCents(),
     });
-    if (amountCents < settings.payoutMinCents)
-      return { result: 'below_minimum', amountCents, minimumCents: settings.payoutMinCents };
+    if (refusal) return refusal;
+    const amountCents = releaseAmountCents(amounts);
+    const kept = commissions.filter((c) => isReleasableCommission(c.status));
     // As estornadas e as bloqueadas saem do pedido; o valor é recalculado (RN09).
     const dropped = commissions.filter((c) => !kept.includes(c)).map((c) => c.id);
     if (dropped.length > 0)
