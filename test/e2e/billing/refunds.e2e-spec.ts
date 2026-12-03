@@ -621,7 +621,9 @@ describe('Pagamentos e arrependimento (RN02 a RN08; banco real)', () => {
     for (const attempt of [2, 3, 4])
       await (await queue.getJob(`refund-${paymentId}-${attempt}`))?.remove();
     const admin = await staffUser({ app, role: 'admin' });
-    const retriedAt = Date.now();
+    // Com folga: o relógio da máquina (WSL) já voltou 66 ms entre a leitura e o job.
+    // Os jobs da série antiga saíram acima; o que se confere é que estes são novos.
+    const retriedAt = Date.now() - 5_000;
     await request(app.getHttpServer())
       .post(`/v1/admin/payments/${paymentId}/refund/retry`)
       .set('Cookie', admin.cookie)

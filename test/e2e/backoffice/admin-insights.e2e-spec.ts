@@ -346,6 +346,9 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
           action: 'payment.refund_requested',
           actorKind: 'system',
           weddingId,
+          // Com a hora da aplicação, como o filtro: a do banco (o default) pode
+          // estar à frente no WSL, e a linha ficava fora do "até agora".
+          createdAt: new Date(Date.now() - 1000),
           data: { amountCents: 33710, kind: 'publication' },
         },
         {
