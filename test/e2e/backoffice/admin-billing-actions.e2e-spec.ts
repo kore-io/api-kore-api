@@ -231,8 +231,19 @@ describe('Backoffice: ações da Cobrança (decisão 420; banco real)', () => {
   it('RN11 (decisão 420(5)) - dois Tentar de novo ao mesmo tempo: um segue, o outro é recusado, e nasce uma só série', async () => {
     const admin = await staffUser({ app, role: 'admin' });
     const failed = await failedRefund();
+    // A consulta só responde com as duas lá: as duas passam pela 1ª conferência,
+    // e quem recusa é a 2ª transação.
+    const waiting: (() => void)[] = [];
+    jest.spyOn(gateway(), 'getCharge').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          waiting.push(() => resolve(null));
+          if (waiting.length === 2) for (const answer of waiting) answer();
+        }),
+    );
     const retry = () => post(admin.cookie, `/payments/${failed.paymentId}/refund/retry`);
     const statuses = (await Promise.all([retry(), retry()])).map((r) => r.status);
+    expect(waiting).toHaveLength(2);
     expect(statuses.sort()).toEqual([202, 409]);
     expect(
       await db.applicationLog.count({
