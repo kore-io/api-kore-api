@@ -85,8 +85,11 @@ class AdminReferrerBalancesResponse {
   @ApiProperty({ example: 1740 }) pendingCents: number;
   /** Já recebido. */
   @ApiProperty({ example: 6742 }) receivedCents: number;
-  /** "(R$ 158,04 em repasse)": num repasse solicitado, retido ou em processamento. */
-  @ApiProperty({ example: 15804 }) inPayoutCents: number;
+  /**
+   * "(R$ 158,04 em repasse)": num repasse solicitado, retido ou em
+   * processamento. O servidor omite para o suporte (decisões 69 e 423(1)).
+   */
+  @ApiProperty({ example: 15804, required: false }) inPayoutCents?: number;
 }
 
 export class AdminReferrerRowResponse {
@@ -181,6 +184,12 @@ class AdminReferrerStatementEntryResponse {
   @ApiProperty({ type: String, nullable: true }) coupleNames: string | null;
   @ApiProperty({ enum: ['publication', 'extension'], nullable: true })
   paymentKind: 'publication' | 'extension' | null;
+  /** Os meses que o pagamento cobre ("Extensão (3 meses)"). */
+  @ApiProperty({ type: Number, nullable: true }) monthsCovered: number | null;
+  @ApiProperty({ type: String, nullable: true, format: 'uuid' }) paymentId: string | null;
+  @ApiProperty({ type: String, nullable: true, example: 'P-0431' }) paymentCode: string | null;
+  /** O estado atual do casamento: o Dialog avisa antes do pedido (decisão 423(12)). */
+  @ApiProperty({ type: Boolean, nullable: true }) weddingBlocked: boolean | null;
   /** O pago sem os juros do cartão. */
   @ApiProperty({ type: Number, nullable: true }) baseAmountCents: number | null;
   @ApiProperty({ type: Number, nullable: true }) ratePercent: number | null;
@@ -223,6 +232,10 @@ class AdminReferrerStatementEntryResponse {
         weddingId: entry.weddingId,
         coupleNames: entry.coupleNames,
         paymentKind: entry.paymentKind,
+        monthsCovered: entry.monthsCovered,
+        paymentId: entry.paymentId,
+        paymentCode: entry.paymentCode,
+        weddingBlocked: entry.weddingBlocked,
         baseAmountCents: entry.baseAmountCents,
         ratePercent: entry.ratePercent,
         status: entry.status,
@@ -239,6 +252,10 @@ class AdminReferrerStatementEntryResponse {
       weddingId: null,
       coupleNames: null,
       paymentKind: null,
+      monthsCovered: null,
+      paymentId: null,
+      paymentCode: null,
+      weddingBlocked: null,
       baseAmountCents: null,
       ratePercent: null,
       status: null,
@@ -264,11 +281,21 @@ class AdminReferrerPayoutResponse {
   holdReason: string | null;
   @ApiProperty({ example: 15804 }) amountCents: number;
   @ApiProperty({ example: 'jul***@prado.com.br' }) pixKeyMasked: string;
+  /** Nulo até o Pix de saída do Asaas (424(1)). */
+  @ApiProperty({ type: String, nullable: true }) receiptUrl: string | null;
   @ApiProperty({ format: 'date-time' }) requestedAt: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) processingAt: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) paidAt: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) rejectedAt: string | null;
   @ApiProperty({ type: String, nullable: true }) rejectReason: string | null;
+}
+
+class AdminReferrerPixKeyResponse {
+  @ApiProperty({ example: 'jul***@prado.com.br' }) pixKeyMasked: string;
+  @ApiProperty({ enum: ['cpf', 'cnpj', 'email', 'phone', 'random'] }) pixKeyType: string;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) activeFrom: string | null;
+  /** Nulo na que vale hoje. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) replacedAt: string | null;
 }
 
 class AdminReferrerWeddingsPage {
@@ -306,6 +333,9 @@ export class AdminReferrerDetailResponse {
   statement?: AdminReferrerStatementPage;
   @ApiProperty({ type: AdminReferrerPayoutsPage, required: false })
   payouts?: AdminReferrerPayoutsPage;
+  /** Na aba Repasses: as chaves que já valeram (424(5)). */
+  @ApiProperty({ type: [AdminReferrerPixKeyResponse], required: false })
+  pixKeyHistory?: AdminReferrerPixKeyResponse[];
 
   static from({ detail }: { detail: AdminReferrerDetail }): AdminReferrerDetailResponse {
     const { referrer } = detail;
@@ -360,6 +390,11 @@ export class AdminReferrerDetailResponse {
               rejectedAt: iso(payout.rejectedAt),
             })),
           },
+          pixKeyHistory: detail.pixKeyHistory.map((key) => ({
+            ...key,
+            activeFrom: iso(key.activeFrom),
+            replacedAt: iso(key.replacedAt),
+          })),
         };
     }
   }

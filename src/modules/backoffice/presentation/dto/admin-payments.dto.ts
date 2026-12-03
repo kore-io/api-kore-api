@@ -14,6 +14,7 @@ import {
   type RefundReceiptContentType,
 } from '@/modules/billing/domain/refunds/refund-receipt';
 import { AdminReasonBody } from './admin-weddings.dto';
+import { RefundBlockResponse } from './refund-block.dto';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const iso = (value: Date | null) => value?.toISOString() ?? null;
@@ -34,6 +35,10 @@ export class AdminPaymentsQuery {
   @IsIn(['pix', 'card'])
   method?: 'pix' | 'card';
 
+  /**
+   * O período, pela data do pagamento (ou da criação, sem pagamento), com as
+   * duas pontas dentro; a lista vem ordenada pela mesma data, da mais nova.
+   */
   @ApiProperty({ required: false, format: 'date-time' })
   @IsOptional()
   @Type(() => Date)
@@ -61,7 +66,7 @@ export class AdminPaymentsExportQuery {
   @ApiProperty({ format: 'date-time' }) @Type(() => Date) @IsDate() to: Date;
 }
 
-/** Reembolsar (RN05): o motivo é opcional e vai ao log. */
+/** Reembolsar (RN05) e Tentar o estorno de novo (RN11): o motivo é opcional e vai ao log. */
 export class AdminRefundBody {
   @ApiProperty({ required: false, maxLength: 500 })
   @IsOptional()
@@ -105,6 +110,9 @@ export class AdminPaymentRowResponse {
   /** Pago e não aplicado: o pagamento sem destino, com o estorno automático. */
   applied: boolean;
   @ApiProperty({ type: String, nullable: true }) refundOrigin: string | null;
+  installments: number;
+  /** Os meses que o pagamento cobre ("Extensão (3 meses)"). */
+  monthsCovered: number;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) paidAt: string | null;
 
@@ -153,10 +161,39 @@ class AdminPaymentDisputeResponse {
   @ApiProperty({ type: String, nullable: true }) deadline: string | null;
 }
 
+class RefundPreviewItemResponse {
+  @ApiProperty({ example: 'P-0431' }) code: string;
+  @ApiProperty({ enum: ['publication', 'extension'] }) kind: string;
+  monthsCovered: number;
+  @ApiProperty({ enum: ['pix', 'card'] }) method: string;
+  amountCents: number;
+}
+
+class RefundPreviewCommissionResponse {
+  referrerName: string;
+  totalCents: number;
+  /** O que já saiu num repasse (pago ou em processamento) e vira ajuste negativo. */
+  paidCents: number;
+}
+
+class RefundPreviewResponse {
+  /** O que volta a quem pagou: o recebido pelo gateway (decisão 427). */
+  totalCents: number;
+  /** O pagamento e, na publicação, as extensões que vão junto. */
+  @ApiProperty({ type: [RefundPreviewItemResponse] }) items: RefundPreviewItemResponse[];
+  /** Uma linha por indicador. */
+  @ApiProperty({ type: [RefundPreviewCommissionResponse] })
+  commissions: RefundPreviewCommissionResponse[];
+  /** Para onde a saída do ar volta; só no reembolso de extensão. */
+  @ApiProperty({ type: String, nullable: true, example: '2026-09-18' }) endDateAfter: string | null;
+}
+
+class PaymentMismatchResponse {
+  receivedCents: number;
+}
+
 /** O detalhe do pagamento (RN04). */
 export class AdminPaymentDetailResponse extends AdminPaymentRowResponse {
-  installments: number;
-  monthsCovered: number;
   periodStart: string;
   periodEnd: string;
   activationListCents: number;
@@ -185,6 +222,15 @@ export class AdminPaymentDetailResponse extends AdminPaymentRowResponse {
    * o mesmo booleano (259(2)).
    */
   pastGatewayWindow: boolean;
+  /** O que o Reembolsar faria; nulo quando não há o que reembolsar agora (420(1)). */
+  @ApiProperty({ type: RefundPreviewResponse, nullable: true })
+  refundPreview: RefundPreviewResponse | null;
+  /** Por que o Reembolsar está desabilitado (420(2)). */
+  @ApiProperty({ type: RefundBlockResponse, nullable: true })
+  refundBlock: RefundBlockResponse | null;
+  /** O valor menor recebido e não aplicado, com o alerta aberto (420(3)). */
+  @ApiProperty({ type: PaymentMismatchResponse, nullable: true })
+  mismatch: PaymentMismatchResponse | null;
 
   static fromDetail({ detail }: { detail: AdminPaymentDetailView }): AdminPaymentDetailResponse {
     return {

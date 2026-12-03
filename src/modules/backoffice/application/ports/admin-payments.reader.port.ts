@@ -1,3 +1,4 @@
+import type { WeddingRefundState } from '@/modules/billing/domain/refunds/refund-preview';
 import type { PaymentsCsvRow } from '@/modules/backoffice/domain/payments-csv';
 import type { Page } from './admin-weddings.reader.port';
 
@@ -20,7 +21,7 @@ export interface AdminPaymentQuery {
   status?: AdminPaymentStatus;
   kind?: 'publication' | 'extension';
   method?: 'pix' | 'card';
-  /** Pelo pagamento (ou a criação, sem pagamento). */
+  /** Pelo pagamento (ou a criação, sem pagamento); a lista é ordenada pela mesma data. */
   from?: Date;
   to?: Date;
   page: number;
@@ -39,13 +40,14 @@ export interface AdminPaymentRow {
   /** Recebido e não aplicado (o pagamento sem destino, Publicar e pagar RN08). */
   applied: boolean;
   refundOrigin: string | null;
+  installments: number;
+  /** Os meses que o pagamento cobre ("Extensão (3 meses)"; decisão 419(1)). */
+  monthsCovered: number;
   createdAt: Date;
   paidAt: Date | null;
 }
 
 export interface AdminPaymentDetail extends AdminPaymentRow {
-  installments: number;
-  monthsCovered: number;
   periodStart: string;
   periodEnd: string;
   activationListCents: number;
@@ -82,10 +84,19 @@ export interface AdminPaymentDetail extends AdminPaymentRow {
 export interface AdminPaymentsReader {
   list(query: AdminPaymentQuery): Promise<Page<AdminPaymentRow>>;
   detail(input: { paymentId: string }): Promise<AdminPaymentDetail | null>;
+  /** O que o Reembolsar olha no casamento inteiro (RN05; decisão 420(1) a (3)). */
+  refundState(input: { weddingId: string }): Promise<WeddingRefundState>;
   /** O CSV do período (RN07): os pagos no período e os estornados no período. */
   exportRows(input: { from: Date; to: Date }): Promise<PaymentsCsvRow[]>;
   /** A aba Cobrança do casamento: os pagamentos (com a comissão) e as cortesias. */
   ofWedding(input: { weddingId: string }): Promise<{
+    /** O que a cortesia olha (decisão 420(7)). */
+    wedding: {
+      status: string;
+      endDate: string | null;
+      eventDate: string | null;
+      timezone: string | null;
+    };
     payments: (AdminPaymentRow & {
       commission: { amountCents: number; status: string; referrerName: string } | null;
     })[];

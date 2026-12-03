@@ -167,7 +167,7 @@ export function priceQuote({
   const pixDiscountCents = method === 'pix' ? pixDiscount : 0;
   const installmentInterestCents = method === 'card' ? interestFor(count) : 0;
   const totalCents = base - pixDiscountCents + installmentInterestCents;
-  const installmentCents = Math.floor(totalCents / count);
+  const installmentCents = installmentCentsOf({ totalCents, installments: count });
   return {
     priceVersion: table.priceVersion,
     monthsCovered,
@@ -189,6 +189,17 @@ export function priceQuote({
       cardChosen: base + interestFor(method === 'card' ? count : 1),
     },
   };
+}
+
+/** A parcela ("2x de R$ 168,55"): o piso; a sobra dos centavos vai na primeira. */
+export function installmentCentsOf({
+  totalCents,
+  installments,
+}: {
+  totalCents: number;
+  installments: number;
+}): number {
+  return Math.floor(totalCents / installments);
 }
 
 /** Somar dias a uma data AAAA-MM-DD. */

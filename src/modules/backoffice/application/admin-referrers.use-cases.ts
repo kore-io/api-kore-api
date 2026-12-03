@@ -10,6 +10,7 @@ import {
   ADMIN_REFERRERS_READER,
   type AdminReferrerListQuery,
   type AdminReferrerPayout,
+  type AdminReferrerPixKey,
   type AdminReferrerProfile,
   type AdminReferrerRow,
   type AdminReferrersReader,
@@ -40,7 +41,7 @@ export type AdminReferrerHeader = Omit<AdminReferrerProfile, 'taxIdEncrypted'> &
 export type AdminReferrerDetail = { referrer: AdminReferrerHeader } & (
   | { tab: 'weddings'; weddings: Page<AdminWeddingRow> }
   | { tab: 'commissions'; statement: Page<AdminReferrerStatementEntry> }
-  | { tab: 'payouts'; payouts: Page<AdminReferrerPayout> }
+  | { tab: 'payouts'; payouts: Page<AdminReferrerPayout>; pixKeyHistory: AdminReferrerPixKey[] }
 );
 
 /**
@@ -124,7 +125,13 @@ export class AdminReferrers {
       case 'commissions':
         return { referrer, tab, statement: await this.reader.statement({ referrerId, page }) };
       case 'payouts':
-        return { referrer, tab, payouts: await this.reader.payouts({ referrerId, page }) };
+        // Só o Admin chega aqui, como o histórico pede (decisão 424(5)).
+        return {
+          referrer,
+          tab,
+          payouts: await this.reader.payouts({ referrerId, page }),
+          pixKeyHistory: await this.reader.pixKeyHistory({ referrerId }),
+        };
     }
   }
 }

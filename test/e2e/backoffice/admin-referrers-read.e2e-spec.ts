@@ -330,6 +330,7 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
     const person = await juliana();
     const row = await rowOf(support.cookie, person.city);
     expect(row.balances.pendingCents).toBeGreaterThan(0);
+    expect(row.balances).not.toHaveProperty('inPayoutCents');
     expect(row).not.toHaveProperty('payoutRequested');
 
     const refused = await get(
@@ -394,8 +395,19 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
       createdBy: { userId: admin.userId, name: 'Renata Lima' },
       weddingId: null,
       status: null,
+      monthsCovered: null,
+      paymentId: null,
+      paymentCode: null,
+      weddingBlocked: null,
+    });
+    const payment = await db.payment.findUniqueOrThrow({
+      where: { id: person.commissions[0].paymentId },
     });
     expect(commission).toMatchObject({
+      monthsCovered: payment.monthsCovered,
+      paymentId: payment.id,
+      paymentCode: `P-${String(payment.shortCode).padStart(4, '0')}`,
+      weddingBlocked: false,
       kind: 'commission',
       id: person.commissions[0].id,
       weddingId: person.weddingIds[0],
@@ -427,8 +439,21 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
         id: person.commissions[0].id,
         status: 'blocked',
         blockReason: 'wedding_blocked',
+        weddingBlocked: true,
       }),
     ]);
+    // Decisão 423(12): é o estado atual do casamento, não o motivo da comissão.
+    await db.commission.update({
+      where: { id: person.commissions[0].id },
+      data: { status: 'pending', blockReason: null },
+    });
+    const after = await get(admin.cookie, `/referrers/${person.referrerId}?tab=commissions`).expect(
+      200,
+    );
+    expect(after.body.statement.items[0]).toMatchObject({
+      blockReason: null,
+      weddingBlocked: true,
+    });
   });
 
   it('RN08 e decisão 69 - aba Repasses só do Admin; o suporte não vê a chave Pix', async () => {
@@ -454,6 +479,12 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
     expect(header.status).toBe(200);
     expect(header.body.referrer).not.toHaveProperty('pixKeyMasked');
     expect(header.body.referrer).not.toHaveProperty('payoutRequested');
+    // Decisão 423(1): nem o valor em repasse; os outros saldos seguem.
+    expect(Object.keys(header.body.referrer.balances).sort()).toEqual([
+      'availableCents',
+      'pendingCents',
+      'receivedCents',
+    ]);
     expect(header.body.referrer.taxIdMasked).toMatch(/^\*\*\*\./);
     expect(header.body.statement.items).toHaveLength(1);
   });

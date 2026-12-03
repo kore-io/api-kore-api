@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { addMonths } from '@/modules/billing/domain/payments/pricing';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
@@ -142,9 +142,11 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
   it('RN03 e RN02 - a lista: a linha com os campos, os filtros de status, tipo, forma e período; o suporte recebe 403', async () => {
     const admin = await staffUser({ app, role: 'admin' });
     const support = await staffUser({ app, role: 'support' });
-    const since = new Date(Date.now() - 1000).toISOString();
     const { paymentId, weddingId } = await paid();
-    const until = new Date(Date.now() + 1000).toISOString();
+    // O período é pela data do pagamento, que o `paid` põe 20 dias atrás.
+    const { paidAt } = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    const since = new Date(paidAt!.getTime() - 1000).toISOString();
+    const until = new Date(paidAt!.getTime() + 1000).toISOString();
     const pages = async (query: Record<string, string>) => {
       const items: Record<string, unknown>[] = [];
       for (let page = 1; page <= 20; page++) {
@@ -172,6 +174,8 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
       status: 'paid',
       applied: true,
       refundOrigin: null,
+      installments: stored.installments,
+      monthsCovered: stored.monthsCovered,
       createdAt: stored.createdAt.toISOString(),
       paidAt: stored.paidAt!.toISOString(),
     });
@@ -184,9 +188,9 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
       expect((await pages({ ...period, ...filter })).map((item) => item.id)).not.toContain(
         paymentId,
       );
-    // O período é pela criação do pagamento.
+    // Fora do período, pelo pagamento: nem o dia da criação (hoje) o traz.
     expect(
-      (await pages({ from: new Date(Date.now() - 60 * DAY_MS).toISOString(), to: since })).map(
+      (await pages({ from: new Date(stored.createdAt.getTime() - 1000).toISOString() })).map(
         (item) => item.id,
       ),
     ).not.toContain(paymentId);
@@ -536,8 +540,8 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
 
     const list = await get(admin.cookie, '/payments', {
       status: 'paid',
-      from: new Date(stored.createdAt.getTime() - 1000).toISOString(),
-      to: new Date(stored.createdAt.getTime() + 1000).toISOString(),
+      from: new Date(stored.paidAt!.getTime() - 1000).toISOString(),
+      to: new Date(stored.paidAt!.getTime() + 1000).toISOString(),
     }).expect(200);
     const row = (list.body.items as { id: string }[]).find((item) => item.id === stored.id);
     expect(row).toMatchObject({ code, status: 'paid', applied: false });
@@ -564,6 +568,106 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
     expect(lines[0].split(',').slice(0, 1)).toEqual(['pagamento']);
     expect(lines[0].split(',')[12]).toBe('paid');
     expect(lines[0].split(',')[13]).toBe('nao');
+  });
+
+  /** Um maio sem pagamento: o banco de teste guarda os das rodadas anteriores. */
+  async function emptyMay() {
+    for (;;) {
+      const year = 2100 + randomInt(700);
+      const start = new Date(`${year}-05-01T00:00:00-03:00`);
+      const next = new Date(`${year}-06-01T00:00:00-03:00`);
+      const range = { gte: start, lt: next };
+      const used = await db.payment.count({
+        where: { OR: [{ paidAt: range }, { paidAt: null, createdAt: range }] },
+      });
+      if (used === 0) return { start, next };
+    }
+  }
+
+  /**
+   * Um mês só do caso, num ano distante (o kore_test é compartilhado), com as
+   * bordas em Brasília; e cópias canceladas de um pagamento, com as datas dadas.
+   */
+  async function ownMonth() {
+    const { start, next } = await emptyMay();
+    const { paymentId } = await paid();
+    const base = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    const copy = async (dates: { createdAt: Date; paidAt: Date | null }) => {
+      const id = randomUUID();
+      await db.payment.create({
+        data: {
+          ...base,
+          ...dates,
+          id,
+          externalReference: id,
+          idempotencyKey: randomUUID(),
+          status: 'canceled',
+          shortCode: undefined,
+          gatewayPaymentId: null,
+          appliedAt: null,
+          installments: 3,
+        },
+      });
+      return id;
+    };
+    return { start, next, copy, monthsCovered: base.monthsCovered };
+  }
+  type Listed = { id: string; installments: number; monthsCovered: number };
+  const listMonth = async (cookie: string, start: Date, next: Date, page = 1) =>
+    (
+      await get(cookie, '/payments', {
+        from: start.toISOString(),
+        to: new Date(next.getTime() - 1).toISOString(),
+        page: String(page),
+      }).expect(200)
+    ).body as { items: Listed[]; total: number };
+
+  it('RN03 (decisão 419) - o mês é o do pagamento, ou o da criação sem pagamento, com as bordas em Brasília, e a ordem é pela mesma data', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const { start, next, copy, monthsCovered } = await ownMonth();
+    const before = new Date(start.getTime() - 10 * DAY_MS);
+    const after = new Date(next.getTime() + 10 * DAY_MS);
+    const inside = (days: number) => new Date(start.getTime() + days * DAY_MS);
+
+    const paidHere = await copy({ createdAt: before, paidAt: inside(20) });
+    const paidLater = await copy({ createdAt: inside(25), paidAt: after });
+    const pending = await copy({ createdAt: inside(10), paidAt: null });
+    const first = await copy({ createdAt: before, paidAt: start });
+    const last = await copy({ createdAt: before, paidAt: new Date(next.getTime() - 1) });
+    const tooEarly = await copy({ createdAt: inside(1), paidAt: new Date(start.getTime() - 1) });
+    const tooLate = await copy({ createdAt: next, paidAt: null });
+
+    const month = await listMonth(admin.cookie, start, next);
+    expect(month.items.map((item) => item.id)).toEqual([last, paidHere, pending, first]);
+    expect(month.total).toBe(4);
+    expect(month.items[0]).toMatchObject({ installments: 3, monthsCovered });
+    for (const id of [paidLater, tooEarly, tooLate])
+      expect(month.items.map((item) => item.id)).not.toContain(id);
+  });
+
+  it('RN03 (decisão 419) - na mesma data o id desempata, e as páginas não repetem nem pulam', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const { start, next, copy } = await ownMonth();
+    const sameDate = new Date(start.getTime() + DAY_MS);
+    const created: string[] = [];
+    // Metade paga e metade só criada, todas na mesma data.
+    for (let index = 0; index < 53; index++)
+      created.push(
+        await copy(
+          index % 2
+            ? { createdAt: sameDate, paidAt: null }
+            : { createdAt: start, paidAt: sameDate },
+        ),
+      );
+
+    const one = await listMonth(admin.cookie, start, next, 1);
+    const two = await listMonth(admin.cookie, start, next, 2);
+
+    expect([one.total, one.items.length, two.items.length]).toEqual([53, 50, 3]);
+    expect([...one.items, ...two.items].map((item) => item.id)).toEqual(
+      [...created].sort().reverse(),
+    );
+    expect((await listMonth(admin.cookie, start, next, 3)).items).toEqual([]);
   });
 
   it('RN07 - o CSV do período: o pagamento, o código e o log da exportação', async () => {
@@ -602,6 +706,18 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
         entityType: 'payment',
         entityId: mismatch.paymentId,
         data: { chargedCents: 30000 },
+      },
+    });
+    // Decisão 420(1) e (3): o detalhe traz o recebido, e a prévia é só dele.
+    const shown = (await get(admin.cookie, `/payments/${mismatch.paymentId}`).expect(200)).body;
+    expect(shown).toMatchObject({
+      mismatch: { receivedCents: 30000 },
+      refundBlock: null,
+      refundPreview: {
+        totalCents: 30000,
+        items: [expect.objectContaining({ amountCents: 30000 })],
+        commissions: [],
+        endDateAfter: null,
       },
     });
     const before = await db.wedding.findUniqueOrThrow({ where: { id: mismatch.weddingId } });
@@ -694,6 +810,11 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
         data: { applied: true },
       },
     });
+    // Decisão 420(3): no aplicado não há o que aplicar; o mismatch fica nulo.
+    const { amountCents } = await db.payment.findUniqueOrThrow({ where: { id: over.paymentId } });
+    expect((await get(admin.cookie, `/payments/${over.paymentId}`).expect(200)).body).toMatchObject(
+      { mismatch: null, refundBlock: null, refundPreview: { totalCents: amountCents } },
+    );
     await post(admin.cookie, `/payments/${over.paymentId}/refund`).expect(202);
     expect(
       await db.alert.count({

@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { WeddingActionForbiddenError } from '@/modules/access/domain/access.errors';
 import { BlockWedding } from '@/modules/billing/application/wedding-lifecycle/block-wedding.use-case';
+import { installmentCentsOf } from '@/modules/billing/domain/payments/pricing';
+import {
+  refundSituation,
+  type RefundSituation,
+} from '@/modules/billing/domain/refunds/refund-preview';
+import { courtesyOptions } from '@/modules/billing/domain/wedding-lifecycle/courtesy';
 import {
   ADMIN_PAYMENTS_READER,
   type AdminPaymentsReader,
@@ -59,10 +65,21 @@ export type AdminWeddingDetail =
   | { tab: 'numbers'; numbers: AdminWeddingNumbers }
   | { tab: 'guests'; guests: Page<AdminWeddingGuest> }
   | { tab: 'log'; log: Page<AdminWeddingLogEntry> }
-  | {
-      tab: 'billing';
-      billing: NonNullable<Awaited<ReturnType<AdminPaymentsReader['ofWedding']>>>;
-    };
+  | { tab: 'billing'; billing: AdminWeddingBilling };
+
+type WeddingPayments = NonNullable<Awaited<ReturnType<AdminPaymentsReader['ofWedding']>>>;
+
+/** A aba Cobrança com o que os botões precisam (decisão 420(2), (6) e (7)). */
+export interface AdminWeddingBilling {
+  payments: (WeddingPayments['payments'][number] & {
+    installmentCents: number;
+    /** O detalhe traria o refundPreview. */
+    refundable: boolean;
+    refundBlock: RefundSituation['refundBlock'];
+  })[];
+  courtesies: WeddingPayments['courtesies'];
+  courtesy: ReturnType<typeof courtesyOptions>;
+}
 
 /** Casamentos do Backoffice (Backoffice - acesso RN05 e RN06). */
 @Injectable()
@@ -125,8 +142,7 @@ export class AdminWeddings {
       case 'billing': {
         // A aba Cobrança é só do Admin (Backoffice - cobrança RN01 e RN02).
         if (staff.role !== 'admin') throw new WeddingActionForbiddenError();
-        const billing = await this.payments.ofWedding({ weddingId });
-        if (!billing) throw new AdminWeddingNotFoundError();
+        const billing = await this.billingTab({ weddingId });
         await this.record({ staff, weddingId, action: 'admin.wedding_viewed', ip, data: { tab } });
         return { tab, billing };
       }
@@ -227,5 +243,30 @@ export class AdminWeddings {
         ...(ip ? { ip } : {}),
       },
     });
+  }
+
+  private async billingTab({ weddingId }: { weddingId: string }): Promise<AdminWeddingBilling> {
+    const billing = await this.payments.ofWedding({ weddingId });
+    if (!billing) throw new AdminWeddingNotFoundError();
+    const state = await this.payments.refundState({ weddingId });
+    return {
+      payments: billing.payments.map((payment) => {
+        const { refundPreview, refundBlock } = refundSituation({
+          paymentId: payment.id,
+          wedding: state,
+        });
+        return {
+          ...payment,
+          installmentCents: installmentCentsOf({
+            totalCents: payment.amountCents,
+            installments: payment.installments,
+          }),
+          refundable: refundPreview !== null,
+          refundBlock,
+        };
+      }),
+      courtesies: billing.courtesies,
+      courtesy: courtesyOptions({ ...billing.wedding, now: new Date() }),
+    };
   }
 }
