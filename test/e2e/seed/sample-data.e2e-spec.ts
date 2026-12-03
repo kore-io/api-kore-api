@@ -120,11 +120,16 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       .set('Cookie', cookie)
       .expect(200);
 
-    expect(response.body.data).toMatchObject([
-      { type: 'party', name: 'Amigos do vôlei', guests: 4 },
-      { type: 'guest', name: 'Bruno Lima', partyName: 'Família Rocha' },
-      { type: 'tag', name: 'Vizinhos', guests: 2 },
-    ]);
+    // Sem a ordem: num banco que envelhece, o expurgo de outra suíte leva um item
+    // vencido e o seed o recria como o excluído mais recente.
+    expect(response.body.data).toHaveLength(3);
+    expect(response.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'party', name: 'Amigos do vôlei', guests: 4 }),
+        expect.objectContaining({ type: 'guest', name: 'Bruno Lima', partyName: 'Família Rocha' }),
+        expect.objectContaining({ type: 'tag', name: 'Vizinhos', guests: 2 }),
+      ]),
+    );
   });
 
   it('decisão 181 - nenhum e-mail do seed sai do domínio de exemplo', async () => {

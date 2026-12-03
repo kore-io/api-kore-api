@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import jsQR from 'jsqr';
 import sharp from 'sharp';
 import request from 'supertest';
+import { localDate } from '@/shared/kernel/time/local-date';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
 import { signedInUser } from '../support/harness/sessions';
@@ -10,6 +11,11 @@ import { seedWedding } from '../support/factories/weddings';
 
 const APP_ORIGIN = 'http://localhost:5173';
 const SITE_URL = 'http://localhost:5174';
+const DAY_MS = 86_400_000;
+// Datas relativas: com a data do casamento no passado, a rotina de pós-evento de
+// outra suíte no mesmo banco fecha os envios no meio do caso (409).
+const day = (offset: number) =>
+  localDate({ at: new Date(Date.now() + offset * DAY_MS), timezone: 'America/Sao_Paulo' });
 
 /** Supertest junta o corpo binário num Buffer. */
 const binary = (response: request.Response, done: (error: Error | null, body: Buffer) => void) => {
@@ -43,11 +49,11 @@ describe('QR code do convite (banco real)', () => {
       data: {
         slug,
         status,
-        eventDate: new Date('2026-11-14T00:00:00Z'),
+        eventDate: new Date(`${day(60)}T00:00:00Z`),
         ...(status === 'published'
           ? {
               publishedAt: new Date(),
-              endDate: new Date('2027-02-14T00:00:00Z'),
+              endDate: new Date(`${day(150)}T00:00:00Z`),
               publicationSource: 'courtesy' as const,
             }
           : {}),
