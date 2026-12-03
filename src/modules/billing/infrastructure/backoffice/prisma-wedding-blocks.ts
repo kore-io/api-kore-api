@@ -17,8 +17,8 @@ export class PrismaWeddingBlocks implements WeddingBlocks {
 
   /** O Wedding travado primeiro (Publicar e pagar RN18); nulo sem o casamento. */
   private async lock(weddingId: string) {
-    const [row] = await this.db().$queryRaw<{ blocked: boolean }[]>`
-      SELECT blocked_at IS NOT NULL AS blocked FROM weddings
+    const [row] = await this.db().$queryRaw<{ blocked: boolean; status: string }[]>`
+      SELECT blocked_at IS NOT NULL AS blocked, status::text AS status FROM weddings
       WHERE id = ${weddingId}::uuid AND status <> 'purged' FOR UPDATE`;
     return row ?? null;
   }
@@ -28,6 +28,7 @@ export class PrismaWeddingBlocks implements WeddingBlocks {
     weddingId,
     byUserId,
     reason,
+    previousStatus,
     ipHash,
     now,
   }: {
@@ -35,6 +36,7 @@ export class PrismaWeddingBlocks implements WeddingBlocks {
     weddingId: string;
     byUserId: string;
     reason: string | null;
+    previousStatus?: string;
     ipHash: string | null;
     now: Date;
   }) {
@@ -50,7 +52,7 @@ export class PrismaWeddingBlocks implements WeddingBlocks {
           entityType: 'wedding',
           entityId: weddingId,
           // O motivo fica no log, não no casamento (decisão 82: o casal não o vê).
-          data: reason ? { reason } : undefined,
+          data: reason ? { reason, ...(previousStatus ? { previousStatus } : {}) } : undefined,
           ipHash,
         },
       ],
@@ -77,7 +79,19 @@ export class PrismaWeddingBlocks implements WeddingBlocks {
       where: { id: weddingId },
       data: { blockedAt: now, blockedByUserId: byUserId },
     });
-    await this.log({ action: 'wedding.blocked', weddingId, byUserId, reason, ipHash, now });
+    // Lido depois da trava do Wedding: o status que o Backoffice mostrava (RN05).
+    const awaitingPayment =
+      current.status === 'draft' &&
+      (await this.db().payment.count({ where: { weddingId, status: 'pending' } })) > 0;
+    await this.log({
+      action: 'wedding.blocked',
+      weddingId,
+      byUserId,
+      reason,
+      previousStatus: awaitingPayment ? 'awaiting_payment' : current.status,
+      ipHash,
+      now,
+    });
     await this.blockOpenCommissions({ weddingId });
     return 'blocked' as const;
   }

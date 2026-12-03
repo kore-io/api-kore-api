@@ -166,7 +166,8 @@ export class PrismaAccessEmailChanges implements AccessEmailChanges {
         weddingId,
         entityType: 'user',
         entityId: userId,
-        data: { byRole: staff.role, repeatWithin7Days: repeat },
+        // Só o id: o nome é lido na hora de mostrar (decisão 415(8)).
+        data: { byRole: staff.role, repeatWithin7Days: repeat, byUserId: staff.userId },
       });
       await this.log({
         tx,

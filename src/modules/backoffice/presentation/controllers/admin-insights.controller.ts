@@ -21,6 +21,8 @@ import {
   AdminAlertResolvedResponse,
   AdminAlertsQuery,
   AdminAlertsResponse,
+  AdminLogActorsQuery,
+  AdminLogActorsResponse,
   AdminLogsQuery,
   AdminLogsResponse,
   AdminOverviewResponse,
@@ -86,6 +88,19 @@ export class AdminInsightsController {
       now: new Date(),
     });
     return AdminLogsResponse.from({ page });
+  }
+
+  /** O filtro Usuário do Log (decisão 415(3)): quem agiu, até 25. */
+  @Get('logs/actors')
+  @OwnTransactions()
+  @ApiOkResponse({ type: AdminLogActorsResponse })
+  @ApiErrorResponses(...commonErrors({ validated: true, session: true }), StaffOnlyErrorBody)
+  logActors(
+    @CurrentStaff() staff: StaffMember,
+    @Query() query: AdminLogActorsQuery,
+    @Req() request: Request,
+  ): Promise<AdminLogActorsResponse> {
+    return this.insights.logActors({ staff, term: query.q, ip: request.ip ?? null });
   }
 
   @Get('alerts')

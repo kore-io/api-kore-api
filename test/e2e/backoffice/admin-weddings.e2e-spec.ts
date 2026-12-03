@@ -7,7 +7,12 @@ import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.ser
 import { localDate } from '@/shared/kernel/time/local-date';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
-import { expectStatus, payForExtension, publishByPayment } from '../support/factories/payments';
+import {
+  expectStatus,
+  payForExtension,
+  publishByPayment,
+  payForPublication,
+} from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
@@ -362,7 +367,8 @@ describe('Backoffice: acesso e casamentos (Backoffice - acesso RN01, RN02, RN05 
           weddingId,
           action: 'wedding.blocked',
           actorUserId: support.userId,
-          data: { equals: { reason } },
+          // Decisão 415(6): o status que o Backoffice mostrava antes do bloqueio.
+          data: { equals: { reason, previousStatus: 'published' } },
         },
       });
       // A rota é só do staff: o ator é admin, com o hash do IP.
@@ -381,6 +387,35 @@ describe('Backoffice: acesso e casamentos (Backoffice - acesso RN01, RN02, RN05 
       await db.applicationLog.findFirstOrThrow({
         where: { weddingId, action: 'wedding.unblocked' },
       });
+    });
+
+    it('decisão 415(6) - o previousStatus do rascunho e do rascunho com Pix pendente (Aguardando pagamento)', async () => {
+      const support = await staffUser({ app, role: 'support' });
+      const juliana = await referrer();
+      const previousStatusOf = async (weddingId: string) => {
+        await post(support.cookie, `/weddings/${weddingId}/block`, {
+          reason: 'Denúncia de conteúdo impróprio.',
+        }).expect(200);
+        const log = await db.applicationLog.findFirstOrThrow({
+          where: { weddingId, action: 'wedding.blocked' },
+        });
+        return (log.data as { previousStatus?: string }).previousStatus;
+      };
+
+      const draft = await referredWedding({ referrerId: juliana.id });
+      expect(await previousStatusOf(draft.weddingId)).toBe('draft');
+
+      const waiting = await referredWedding({ referrerId: juliana.id });
+      expectStatus(
+        await payForPublication({
+          app,
+          cookie: waiting.ana.cookie,
+          weddingId: waiting.weddingId,
+          endDate,
+        }),
+        201,
+      );
+      expect(await previousStatusOf(waiting.weddingId)).toBe('awaiting_payment');
     });
   });
 });

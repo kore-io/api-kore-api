@@ -98,6 +98,8 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
         referralCode: juliana.referralCode,
         kind: 'planner',
         name: 'Juliana Prado',
+        // Decisão 415(1): o e-mail, para separar homônimos.
+        email: `${juliana.referralCode}@kore.local`,
       }),
     ]);
 
@@ -641,5 +643,189 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
         (item) => item.id === disputed.id,
       ),
     ).toMatchObject({ resolvedByName: 'Renata Lima' });
+  });
+  it('decisão 415(3) - o filtro Usuário: acha por nome ou e-mail quem agiu; o suporte não descobre quem só agiu em linhas escondidas dele', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const support = await staffUser({ app, role: 'support' });
+    const mark = `ator${randomUUID().slice(0, 8)}`;
+    const person = async (name: string, actions: string[]) => {
+      const user = await signedInUser({ app, name: `${name} ${mark}` });
+      if (actions.length)
+        await db.applicationLog.createMany({
+          data: actions.map((action) => ({ action, actorKind: 'user', actorUserId: user.userId })),
+        });
+      return user;
+    };
+    const ana = await person('Ana', ['guest.created', 'guest.updated']);
+    // Só em ações de dinheiro, uma de cada prefixo escondido do suporte.
+    const bruno = await person('Bruno', [
+      'payment.refunded',
+      'payments.exported',
+      'payout.released',
+      'pix_key.changed',
+      'settings.referral_updated',
+      'integration.tested',
+    ]);
+    const carla = await person('Carla', ['payout.released', 'commission.adjusted']);
+    await person('Davi', []);
+
+    type Found = { items: { userId: string; name: string; email: string }[]; total: number };
+    const actors = async (cookie: string, q: string) =>
+      (await get(cookie, '/logs/actors', { q }).expect(200)).body as Found;
+
+    const asAdmin = await actors(admin.cookie, mark.toUpperCase());
+    expect(asAdmin).toEqual({
+      items: [ana, bruno, carla].map((user, index) => ({
+        userId: user.userId,
+        name: `${['Ana', 'Bruno', 'Carla'][index]} ${mark}`,
+        email: user.email,
+      })),
+      total: 3,
+    });
+    const asSupport = await actors(support.cookie, mark);
+    expect(asSupport.items.map((item) => item.userId)).toEqual([ana.userId, carla.userId]);
+    expect(asSupport.total).toBe(2);
+    // Nem pelo e-mail inteiro.
+    expect(await actors(support.cookie, bruno.email)).toEqual({ items: [], total: 0 });
+    expect((await actors(admin.cookie, bruno.email)).total).toBe(1);
+
+    // RN03: o termo vai ao log só em hash.
+    const logs = await db.applicationLog.findMany({
+      where: { action: 'admin.search', actorUserId: support.userId },
+    });
+    expect(logs).toHaveLength(2);
+    for (const log of logs) {
+      expect(log.data).toMatchObject({ role: 'support', termHash: expect.any(String) });
+      expect(JSON.stringify(log.data)).not.toContain(mark);
+      expect(JSON.stringify(log.data)).not.toContain(bruno.email);
+    }
+    await get(support.cookie, '/logs/actors', { q: 'a' }).expect(400);
+    await get(support.cookie, '/logs/actors', { q: 'a'.repeat(101) }).expect(400);
+    await get(support.cookie, '/logs/actors').expect(400);
+    for (const q of ['%%', '__']) expect((await actors(admin.cookie, q)).total).toBe(0);
+    expect((await get(ana.cookie, '/logs/actors', { q: mark }).expect(403)).body.error).toBe(
+      'STAFF_ONLY',
+    );
+  });
+
+  it('decisão 415(3) - no máximo 25 pessoas, com o total de quem bate', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const mark = `lote${randomUUID().slice(0, 8)}`;
+    for (let index = 0; index < 26; index++) {
+      const user = await db.user.create({
+        data: {
+          email: `${mark}.${index}@kore.local`,
+          name: `Pessoa ${String(index).padStart(2, '0')}`,
+        },
+      });
+      await db.applicationLog.create({
+        data: { action: 'guest.created', actorKind: 'user', actorUserId: user.id },
+      });
+    }
+    const found = (await get(admin.cookie, '/logs/actors', { q: mark }).expect(200)).body;
+    expect(found.items).toHaveLength(25);
+    expect(found.total).toBe(26);
+    expect(found.items[0].name).toBe('Pessoa 00');
+  });
+
+  it('decisão 415(3) - actorKind=system traz só o automático e não combina com userId', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const ana = await signedInUser({ app });
+    const weddingId = randomUUID();
+    await db.applicationLog.createMany({
+      data: [
+        { action: 'wedding.expired', actorKind: 'system', weddingId },
+        { action: 'guest.created', actorKind: 'user', actorUserId: ana.userId, weddingId },
+      ],
+    });
+    const system = await get(admin.cookie, '/logs', { weddingId, actorKind: 'system' }).expect(200);
+    expect((system.body.items as { action: string }[]).map((item) => item.action)).toEqual([
+      'wedding.expired',
+    ]);
+    const both = await get(admin.cookie, '/logs', {
+      actorKind: 'system',
+      userId: ana.userId,
+    }).expect(400);
+    expect(both.body.errors).toEqual([
+      { path: 'actorKind', code: 'NOT_WITH', params: { other: 'userId' } },
+    ]);
+    await get(admin.cookie, '/logs', { actorKind: 'user' }).expect(400);
+  });
+
+  it('decisão 415(8) - na leitura: o shortCode do webhook_failure, o weddingBlocked da linha e o alerta antigo sem o id de quem trocou', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const ana = await signedInUser({ app });
+    const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+    const today = localDate({ at: new Date(), timezone: 'America/Sao_Paulo' });
+    const eventDate = addMonths({ day: today, months: 2 });
+    await db.wedding.update({
+      where: { id: weddingId },
+      data: { eventDate: new Date(`${eventDate}T00:00:00Z`) },
+    });
+    const paymentId = expectStatus(
+      await payForPublication({
+        app,
+        cookie: ana.cookie,
+        weddingId,
+        endDate: addMonths({ day: eventDate, months: 3 }),
+      }),
+      201,
+    ).body.paymentId as string;
+    const { shortCode } = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    const failure = await db.alert.create({
+      data: {
+        type: 'webhook_failure',
+        weddingId,
+        entityType: 'payment',
+        entityId: paymentId,
+        data: { reason: 'charge_not_found', paymentStatus: 'pending' },
+      },
+    });
+    const unknown = await db.alert.create({
+      data: {
+        type: 'webhook_failure',
+        entityType: 'gateway_charge',
+        entityId: `pay_${randomUUID()}`,
+        data: { reason: 'charge_without_payment' },
+      },
+    });
+    const legacy = await db.alert.create({
+      data: {
+        type: 'access_email_changed',
+        weddingId,
+        entityType: 'user',
+        entityId: ana.userId,
+        data: { byRole: 'support', repeatWithin7Days: false },
+      },
+    });
+    const rows = async () => {
+      const items = (await get(admin.cookie, '/alerts').expect(200)).body.items as {
+        id: string;
+        weddingBlocked: boolean;
+        data: unknown;
+      }[];
+      return [failure, unknown, legacy].map((alert) => items.find((item) => item.id === alert.id));
+    };
+    let [paid, orphan, old] = await rows();
+    expect(paid).toMatchObject({
+      weddingBlocked: false,
+      data: { reason: 'charge_not_found', paymentStatus: 'pending', shortCode },
+    });
+    expect(orphan).toMatchObject({
+      weddingBlocked: false,
+      data: { reason: 'charge_without_payment', shortCode: null },
+    });
+    expect(old?.data).toEqual({ byRole: 'support', repeatWithin7Days: false, byName: null });
+
+    await db.wedding.update({
+      where: { id: weddingId },
+      data: { blockedAt: new Date(), blockedByUserId: admin.userId },
+    });
+    [paid, orphan, old] = await rows();
+    expect([paid?.weddingBlocked, orphan?.weddingBlocked, old?.weddingBlocked]).toEqual([
+      true,
+      false,
+      true,
+    ]);
   });
 });
