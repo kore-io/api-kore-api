@@ -75,7 +75,6 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
               kind: true,
               status: true,
               user: { select: { name: true } },
-              planner: { select: { creditName: true } },
               pixKeys: {
                 where: { status: 'pending_activation' },
                 select: { activeFrom: true },
@@ -131,7 +130,7 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
         referrer: {
           id: payout.referrer.id,
           kind: payout.referrer.kind,
-          name: payout.referrer.planner?.creditName ?? payout.referrer.user.name ?? '',
+          name: payout.referrer.user.name ?? '',
         },
         amountCents: payout.amountCents,
         pixKeyMasked: payout.pixKeyMasked,
