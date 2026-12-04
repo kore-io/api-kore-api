@@ -157,8 +157,9 @@ class AdminPaymentRefundResponse {
 
 class AdminPaymentDisputeResponse {
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) disputedAt: string | null;
-  /** "Prazo da defesa: até 16/11/2026, no Asaas". */
-  @ApiProperty({ type: String, nullable: true }) deadline: string | null;
+  /** O último dia para a defesa no Asaas, em data; o app monta a frase (decisão 419(12)). */
+  @ApiProperty({ type: String, format: 'date', nullable: true, example: '2026-11-16' })
+  deadline: string | null;
 }
 
 class RefundPreviewItemResponse {
