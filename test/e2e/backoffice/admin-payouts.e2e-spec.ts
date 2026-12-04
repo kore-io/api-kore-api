@@ -139,6 +139,11 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
     const admin = await staffUser({ app, role: 'admin' });
     const support = await staffUser({ app, role: 'support' });
     const { payoutId, referrerId, total } = await fabiana();
+    // O nome da fila é o da pessoa, e não o Nome para a assinatura (decisão 436).
+    await db.referrer.update({
+      where: { id: referrerId },
+      data: { planner: { update: { creditName: 'Soares Assessoria' } } },
+    });
     const response = await list(admin.cookie, 'requested', referrerId).expect(200);
     expect(
       (response.body.items as { id: string }[]).find((row) => row.id === payoutId),
