@@ -26916,7 +26916,9 @@
           "deadline": {
             "type": "string",
             "nullable": true,
-            "description": "\"Prazo da defesa: até 16/11/2026, no Asaas\"."
+            "description": "O último dia para a defesa no Asaas, em data; o app monta a frase (decisão 419(12)).",
+            "format": "date",
+            "example": "2026-11-16"
           }
         },
         "required": [
