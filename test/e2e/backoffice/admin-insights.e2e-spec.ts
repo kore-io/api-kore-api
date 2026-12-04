@@ -834,4 +834,70 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       true,
     ]);
   });
+
+  it('Chave Pix do casal RN13 e decisão 437(4) - o pix_key_shared de outro casamento traz o outro casal na leitura; nulo no expurgado e no que não existe; com a chave de indicador, sem o campo', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const support = await staffUser({ app, role: 'support' });
+    const wedding = async () => {
+      const owner = await signedInUser({ app });
+      return (await seedWedding({ db, ownerId: owner.userId })).weddingId;
+    };
+    const [weddingId, otherId, purgedId] = [await wedding(), await wedding(), await wedding()];
+    await db.partner.updateMany({
+      where: { weddingId: otherId, slot: 1 },
+      data: { displayName: 'Luana Prado' },
+    });
+    await db.partner.updateMany({
+      where: { weddingId: otherId, slot: 2 },
+      data: { displayName: 'Caetano Reis' },
+    });
+    await db.$transaction((tx) => purgeWeddingData({ tx, weddingId: purgedId, now: new Date() }));
+    // Um alerta aberto por casamento (índice parcial): cada caso no seu.
+    const shared = async (data: Record<string, string>) => {
+      const id = await wedding();
+      return db.alert.create({
+        data: { type: 'pix_key_shared', weddingId: id, entityType: 'wedding', entityId: id, data },
+      });
+    };
+    const other = await db.alert.create({
+      data: {
+        type: 'pix_key_shared',
+        weddingId,
+        entityType: 'wedding',
+        entityId: weddingId,
+        data: { source: 'wedding', otherWeddingId: otherId },
+      },
+    });
+    const purged = await shared({ source: 'wedding', otherWeddingId: purgedId });
+    const missing = await shared({ source: 'wedding', otherWeddingId: randomUUID() });
+    const referrerId = randomUUID();
+    const referrer = await shared({ source: 'referrer', referrerId });
+
+    type Row = { id: string; coupleNames: string | null; data: unknown };
+    const read = async (cookie: string) =>
+      (await get(cookie, '/alerts').expect(200)).body.items as Row[];
+    const items = await read(admin.cookie);
+    const row = (id: string) => items.find((item) => item.id === id);
+
+    expect(row(other.id)).toMatchObject({ coupleNames: 'Ana & Marcos' });
+    expect(row(other.id)?.data).toEqual({
+      source: 'wedding',
+      otherWeddingId: otherId,
+      otherCoupleNames: 'Luana & Caetano',
+    });
+    expect(row(purged.id)?.data).toEqual({
+      source: 'wedding',
+      otherWeddingId: purgedId,
+      otherCoupleNames: null,
+    });
+    expect(row(missing.id)?.data).toMatchObject({ otherCoupleNames: null });
+    expect(row(referrer.id)?.data).toEqual({ source: 'referrer', referrerId });
+    // Nada é gravado no alerta, e o suporte continua sem vê-lo.
+    expect((await db.alert.findUniqueOrThrow({ where: { id: other.id } })).data).toEqual({
+      source: 'wedding',
+      otherWeddingId: otherId,
+    });
+    const hidden = [other.id, purged.id, missing.id, referrer.id];
+    expect((await read(support.cookie)).filter((item) => hidden.includes(item.id))).toEqual([]);
+  });
 });

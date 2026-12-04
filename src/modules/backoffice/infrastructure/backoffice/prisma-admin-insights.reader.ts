@@ -25,7 +25,6 @@ const SEARCH_LIMIT = 10;
 const ACTOR_SEARCH_LIMIT = 25;
 const IP_HASH_SHORT = 8;
 
-const firstName = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] ?? '';
 const num = (value: unknown) => Number(value ?? 0);
 /** O curinga do LIKE como letra: o Prisma passa o `contains` sem escapar. */
 export const escapeLike = (term: string) => term.replace(/[\\%_]/g, (char) => `\\${char}`);
@@ -293,23 +292,10 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
       ...new Set(rows.flatMap((row) => (row.resolvedByUserId ? [row.resolvedByUserId] : []))),
     ];
     const alertUserIds = [...new Set(rows.flatMap((row) => (row.userId ? [row.userId] : [])))];
-    const [partners, resolvers] = await Promise.all([
-      this.db.partner.findMany({
-        where: { weddingId: { in: weddingIds } },
-        orderBy: { slot: 'asc' },
-        select: { weddingId: true, displayName: true },
-      }),
-      this.db.user.findMany({
-        where: { id: { in: [...resolverIds, ...alertUserIds] } },
-        select: { id: true, name: true, email: true },
-      }),
-    ]);
-    const couple = new Map<string, string[]>();
-    for (const partner of partners)
-      couple.set(partner.weddingId, [
-        ...(couple.get(partner.weddingId) ?? []),
-        firstName(partner.displayName),
-      ]);
+    const resolvers = await this.db.user.findMany({
+      where: { id: { in: [...resolverIds, ...alertUserIds] } },
+      select: { id: true, name: true, email: true },
+    });
     const resolverName = new Map(resolvers.map((user) => [user.id, user.name] as const));
     const userOf = new Map(resolvers.map((user) => [user.id, user] as const));
     const details = await loadAlertDetails({ db: this.db, rows, weddingIds });
@@ -320,7 +306,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
         status: row.status,
         createdAt: row.createdAt,
         weddingId: row.weddingId,
-        coupleNames: row.weddingId ? (couple.get(row.weddingId)?.join(' & ') ?? null) : null,
+        coupleNames: details.coupleNames(row.weddingId),
         userId: row.userId,
         // A tela 19 mostra a pessoa do alerta de usuário (sugestão do Crivo no 11b).
         user: row.userId

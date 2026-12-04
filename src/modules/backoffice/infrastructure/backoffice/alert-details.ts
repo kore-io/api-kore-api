@@ -14,12 +14,19 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const uuid = (value: unknown): string | null =>
   typeof value === 'string' && UUID.test(value) ? value : null;
 const ids = (values: (string | null)[]) => [...new Set(values.filter((id) => id !== null))];
+const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? '';
+const otherWeddingIdOf = (row: AlertRow): string | null =>
+  row.type === 'pix_key_shared' && record(row.data).source === 'wedding'
+    ? uuid(record(row.data).otherWeddingId)
+    : null;
 
 /**
  * O que a tela dos alertas mostra e o alerta não grava (decisão 415(8)): os
  * nomes, o valor do repasse, o código do pagamento e o bloqueio do casamento,
  * lidos pelos ids na hora, em poucas leituras pela página inteira. Nada disso
- * é copiado para o `data`: sem dado pessoal repetido nem nome velho.
+ * é copiado para o `data`: sem dado pessoal repetido nem nome velho. Os nomes
+ * dos casais (o da linha e o outro casamento do `pix_key_shared`, decisão
+ * 437(4)) saem de uma leitura só.
  */
 export async function loadAlertDetails({
   db,
@@ -36,7 +43,7 @@ export async function loadAlertDetails({
         .filter((row) => row.type === type && row.entityType === entityType)
         .map((row) => uuid(row.entityId)),
     );
-  const [payouts, payments, blocked] = await Promise.all([
+  const [payouts, payments, blocked, partners] = await Promise.all([
     db.payout.findMany({
       where: { id: { in: entityIds('payout_failed', 'payout') } },
       select: { id: true, amountCents: true, referrerId: true },
@@ -49,7 +56,21 @@ export async function loadAlertDetails({
       where: { id: { in: weddingIds }, blockedAt: { not: null } },
       select: { id: true },
     }),
+    db.partner.findMany({
+      where: { weddingId: { in: ids([...weddingIds, ...rows.map(otherWeddingIdOf)]) } },
+      orderBy: { slot: 'asc' },
+      select: { weddingId: true, displayName: true },
+    }),
   ]);
+  const couple = new Map<string, string[]>();
+  for (const partner of partners)
+    couple.set(partner.weddingId, [
+      ...(couple.get(partner.weddingId) ?? []),
+      firstName(partner.displayName),
+    ]);
+  // Sem pessoas (casamento expurgado ou que não existe), nulo.
+  const coupleNames = (weddingId: string | null): string | null =>
+    weddingId ? (couple.get(weddingId)?.join(' & ') ?? null) : null;
   const payoutOf = new Map(payouts.map((payout) => [payout.id, payout]));
   const shortCodeOf = new Map(payments.map((payment) => [payment.id, payment.shortCode]));
   const blockedIds = new Set(blocked.map((wedding) => wedding.id));
@@ -87,6 +108,7 @@ export async function loadAlertDetails({
   const nameOfStaff = (row: AlertRow) => staffName.get(staffIdOf(row) ?? '') ?? null;
 
   return {
+    coupleNames,
     blocked: (weddingId: string | null) => weddingId !== null && blockedIds.has(weddingId),
     dataOf: (row: AlertRow): unknown => {
       switch (row.type) {
@@ -105,6 +127,11 @@ export async function loadAlertDetails({
         case 'access_email_changed':
         case 'access_email_unlocked':
           return { ...record(row.data), byName: nameOfStaff(row) };
+        case 'pix_key_shared':
+          // A chave de indicador (`source = referrer`) não tem outro casal.
+          return record(row.data).source === 'wedding'
+            ? { ...record(row.data), otherCoupleNames: coupleNames(otherWeddingIdOf(row)) }
+            : row.data;
         case 'webhook_failure':
           return { ...record(row.data), shortCode: shortCodeOf.get(row.entityId) ?? null };
         default:
