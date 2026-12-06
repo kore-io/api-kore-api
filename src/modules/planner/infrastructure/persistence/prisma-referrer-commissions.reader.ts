@@ -26,6 +26,7 @@ export class PrismaReferrerCommissionsReader implements ReferrerCommissionsReade
         created_at: Date;
         payout_id: string | null;
         block_reason: CommissionRow['blockReason'];
+        hold_reason: CommissionRow['holdReason'];
         referral_source: CommissionRow['referralSource'];
       }[]
     >`SELECT * FROM referrer_commissions()`;
@@ -46,6 +47,7 @@ export class PrismaReferrerCommissionsReader implements ReferrerCommissionsReade
       createdAt: row.created_at,
       payoutId: row.payout_id,
       blockReason: row.block_reason,
+      holdReason: row.hold_reason,
     }));
   }
 

@@ -96,6 +96,9 @@ class CommissionLineResponse {
   @ApiProperty({ enum: STATUSES }) status: CommissionRow['status'];
   /** O motivo da Bloqueada; a tela mostra só a legenda, sem o motivo (RN07). */
   @ApiProperty({ enum: BLOCK_REASONS, nullable: true }) blockReason: CommissionRow['blockReason'];
+  /** O motivo da Retida: reembolso pedido ou contestação do pagamento (decisão 444(4)); nulo fora dela. */
+  @ApiProperty({ enum: ['refund', 'dispute'], nullable: true })
+  holdReason: CommissionRow['holdReason'];
   /** "Libera em 09/09". */
   @ApiProperty({ format: 'date-time' }) availableAt: string;
   /** "Paga em dd/mm". */
@@ -205,6 +208,7 @@ function paymentLine(line: CommissionPaymentLine): CommissionLineResponse | Adju
     ratePercent: row.ratePercent,
     status: row.status,
     blockReason: row.blockReason,
+    holdReason: row.holdReason,
     availableAt: row.availableAt.toISOString(),
     paidAt: row.paidAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),

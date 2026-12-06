@@ -24955,6 +24955,14 @@
             ],
             "nullable": true
           },
+          "holdReason": {
+            "type": "string",
+            "enum": [
+              "refund",
+              "dispute"
+            ],
+            "nullable": true
+          },
           "availableAt": {
             "type": "string",
             "format": "date-time"
@@ -24982,6 +24990,7 @@
           "ratePercent",
           "status",
           "blockReason",
+          "holdReason",
           "availableAt",
           "paidAt",
           "createdAt"
