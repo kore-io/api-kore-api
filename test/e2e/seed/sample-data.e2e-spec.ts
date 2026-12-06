@@ -505,6 +505,36 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       }
     });
 
+    it('decisões 290 e 442 - rodar o seed 30 dias depois renova o pagamento e o ciclo de vida juntos: Sofia e Matheus segue em carência e a data do pagamento segue a do casamento', async () => {
+      await run();
+      const later = new Date(Date.now() + 30 * 24 * 3_600_000);
+
+      try {
+        await seedSampleData({
+          db,
+          termsVersion: '2026-09',
+          appEnv: 'test',
+          appUrl,
+          crypto,
+          now: later,
+        });
+
+        const sofia = await db.wedding.findUniqueOrThrow({
+          where: { slug: 'sofia-e-matheus' },
+          include: { payments: true },
+        });
+        expect(sofia.status).toBe('grace');
+        expect(sofia.graceUntil!.getTime()).toBeGreaterThan(later.getTime());
+        expect(sofia.payments).toHaveLength(1);
+        expect(sofia.payments[0]).toMatchObject({ periodEnd: sofia.endDate, status: 'paid' });
+        expect(sofia.payments[0]?.paidAt?.getTime()).toBe(sofia.publishedAt?.getTime());
+        expect(await db.payment.count({ where: { wedding: sampleWeddings } })).toBe(5);
+        expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(5);
+      } finally {
+        await run();
+      }
+    });
+
     it('Repasse RN04 - os dois pedidos de Juliana ficam a 30 dias ou mais um do outro, e o aberto vem depois de a comissão do pago liberar', async () => {
       await run();
       const juliana = await referrerOf('juliana.prado');

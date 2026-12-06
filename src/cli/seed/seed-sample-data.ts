@@ -331,29 +331,15 @@ async function upsertWedding({
   const createdByUserId =
     wedding.createdBy === 'planner' ? julianaId : (partnerUser(0) ?? julianaId);
   const timezone = timezoneForState({ state: wedding.state });
-  // O pagamento do exemplo é a publicação: o site nasce no dia em que foi pago. Com o
-  // pagamento já gravado, o ciclo de vida segue o dia em que o seed o gravou, e as
-  // datas do casamento e do pagamento não se afastam a cada execução.
-  const samplePayment = SAMPLE_PAYMENTS.find(({ weddingSlug }) => weddingSlug === wedding.slug);
-  const recorded = samplePayment
-    ? await tx.payment.findFirst({
-        where: {
-          idempotencyKey: samplePayment.idempotencyKey,
-          wedding: { slug: wedding.slug },
-        },
-        select: { paidAt: true },
-      })
-    : null;
-  const lifecycleNow =
-    samplePayment && recorded?.paidAt
-      ? new Date(recorded.paidAt.getTime() + samplePayment.paidDaysAgo * 86_400_000)
-      : now;
+  // O pagamento do exemplo é a publicação: o site nasce no dia em que foi pago. O seed
+  // regrava o pagamento junto com o ciclo de vida a cada execução (decisão 442).
   const lifecycle = sampleLifecycle({
     status: wedding.status,
     eventDate: wedding.eventDate,
-    today: localDate({ at: lifecycleNow, timezone }),
-    now: lifecycleNow,
-    publishedDaysAgo: samplePayment?.paidDaysAgo,
+    today: localDate({ at: now, timezone }),
+    now,
+    publishedDaysAgo: SAMPLE_PAYMENTS.find(({ weddingSlug }) => weddingSlug === wedding.slug)
+      ?.paidDaysAgo,
   });
   const asDay = (value: string | null) => (value ? new Date(`${value}T00:00:00Z`) : null);
   const fields = {

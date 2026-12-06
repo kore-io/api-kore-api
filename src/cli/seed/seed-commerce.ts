@@ -27,10 +27,10 @@ const ago = ({ now, days }: { now: Date; days: number }) => new Date(now.getTime
 
 /**
  * Pagamentos, comissões, repasses, CPF e chave Pix para receber e alertas de
- * exemplo (DoD da F3, decisão 440(2)), idempotente pelas chaves naturais: a
- * Idempotency-Key do pagamento e do repasse, o HMAC da chave Pix e o tipo e a
- * entidade do alerta. O que já existe fica como está (as datas são relativas ao
- * primeiro dia em que o seed rodou), e o CPF só é regravado se mudar.
+ * exemplo (DoD da F3, decisão 440(2)). Idempotente: apaga o que ele mesmo gravou
+ * (pelas chaves naturais) e grava de novo, com as datas relativas ao dia em que
+ * roda (decisões 290 e 442), junto com o ciclo de vida dos casamentos. O CPF só é
+ * regravado se mudar.
  */
 export async function upsertCommerce({
   tx,
@@ -57,6 +57,8 @@ export async function upsertCommerce({
   const lucas = await referrerOf('lucas');
   const adminUserId = users.get('renata');
   if (!adminUserId) throw new Error('Conta de exemplo desconhecida: renata');
+
+  await clearCommerce({ tx, crypto, referrerIds: { juliana: juliana.id, lucas: lucas.id } });
 
   const taxIdHashes = new Map<string, string>();
   for (const [key, referrer] of [
@@ -148,6 +150,66 @@ export async function upsertCommerce({
     data: { referrerId: juliana.id, amountCents: SAMPLE_ADJUSTMENT.amountCents, adminUserId },
     now,
   });
+}
+
+/**
+ * Apaga o que o seed gravou da cobrança e do repasse, para gravar de novo com as
+ * datas relativas ao dia (decisão 442): o pagamento, a comissão, o repasse, o ajuste,
+ * a chave Pix e os alertas de exemplo, achados pelas chaves naturais (a
+ * Idempotency-Key, o HMAC da chave, a nota do ajuste). Nada que não seja do seed.
+ */
+async function clearCommerce({
+  tx,
+  crypto,
+  referrerIds,
+}: {
+  tx: Tx;
+  crypto: SeedCrypto;
+  referrerIds: Record<'juliana' | 'lucas', string>;
+}): Promise<void> {
+  const payments = await tx.payment.findMany({
+    where: { idempotencyKey: { in: SAMPLE_PAYMENTS.map(({ idempotencyKey }) => idempotencyKey) } },
+    select: { id: true },
+  });
+  const adjustments = await tx.commissionAdjustment.findMany({
+    where: { referrerId: referrerIds.juliana, reason: 'manual', note: SAMPLE_ADJUSTMENT.note },
+    select: { id: true },
+  });
+  await tx.alert.deleteMany({
+    where: {
+      OR: [
+        { type: 'pix_key_churn', entityType: 'referrer', entityId: referrerIds.lucas },
+        {
+          type: 'manual_adjustment',
+          entityType: 'commission_adjustment',
+          entityId: { in: adjustments.map(({ id }) => id) },
+        },
+      ],
+    },
+  });
+  await tx.commissionAdjustment.deleteMany({
+    where: { id: { in: adjustments.map(({ id }) => id) } },
+  });
+  await tx.commission.deleteMany({ where: { paymentId: { in: payments.map(({ id }) => id) } } });
+  await tx.payout.deleteMany({
+    where: {
+      referrerId: referrerIds.juliana,
+      idempotencyKey: {
+        in: [SAMPLE_PAYOUTS.paid.idempotencyKey, SAMPLE_PAYOUTS.requested.idempotencyKey],
+      },
+    },
+  });
+  await tx.payment.deleteMany({ where: { id: { in: payments.map(({ id }) => id) } } });
+  for (const sample of SAMPLE_PIX_KEYS) {
+    const normalized = normalizePixKey({ type: sample.keyType, value: sample.key });
+    if (!normalized) continue;
+    await tx.referrerPixKey.deleteMany({
+      where: {
+        referrerId: referrerIds[sample.referrer],
+        keyHash: crypto.pixKeyHasher.digest({ type: sample.keyType, key: normalized }),
+      },
+    });
+  }
 }
 
 /** As chaves Pix de exemplo (Repasse RN03): só a máscara é legível; a ativa de cada um sai no mapa. */
