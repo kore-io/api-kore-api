@@ -26,7 +26,7 @@ import { createTestWorker } from '../support/harness/create-test-worker';
 import { waitForInbox } from '../support/harness/mailpit';
 import { devPaymentEvent, expectStatus, publishByPayment } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
-import { openSession, signedInUser } from '../support/harness/sessions';
+import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
 
 const APP_ORIGIN = 'http://localhost:5173';
@@ -410,6 +410,55 @@ describe('Repasse: o Pix de saída (Repasse RN05 e RN08; banco real)', () => {
       actorKind: 'system',
       data: expect.objectContaining({ blockReason: 'wedding_blocked', adminUserId }),
     });
+  });
+
+  it('decisão 444(5) (296(3)) - o Admin desbloqueou a comissão do casamento bloqueado: o Pix que falha não a rebloqueia', async () => {
+    const person = await juliana();
+    const adminStaff = await staffUser({ app, role: 'admin' });
+    await app.get(BlockWedding).block({
+      weddingId: person.weddingId,
+      byUserId: adminStaff.userId,
+      reason: 'Denúncia',
+      now: new Date(),
+    });
+    expect(
+      (await db.commission.findUniqueOrThrow({ where: { id: person.commission.id } })).blockReason,
+    ).toBe('wedding_blocked');
+    expectStatus(
+      await http()
+        .post(`/v1/admin/commissions/${person.commission.id}/unblock`)
+        .set('Cookie', adminStaff.cookie)
+        .set('Origin', APP_ORIGIN)
+        .send({ reason: 'Casamento em análise, comissão liberada' }),
+      200,
+    );
+    await worker.get(ReleaseCommissions).execute({
+      now: new Date(person.commission.availableAt.getTime() + 60_000),
+      referrerId: person.referrerId,
+    });
+    const created = await ask(person.cookie, person.commission.amountCents).expect(201);
+    const payoutId = created.body.id as string;
+    await worker.get(PayPayout).execute({
+      payoutId,
+      adminUserId: adminStaff.userId,
+      idempotencyKey: randomUUID(),
+      now: new Date(),
+    });
+    const { externalRef } = await payout(payoutId);
+    await until(
+      () => app.get(LocalGatewayStore).transferByReference({ externalReference: externalRef }),
+      (value) => value !== null,
+    );
+
+    expectStatus(
+      await devPaymentEvent({ app, paymentId: externalRef, event: 'payout-failed' }),
+      200,
+    );
+
+    expect(
+      await db.commission.findUniqueOrThrow({ where: { id: person.commission.id } }),
+    ).toMatchObject({ status: 'available', blockReason: null });
+    expect(await payout(payoutId)).toMatchObject({ status: 'requested', holdReason: null });
   });
 
   it('Comissões RN05 (B6-4) - estornada durante o Pix: o repasse pago leva o ajuste negativo', async () => {
