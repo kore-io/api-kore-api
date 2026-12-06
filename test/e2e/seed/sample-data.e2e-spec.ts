@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { SAMPLE_PAYMENTS } from '@/cli/seed/sample-commerce';
 import { SAMPLE_EMAIL_DOMAIN } from '@/cli/seed/sample-data';
+import { SAMPLE_SUPPORT_ALERT } from '@/cli/seed/sample-situations';
 import { seedSampleData } from '@/cli/seed/seed-sample-data';
 import type { SeedCrypto } from '@/cli/seed/seed-crypto';
 import { FIELD_CIPHER } from '@/shared/crypto/application/field-cipher.port';
@@ -709,9 +710,14 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         where: { email: `sergio.matos@${SAMPLE_EMAIL_DOMAIN}` },
       });
       expect(support.platformRole).toBe('support');
+      const abuse = await db.alert.findFirstOrThrow({
+        where: { type: 'login_abuse', entityId: SAMPLE_SUPPORT_ALERT.entityId },
+      });
       expect(
-        await db.alert.count({ where: { type: 'login_abuse', entityId: 'seed-login-abuse' } }),
-      ).toBe(1);
+        await db.applicationLog.count({
+          where: { action: 'login.code_failed', entityId: abuse.entityId },
+        }),
+      ).toBeGreaterThan(10);
     });
 
     it('Repasse RN04 - os dois pedidos de Juliana ficam a 30 dias ou mais um do outro, e o aberto vem depois de a comissão do pago liberar', async () => {

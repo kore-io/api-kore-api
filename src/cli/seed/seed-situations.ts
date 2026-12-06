@@ -127,6 +127,21 @@ export async function upsertSituations({
         },
       },
     });
+  // As falhas só se gravam uma vez (o log não se apaga); o alerta é regravado a cada execução.
+  const logged = await tx.applicationLog.count({
+    where: { action: 'login.code_failed', entityId: SAMPLE_SUPPORT_ALERT.entityId },
+  });
+  if (logged === 0)
+    await tx.applicationLog.createMany({
+      data: Array.from({ length: SAMPLE_SUPPORT_ALERT.failures }, (_, index) => ({
+        id: uuidV7({ now: now.getTime() - (index + 1) * 60_000 }),
+        createdAt: new Date(now.getTime() - (index + 1) * 60_000),
+        actorKind: 'system' as const,
+        action: 'login.code_failed',
+        entityType: SAMPLE_SUPPORT_ALERT.entityType,
+        entityId: SAMPLE_SUPPORT_ALERT.entityId,
+      })),
+    });
   await tx.alert.create({
     data: {
       id: uuidV7({ now: now.getTime() }),

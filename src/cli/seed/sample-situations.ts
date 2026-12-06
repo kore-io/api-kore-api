@@ -163,9 +163,15 @@ export const SAMPLE_REJECTED_PAYOUT = {
   reason: 'A chave Pix informada não confere com o CPF cadastrado.',
 } as const;
 
-/** O alerta que o suporte vê (os de dinheiro são só do Admin): o abuso de login. */
+/**
+ * O alerta que o suporte vê (os de dinheiro são só do Admin): o abuso de login, com as 11
+ * falhas que a regra exige (acima de 10 em 60 minutos; decisão 441(2)). O entityId é um hash
+ * fixo de exemplo, como o HMAC do e-mail na regra real, e as falhas gravam o mesmo entityId
+ * no log (o "Abrir no log" do alerta as acha).
+ */
 export const SAMPLE_SUPPORT_ALERT = {
   entityType: 'login_email',
-  entityId: 'seed-login-abuse',
-  data: { emailMasked: 'ca***@exemplo.kore.local', failures: 6, windowMinutes: 60 },
+  entityId: 'f071fce8816b3623594df7fb895867991605f1b77974af080f2d0368894c120a',
+  failures: 11,
+  data: { emailMasked: 'ca***@exemplo.kore.local', failures: 11, windowMinutes: 60 },
 } as const;
