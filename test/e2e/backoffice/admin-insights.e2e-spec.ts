@@ -834,4 +834,40 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       true,
     ]);
   });
+
+  it('decisão 441(1) - o pix_key_churn traz o indicador: o id e o nome (a Prado Assessoria, ou o nome da conta), lidos na hora; o alerta grava só a contagem', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const planner = await seedReferrer({ db, kind: 'planner', name: 'Prado Assessoria' });
+    const seller = await seedReferrer({ db, kind: 'seller', name: 'Lucas Andrade' });
+    const referrerIdOf = async (userId: string) =>
+      (await db.referrer.findUniqueOrThrow({ where: { userId } })).id;
+    const [plannerId, sellerId] = [
+      await referrerIdOf(planner.userId),
+      await referrerIdOf(seller.userId),
+    ];
+    for (const id of [plannerId, sellerId])
+      await db.alert.create({
+        data: { type: 'pix_key_churn', entityType: 'referrer', entityId: id, data: { changes: 3 } },
+      });
+
+    const items = (await get(admin.cookie, '/alerts').expect(200)).body.items as {
+      entityId: string;
+      data: unknown;
+    }[];
+
+    expect(items.find((item) => item.entityId === plannerId)?.data).toEqual({
+      changes: 3,
+      referrerId: plannerId,
+      referrerName: 'Prado Assessoria',
+    });
+    expect(items.find((item) => item.entityId === sellerId)?.data).toEqual({
+      changes: 3,
+      referrerId: sellerId,
+      referrerName: 'Lucas Andrade',
+    });
+    expect(
+      (await db.alert.findFirstOrThrow({ where: { type: 'pix_key_churn', entityId: sellerId } }))
+        .data,
+    ).toEqual({ changes: 3 });
+  });
 });
