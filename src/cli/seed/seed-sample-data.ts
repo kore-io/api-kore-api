@@ -19,6 +19,8 @@ import {
   sampleLifecycle,
   type SampleWedding,
 } from './sample-data';
+import { upsertCommerce } from './seed-commerce';
+import type { SeedCrypto } from './seed-crypto';
 import { SAMPLE_GUESTS_WEDDING, SAMPLE_PARTIES, SAMPLE_TAGS, SAMPLE_TRASH } from './sample-guests';
 
 /** O seed roda em local, test e homologação; nunca em produção (decisão 181). */
@@ -41,7 +43,7 @@ type Tx = Prisma.TransactionClient;
 const tokens = new OpaqueSessionTokens();
 
 /**
- * Grava os Dados de exemplo do Kore da Fase 0 (decisão 181), idempotente por
+ * Grava os Dados de exemplo do Kore (decisão 181; a cobrança e o repasse, da F3), idempotente por
  * chaves naturais (e-mail, endereço, código de indicação): rodar de novo deixa
  * o mesmo estado. Uma transação só. Devolve os links dos convites; em
  * homologação os tokens são novos a cada execução (o anterior é substituído).
@@ -51,6 +53,7 @@ export async function seedSampleData({
   appEnv,
   appUrl,
   termsVersion,
+  crypto,
   now,
 }: {
   db: PrismaClient;
@@ -58,6 +61,8 @@ export async function seedSampleData({
   appUrl: string;
   /** Os Termos vigentes (TERMS_VERSION): a cerimonialista do seed já os aceitou. */
   termsVersion: string;
+  /** O cifrador e os HMACs do CPF e da chave Pix de exemplo (Repasse RN02 e RN03). */
+  crypto: SeedCrypto;
   now: Date;
 }): Promise<SeededInvitation[]> {
   assertSeedAllowed({ appEnv });
@@ -76,6 +81,7 @@ export async function seedSampleData({
       if (!weddingId)
         throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_GUESTS_WEDDING}`);
       await upsertGuests({ tx, weddingId, now });
+      await upsertCommerce({ tx, users, weddings, crypto, now });
       return upsertInvitations({ tx, users, weddings, appEnv, appUrl, now });
     },
     { timeout: 60_000 },

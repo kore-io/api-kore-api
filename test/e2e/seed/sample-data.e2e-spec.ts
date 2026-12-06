@@ -2,6 +2,10 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { SAMPLE_EMAIL_DOMAIN } from '@/cli/seed/sample-data';
 import { seedSampleData } from '@/cli/seed/seed-sample-data';
+import type { SeedCrypto } from '@/cli/seed/seed-crypto';
+import { FIELD_CIPHER } from '@/shared/crypto/application/field-cipher.port';
+import { PIX_KEY_HASHER } from '@/shared/crypto/application/pix-key-hasher.port';
+import { TAX_ID_HASHER } from '@/shared/crypto/application/tax-id-hasher.port';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
 import { openSession } from '../support/harness/sessions';
@@ -12,11 +16,17 @@ const SAMPLE_SLUGS = ['ana-e-marcos', 'juliana-e-tiago', 'bianca-e-henrique', 'f
 describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
   let app: INestApplication;
   let db: BackofficePrismaService;
+  let crypto: SeedCrypto;
   const appUrl = 'http://localhost:5173';
 
   beforeAll(async () => {
     app = await createTestApp();
     db = app.get(BackofficePrismaService);
+    crypto = {
+      cipher: app.get(FIELD_CIPHER),
+      taxIdHasher: app.get(TAX_ID_HASHER),
+      pixKeyHasher: app.get(PIX_KEY_HASHER),
+    };
   });
 
   afterAll(async () => {
@@ -24,7 +34,27 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
   });
 
   const run = () =>
-    seedSampleData({ db, termsVersion: '2026-09', appEnv: 'test', appUrl, now: new Date() });
+    seedSampleData({
+      db,
+      termsVersion: '2026-09',
+      appEnv: 'test',
+      appUrl,
+      crypto,
+      now: new Date(),
+    });
+  const sampleReferrers = { user: { email: { endsWith: `@${SAMPLE_EMAIL_DOMAIN}` } } };
+  /** Os alertas de exemplo apontam para o indicador (sem FK) e para o ajuste do Admin. */
+  const sampleAlertEntityIds = async () => [
+    ...(await db.referrer.findMany({ where: sampleReferrers, select: { id: true } })).map(
+      ({ id }) => id,
+    ),
+    ...(
+      await db.commissionAdjustment.findMany({
+        where: { referrer: sampleReferrers },
+        select: { id: true },
+      })
+    ).map(({ id }) => id),
+  ];
   const sampleWeddings = { createdBy: { email: { endsWith: `@${SAMPLE_EMAIL_DOMAIN}` } } };
 
   it('decisão 181 - rodar duas vezes deixa o mesmo estado (idempotente), com os mesmos links em local e test', async () => {
@@ -43,6 +73,12 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
           planner: { referrer: { user: { email: { endsWith: `@${SAMPLE_EMAIL_DOMAIN}` } } } },
         },
       }),
+      payments: await db.payment.count({ where: { wedding: sampleWeddings } }),
+      commissions: await db.commission.count({ where: { wedding: sampleWeddings } }),
+      payouts: await db.payout.count({ where: { referrer: sampleReferrers } }),
+      adjustments: await db.commissionAdjustment.count({ where: { referrer: sampleReferrers } }),
+      pixKeys: await db.referrerPixKey.count({ where: { referrer: sampleReferrers } }),
+      alerts: await db.alert.count({ where: { entityId: { in: await sampleAlertEntityIds() } } }),
       pendingInvitations: await db.accessInvitation.count({
         where: {
           wedding: sampleWeddings,
@@ -62,6 +98,14 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     expect(before.weddings).toBe(14);
     expect(before.pendingInvitations).toBe(5);
     expect(before.plannerTemplates).toBe(4);
+    expect(before).toMatchObject({
+      payments: 5,
+      commissions: 5,
+      payouts: 2,
+      adjustments: 1,
+      pixKeys: 4,
+      alerts: 2,
+    });
     expect(first.every(({ url }) => url.startsWith(`${appUrl}/convite/seed-`))).toBe(true);
   });
 
@@ -322,7 +366,14 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
 
   it('decisão 181 - em homologação, tokens aleatórios a cada execução, e o anterior deixa de valer', async () => {
     const homolog = () =>
-      seedSampleData({ db, termsVersion: '2026-09', appEnv: 'homolog', appUrl, now: new Date() });
+      seedSampleData({
+        db,
+        termsVersion: '2026-09',
+        appEnv: 'homolog',
+        appUrl,
+        crypto,
+        now: new Date(),
+      });
     const tokenOf = (url: string) => new URL(url).pathname.split('/').pop() ?? '';
 
     const first = await homolog();
@@ -382,6 +433,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
             termsVersion: '2026-09',
             appEnv: 'homolog',
             appUrl,
+            crypto,
             now: new Date(),
           }),
         ).rejects.toThrow(/lucas-andrade.*não é de exemplo/);
@@ -394,6 +446,117 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     });
   });
 
+  describe('DoD da F3 (decisão 440(2)) - cobrança e repasse de exemplo', () => {
+    const referrerOf = (email: string) =>
+      db.referrer.findFirstOrThrow({
+        where: { user: { email: `${email}@${SAMPLE_EMAIL_DOMAIN}` } },
+      });
+    const commissionOf = (slug: string) =>
+      db.commission.findFirstOrThrow({
+        where: { wedding: { slug } },
+        include: { payment: true, payout: true },
+      });
+
+    it('Comissões RN01 a RN04 - cada pagamento aplicado tem a comissão do jeito do exemplo: paga, no repasse pedido, disponível, a liberar e bloqueada por autoindicação', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+
+      const paid = await commissionOf('ana-e-marcos');
+      expect(paid).toMatchObject({
+        status: 'paid',
+        baseAmountCents: 33_710,
+        amountCents: 6_742,
+        ratePercent: juliana.ratePercent,
+        paidAt: expect.any(Date),
+        payment: { status: 'paid', amountCents: 33_710, installments: 2, cardLast4: '4821' },
+        payout: { status: 'paid', amountCents: 6_742, paidByUserId: expect.any(String) },
+      });
+      expect(await commissionOf('sofia-e-matheus')).toMatchObject({
+        status: 'available',
+        payout: { status: 'requested' },
+      });
+      expect(await commissionOf('paula-e-diego')).toMatchObject({
+        status: 'available',
+        payoutId: null,
+      });
+      const pending = await commissionOf('bianca-e-henrique');
+      expect(pending).toMatchObject({ status: 'pending', payoutId: null });
+      expect(pending.availableAt.getTime()).toBeGreaterThan(Date.now());
+      expect(await commissionOf('natalia-e-vinicius')).toMatchObject({
+        status: 'blocked',
+        blockReason: 'self_referral',
+      });
+    });
+
+    it('Repasse RN02 e RN03 - o CPF e a chave Pix de exemplo voltam ao decifrar, e só a máscara é de leitura', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+
+      expect(juliana).toMatchObject({ taxIdType: 'cpf', taxIdHashVersion: 1 });
+      expect(
+        await crypto.cipher.decrypt({
+          ciphertext: juliana.taxIdEncrypted ?? '',
+          context: { table: 'referrers', column: 'tax_id_encrypted' },
+        }),
+      ).toBe('73194620525');
+      expect(juliana.taxIdHash).toBe(crypto.taxIdHasher.digest({ taxId: '73194620525' }).hash);
+      const key = await db.referrerPixKey.findFirstOrThrow({
+        where: { referrerId: juliana.id, status: 'active' },
+      });
+      expect(key.keyMasked).toBe('jul***@exemplo.kore.local');
+      expect(
+        await crypto.cipher.decrypt({
+          ciphertext: key.keyEncrypted,
+          context: { table: 'referrer_pix_keys', column: 'key_encrypted' },
+        }),
+      ).toBe('juliana.prado@exemplo.kore.local');
+    });
+
+    it('Repasse RN04 - o repasse pedido soma a comissão e o ajuste do Admin, e os dois alertas de exemplo estão abertos', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+      const lucas = await referrerOf('lucas.andrade');
+
+      const open = await db.payout.findFirstOrThrow({
+        where: { referrerId: juliana.id, status: 'requested' },
+        include: { commissions: true, adjustments: true },
+      });
+      expect(open.amountCents).toBe(
+        open.commissions.reduce((sum, { amountCents }) => sum + amountCents, 0) +
+          open.adjustments.reduce((sum, { amountCents }) => sum + amountCents, 0),
+      );
+      expect(open.amountCents).toBeGreaterThanOrEqual(5_000);
+      expect(open.pixKeyMasked).toBe('jul***@exemplo.kore.local');
+      const alerts = await db.alert.findMany({
+        where: { entityId: { in: [lucas.id, open.adjustments[0]?.id ?? ''] } },
+      });
+      expect(alerts.map(({ type, status }) => `${type}:${status}`).sort()).toEqual([
+        'manual_adjustment:open',
+        'pix_key_churn:open',
+      ]);
+    });
+
+    it('RLS - Juliana lê pela API o repasse pago e o pedido, e as comissões dela, e nunca a chave inteira', async () => {
+      await run();
+      const juliana = await db.user.findUniqueOrThrow({
+        where: { email: `juliana.prado@${SAMPLE_EMAIL_DOMAIN}` },
+      });
+      const cookie = await openSession({ app, userId: juliana.id });
+
+      const payouts = await request(app.getHttpServer())
+        .get('/v1/me/referrer/payouts')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(JSON.stringify(payouts.body)).not.toContain('juliana.prado@');
+      expect(JSON.stringify(payouts.body)).toContain('jul***@exemplo.kore.local');
+      const commissions = await request(app.getHttpServer())
+        .get('/v1/me/referrer/commissions')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(JSON.stringify(commissions.body)).toContain('Ana & Marcos');
+    });
+  });
+
   it('decisão 181 - recusa produção', async () => {
     await expect(
       seedSampleData({
@@ -401,6 +564,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         termsVersion: '2026-09',
         appEnv: 'production',
         appUrl,
+        crypto,
         now: new Date(),
       }),
     ).rejects.toThrow(/production/);

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@/generated/prisma/client';
 import { BACKOFFICE_DB_ROLE } from '@/shared/database/backoffice-prisma.service';
+import { seedCryptoFromEnv } from './seed-crypto';
 import { assertSeedAllowed, seedSampleData } from './seed-sample-data';
 
 /**
@@ -25,6 +26,7 @@ async function main(): Promise<void> {
       appEnv,
       appUrl,
       termsVersion: process.env.TERMS_VERSION ?? '2026-09',
+      crypto: await seedCryptoFromEnv({ env: process.env }),
       now: new Date(),
     });
     console.log('Dados de exemplo gravados. Convites de acesso pendentes:');

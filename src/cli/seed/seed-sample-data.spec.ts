@@ -9,6 +9,9 @@ import {
 } from './sample-data';
 import { validateTemplateContent } from '@/modules/planner/application/template-content.validation';
 import { assertSeedAllowed } from './seed-sample-data';
+import { isValidCpf } from '@/modules/billing/domain/payments/tax-id';
+import { normalizePixKey } from '@/modules/referral/domain/payout-data';
+import { SAMPLE_PAYMENTS, SAMPLE_PAYOUT_TAX_IDS, SAMPLE_PIX_KEYS } from './sample-commerce';
 
 describe('Dados de exemplo do Kore (decisão 181)', () => {
   it.each(['local', 'test', 'homolog'])('roda com APP_ENV %s', (appEnv) => {
@@ -96,6 +99,34 @@ describe('Dados de exemplo do Kore (decisão 181)', () => {
           expiredAt: null,
           purgeAt: null,
         });
+    });
+  });
+
+  describe('cobrança e repasse de exemplo (DoD da F3, decisão 440(2))', () => {
+    it('Repasse RN02 - todo CPF de exemplo tem os dígitos verificadores certos, e os dos dois indicadores são diferentes', () => {
+      const taxIds = [
+        ...Object.values(SAMPLE_PAYOUT_TAX_IDS).map(({ taxId }) => taxId),
+        ...SAMPLE_PAYMENTS.map(({ payerTaxId }) => payerTaxId),
+      ];
+      expect(taxIds.every((value) => isValidCpf({ value }))).toBe(true);
+      expect(SAMPLE_PAYOUT_TAX_IDS.juliana.taxId).not.toBe(SAMPLE_PAYOUT_TAX_IDS.lucas.taxId);
+    });
+
+    it('Repasse RN03 - toda chave Pix de exemplo é válida no formato do DICT, e as de e-mail são do domínio de exemplo', () => {
+      for (const { keyType, key } of SAMPLE_PIX_KEYS) {
+        expect(normalizePixKey({ type: keyType, value: key })).not.toBeNull();
+        if (keyType === 'email') expect(key.endsWith('@exemplo.kore.local')).toBe(true);
+      }
+    });
+
+    it('um pagamento por casamento e uma Idempotency-Key por pagamento', () => {
+      const slugs = SAMPLE_PAYMENTS.map(({ weddingSlug }) => weddingSlug);
+      const keys = SAMPLE_PAYMENTS.map(({ idempotencyKey }) => idempotencyKey);
+      expect(new Set(slugs).size).toBe(slugs.length);
+      expect(new Set(keys).size).toBe(keys.length);
+      expect(slugs.every((slug) => SAMPLE_WEDDINGS.some((wedding) => wedding.slug === slug))).toBe(
+        true,
+      );
     });
   });
 });
