@@ -106,7 +106,7 @@ async function upsertUser({
   tx: Tx;
   email: string;
   name: string;
-  platformRole?: 'none' | 'admin';
+  platformRole?: 'none' | 'admin' | 'support';
 }): Promise<string> {
   const user = await tx.user.upsert({
     where: { email },

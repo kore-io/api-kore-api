@@ -12,7 +12,9 @@ import {
   SAMPLE_PIX_KEYS,
   type SamplePayment,
 } from './sample-commerce';
+import { SAMPLE_SITUATION_PAYMENTS, SAMPLE_SUPPORT_ALERT } from './sample-situations';
 import type { SeedCrypto } from './seed-crypto';
+import { upsertSituations } from './seed-situations';
 
 type Tx = Prisma.TransactionClient;
 
@@ -142,6 +144,17 @@ export async function upsertCommerce({
     data: { changes: 3 },
     now,
   });
+  await upsertSituations({
+    tx,
+    weddings,
+    referrers: { juliana, lucas },
+    pixKeys: activePixKeys,
+    adminUserId,
+    crypto,
+    settings,
+    now,
+  });
+
   await upsertAlert({
     tx,
     type: 'manual_adjustment',
@@ -169,7 +182,13 @@ async function clearCommerce({
 }): Promise<void> {
   const owners = [referrerIds.juliana, referrerIds.lucas];
   const payments = await tx.payment.findMany({
-    where: { idempotencyKey: { in: SAMPLE_PAYMENTS.map(({ idempotencyKey }) => idempotencyKey) } },
+    where: {
+      idempotencyKey: {
+        in: [...SAMPLE_PAYMENTS, ...SAMPLE_SITUATION_PAYMENTS].map(
+          ({ idempotencyKey }) => idempotencyKey,
+        ),
+      },
+    },
     select: { id: true, commission: { select: { id: true } } },
   });
   const commissionIds = payments.flatMap(({ commission }) => (commission ? [commission.id] : []));
@@ -182,6 +201,8 @@ async function clearCommerce({
     select: { id: true },
   });
   const entityIds = [
+    ...payments.map(({ id }) => id),
+    SAMPLE_SUPPORT_ALERT.entityId,
     ...owners,
     ...commissionIds,
     ...adjustments.map(({ id }) => id),
@@ -357,10 +378,15 @@ async function upsertPayment({
   });
   if (commission.kind === 'none') return null;
   const availableAt = addDaysTo({ date: paidAt, days: settings.commissionHoldDays });
+  const blockedByWedding = sample.commission === 'wedding_blocked';
   const status =
-    commission.status === 'blocked' ? 'blocked' : availableAt <= now ? 'available' : 'pending';
+    blockedByWedding || commission.status === 'blocked'
+      ? 'blocked'
+      : availableAt <= now
+        ? 'available'
+        : 'pending';
   const expectsFuture = sample.commission === 'pending';
-  if ((status === 'pending') !== expectsFuture && commission.status !== 'blocked')
+  if ((status === 'pending') !== expectsFuture && status !== 'blocked')
     throw new Error(
       `A comissão de exemplo "${sample.commission}" não bate com o prazo de liberação de ${settings.commissionHoldDays} dias.`,
     );
@@ -375,7 +401,7 @@ async function upsertPayment({
       ratePercent: referrer.ratePercent,
       amountCents: commission.amountCents,
       status,
-      blockReason: commission.blockReason,
+      blockReason: blockedByWedding ? 'wedding_blocked' : commission.blockReason,
       availableAt,
     },
     select: { id: true },

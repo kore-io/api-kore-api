@@ -14,7 +14,7 @@ export interface SampleAccount {
   key: string;
   name: string;
   email: string;
-  platformRole?: 'admin';
+  platformRole?: 'admin' | 'support';
 }
 
 export interface SamplePartner {
@@ -84,6 +84,8 @@ export const SAMPLE_ACCOUNTS: SampleAccount[] = [
   { key: 'renata', name: 'Renata Lima', email: email('renata.lima'), platformRole: 'admin' },
   { key: 'bianca', name: 'Bianca Lopes', email: email('bianca.lopes') },
   { key: 'henrique', name: 'Henrique Matos', email: email('henrique.matos') },
+  // O suporte (Backoffice - acesso): o papel que não vê o dinheiro (decisão 444).
+  { key: 'sergio', name: 'Sérgio Matos', email: email('sergio.matos'), platformRole: 'support' },
 ];
 
 /**
