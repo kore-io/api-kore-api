@@ -233,7 +233,8 @@ class AdminAlertResponse {
    * O detalhe do tipo; o app monta o texto (RN12). Resolvidos na leitura
    * (decisão 415(8)), nulos quando não há de onde ler: `payout_failed`
    * `amountCents` e `referrerName`; `manual_adjustment` `referrerName` e
-   * `adminName`; `access_email_changed` e `access_email_unlocked` `byName`;
+   * `adminName`; `pix_key_churn` `referrerId` e `referrerName` (o indicador que
+   * trocou a chave; decisão 441(1)); `access_email_changed` e `access_email_unlocked` `byName`;
    * `webhook_failure` `shortCode` (número).
    */
   @ApiProperty({ type: Object, nullable: true }) data: unknown;
