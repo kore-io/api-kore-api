@@ -23,6 +23,7 @@ const row = (overrides: Partial<CommissionRow>): CommissionRow => ({
   createdAt: new Date('2026-08-10T12:00:00Z'),
   payoutId: null,
   blockReason: null,
+  holdReason: null,
   ...overrides,
 });
 

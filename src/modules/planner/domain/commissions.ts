@@ -25,6 +25,11 @@ export interface CommissionRow {
   payoutId: string | null;
   /** O motivo do bloqueio (o contrato devolve; a tela mostra só a legenda, RN07). */
   blockReason: 'self_referral' | 'referrer_blocked' | 'admin' | 'wedding_blocked' | null;
+  /**
+   * O motivo da retenção (status `held`; decisão 444(4)): o reembolso pedido ou a contestação
+   * do pagamento. Nulo fora da retenção.
+   */
+  holdReason: 'refund' | 'dispute' | null;
 }
 
 export interface CommissionBalances {
