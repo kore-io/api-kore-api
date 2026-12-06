@@ -170,13 +170,20 @@ export class PrismaPayoutLedger implements PayoutLedger {
     // Decisão 290(3): na volta, a comissão de casamento bloqueado (que no
     // processamento seguia o Pix) vira blocked/wedding_blocked, e o repasse fica
     // retido pelo motivo (f) (286(a)): nunca é paga sem o Admin. O log
-    // commission.blocked sai pelo trigger, com ator system.
+    // commission.blocked sai pelo trigger, com ator system. Decisão 444(5) (296(3)):
+    // a comissão que o Admin desbloqueou depois do bloqueio do casamento não volta
+    // a bloquear; a decisão do Admin prevalece (o commission.unblocked é posterior
+    // ao blocked_at do casamento).
     const blocked = await this.db().$executeRaw`
       UPDATE commissions c
       SET status = 'blocked', block_reason = 'wedding_blocked', updated_at = ${now}
       FROM weddings w
       WHERE w.id = c.wedding_id AND w.blocked_at IS NOT NULL
-        AND c.payout_id = ${payoutId}::uuid AND c.status IN ('pending', 'available')`;
+        AND c.payout_id = ${payoutId}::uuid AND c.status IN ('pending', 'available')
+        AND NOT EXISTS (
+          SELECT 1 FROM application_logs l
+          WHERE l.action = 'commission.unblocked' AND l.entity_id = c.id::text
+            AND l.created_at >= w.blocked_at)`;
     if (blocked > 0)
       await this.db().payout.updateMany({
         where: { id: payoutId, status: { in: ['requested', 'held'] } },
