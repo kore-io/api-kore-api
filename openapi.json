@@ -26362,6 +26362,7 @@
           },
           "status": {
             "type": "string",
+            "description": "`paid`, `refund_requested`, `refunded` e `disputed` (os aplicados), mais\n`pending` (o Pendente) e `failed` (o Não aprovado, só do cartão): a RN01 de\nPagamentos e arrependimento (decisão 444(1)).",
             "enum": [
               "pending",
               "paid",
@@ -26371,6 +26372,11 @@
               "refunded",
               "disputed"
             ]
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "A criação da tentativa: a data da linha Pendente ou Não aprovado, que não tem `paidAt`.",
+            "format": "date-time"
           },
           "paidAt": {
             "type": "string",
@@ -26406,6 +26412,7 @@
           "method",
           "installments",
           "status",
+          "createdAt",
           "paidAt",
           "refundableUntil",
           "disputeDeadline",

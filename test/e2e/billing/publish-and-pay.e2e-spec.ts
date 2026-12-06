@@ -232,7 +232,17 @@ describe('Publicar e pagar (Publicar e pagar RN01 a RN12; banco real)', () => {
         endDate,
         pixCopyPaste: (created.body.pix as { copyPaste: string }).copyPaste,
       },
-      payments: [],
+      // Pagamentos RN01 (444(1)): o Pix pendente também está no histórico.
+      payments: [
+        expect.objectContaining({
+          id: created.body.paymentId,
+          status: 'pending',
+          method: 'pix',
+          paidAt: null,
+          refundableUntil: null,
+          createdAt: expect.any(String),
+        }),
+      ],
       payer: { name: 'Ana Beatriz Moreira', taxIdLast4: '4725' },
     });
     const collaborator = await billing(juliana.cookie, weddingId);
@@ -304,6 +314,46 @@ describe('Publicar e pagar (Publicar e pagar RN01 a RN12; banco real)', () => {
     expect(refused.body).toMatchObject({ status: 'failed', failureReason: 'card_declined' });
     expect((await db.wedding.findUniqueOrThrow({ where: { id: weddingId } })).status).toBe('draft');
     await pay({ cookie: ana.cookie, weddingId }).expect(201);
+  });
+
+  it('Pagamentos RN01 (444(1)) - o histórico traz o Não aprovado do cartão recusado (sem paidAt) e o Pendente, do mais novo ao mais antigo; o canceled não vem', async () => {
+    const { ana, weddingId } = await scenario();
+    const refused = await pay({
+      cookie: ana.cookie,
+      weddingId,
+      cardToken: 'tok_local_0002',
+    }).expect(201);
+    const pix = await pay({ cookie: ana.cookie, weddingId, method: 'pix' }).expect(201);
+
+    const body = (await billing(ana.cookie, weddingId)).body as {
+      payments: { id: string; status: string }[];
+    };
+    expect(body.payments.map((row) => row.id)).toEqual([
+      pix.body.paymentId,
+      refused.body.paymentId,
+    ]);
+    expect(body.payments[0]).toMatchObject({
+      status: 'pending',
+      method: 'pix',
+      paidAt: null,
+      refundableUntil: null,
+    });
+    expect(body.payments[1]).toMatchObject({
+      status: 'failed',
+      method: 'card',
+      paidAt: null,
+      refundableUntil: null,
+      refundEndDate: null,
+      createdAt: expect.any(String),
+    });
+
+    // O Pix vencido ou substituído vira canceled e sai do histórico.
+    await db.payment.update({
+      where: { id: pix.body.paymentId as string },
+      data: { status: 'canceled' },
+    });
+    const after = (await billing(ana.cookie, weddingId)).body as { payments: { id: string }[] };
+    expect(after.payments.map((row) => row.id)).toEqual([refused.body.paymentId]);
   });
 
   it('RN02 - CPF inválido: 400, sem o número na resposta', async () => {
