@@ -19,6 +19,9 @@ import {
   sampleLifecycle,
   type SampleWedding,
 } from './sample-data';
+import { SAMPLE_PAYMENTS } from './sample-commerce';
+import { upsertCommerce } from './seed-commerce';
+import type { SeedCrypto } from './seed-crypto';
 import { SAMPLE_GUESTS_WEDDING, SAMPLE_PARTIES, SAMPLE_TAGS, SAMPLE_TRASH } from './sample-guests';
 
 /** O seed roda em local, test e homologação; nunca em produção (decisão 181). */
@@ -41,7 +44,7 @@ type Tx = Prisma.TransactionClient;
 const tokens = new OpaqueSessionTokens();
 
 /**
- * Grava os Dados de exemplo do Kore da Fase 0 (decisão 181), idempotente por
+ * Grava os Dados de exemplo do Kore (decisão 181; a cobrança e o repasse, da F3), idempotente por
  * chaves naturais (e-mail, endereço, código de indicação): rodar de novo deixa
  * o mesmo estado. Uma transação só. Devolve os links dos convites; em
  * homologação os tokens são novos a cada execução (o anterior é substituído).
@@ -51,6 +54,7 @@ export async function seedSampleData({
   appEnv,
   appUrl,
   termsVersion,
+  crypto,
   now,
 }: {
   db: PrismaClient;
@@ -58,6 +62,12 @@ export async function seedSampleData({
   appUrl: string;
   /** Os Termos vigentes (TERMS_VERSION): a cerimonialista do seed já os aceitou. */
   termsVersion: string;
+  /**
+   * O cifrador e os HMACs do CPF e da chave Pix de exemplo (Repasse RN02 e RN03).
+   * Nulo onde não há KMS (fora de local e test, por enquanto): a cobrança e o
+   * repasse de exemplo não são gravados.
+   */
+  crypto: SeedCrypto | null;
   now: Date;
 }): Promise<SeededInvitation[]> {
   assertSeedAllowed({ appEnv });
@@ -76,6 +86,11 @@ export async function seedSampleData({
       if (!weddingId)
         throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_GUESTS_WEDDING}`);
       await upsertGuests({ tx, weddingId, now });
+      if (crypto) await upsertCommerce({ tx, users, weddings, crypto, now });
+      else
+        console.warn(
+          'Sem KMS neste ambiente: a cobrança e o repasse de exemplo não foram gravados.',
+        );
       return upsertInvitations({ tx, users, weddings, appEnv, appUrl, now });
     },
     { timeout: 60_000 },
@@ -316,11 +331,15 @@ async function upsertWedding({
   const createdByUserId =
     wedding.createdBy === 'planner' ? julianaId : (partnerUser(0) ?? julianaId);
   const timezone = timezoneForState({ state: wedding.state });
+  // O pagamento do exemplo é a publicação: o site nasce no dia em que foi pago. O seed
+  // regrava o pagamento junto com o ciclo de vida a cada execução (decisão 442).
   const lifecycle = sampleLifecycle({
     status: wedding.status,
     eventDate: wedding.eventDate,
     today: localDate({ at: now, timezone }),
     now,
+    publishedDaysAgo: SAMPLE_PAYMENTS.find(({ weddingSlug }) => weddingSlug === wedding.slug)
+      ?.paidDaysAgo,
   });
   const asDay = (value: string | null) => (value ? new Date(`${value}T00:00:00Z`) : null);
   const fields = {
