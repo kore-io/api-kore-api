@@ -95,7 +95,6 @@ export async function upsertSituations({
     referrerId: referrers.lucas.id,
     pixKey: lucasKey,
     commissionId: heldCommission,
-    now,
   });
   await createRejectedPayout({
     tx,
@@ -326,6 +325,23 @@ async function blockWedding({
       blockedByUserId: adminUserId,
     },
   });
+  // O motivo fica no log wedding.blocked, que o Backoffice lê (decisão 82); uma vez só, o log não se apaga.
+  const logged = await tx.applicationLog.count({
+    where: { weddingId, action: 'wedding.blocked', entityId: weddingId },
+  });
+  if (logged === 0)
+    await tx.applicationLog.create({
+      data: {
+        createdAt: ago({ now, days: SAMPLE_BLOCKED_WEDDING.blockedDaysAgo }),
+        action: 'wedding.blocked',
+        actorKind: 'admin',
+        actorUserId: adminUserId,
+        weddingId,
+        entityType: 'wedding',
+        entityId: weddingId,
+        data: { reason: SAMPLE_BLOCKED_WEDDING.reason, previousStatus: 'post_event' },
+      },
+    });
 }
 
 /** Cortesia do Admin (gravada uma vez): mais meses no casamento, como o Backoffice grava (Backoffice - cobrança). */
@@ -389,13 +405,11 @@ async function createHeldPayout({
   referrerId,
   pixKey,
   commissionId,
-  now,
 }: {
   tx: Tx;
   referrerId: string;
   pixKey: { id: string; masked: string };
   commissionId: string;
-  now: Date;
 }): Promise<void> {
   const commission = await tx.commission.findUniqueOrThrow({
     where: { id: commissionId },
@@ -404,7 +418,16 @@ async function createHeldPayout({
   // Abaixo do mínimo de repasse (R$ 50,00), um ajuste manual do Admin completa, como no repasse
   // pedido de Juliana: depende do prazo do casamento no dia em que o seed roda.
   const topUpCents = Math.max(0, PAYOUT_MIN_CENTS - commission.amountCents);
-  const requestedAt = ago({ now, days: SAMPLE_HELD_PAYOUT.requestedDaysAgo });
+  // Comissão held não entra em repasse: o pedido é do dia seguinte à liberação e anterior à contestação.
+  const disputedAt = await tx.commission.findUniqueOrThrow({
+    where: { id: commissionId },
+    select: { availableAt: true, payment: { select: { disputedAt: true } } },
+  });
+  const requestedAt = new Date(disputedAt.availableAt.getTime() + DAY_MS);
+  if (!disputedAt.payment.disputedAt || requestedAt >= disputedAt.payment.disputedAt)
+    throw new Error(
+      'O prazo de liberação deixa o repasse retido de exemplo depois da contestação.',
+    );
   const payoutId = uuidV7({ now: requestedAt.getTime() });
   await tx.payout.create({
     data: {
@@ -447,20 +470,30 @@ async function createRejectedPayout({
   pixKey: { id: string; masked: string };
   now: Date;
 }): Promise<void> {
-  const requestedAt = ago({ now, days: SAMPLE_REJECTED_PAYOUT.requestedDaysAgo });
+  // O repasse recusado levaria a comissão de Sofia e Matheus: só se pede depois de ela liberar.
+  const sofia = await tx.commission.findFirstOrThrow({
+    where: { wedding: { slug: 'sofia-e-matheus' } },
+    select: { amountCents: true, availableAt: true },
+  });
+  const requestedAt = new Date(
+    Math.max(
+      now.getTime() - SAMPLE_REJECTED_PAYOUT.requestedDaysAgo * DAY_MS,
+      sofia.availableAt.getTime() + DAY_MS,
+    ),
+  );
   await tx.payout.create({
     data: {
       id: uuidV7({ now: requestedAt.getTime() }),
       createdAt: requestedAt,
       referrerId,
-      amountCents: SAMPLE_REJECTED_PAYOUT.amountCents,
+      amountCents: Math.max(PAYOUT_MIN_CENTS, sofia.amountCents),
       status: 'rejected',
       pixKeyId: pixKey.id,
       pixKeyMasked: pixKey.masked,
       externalRef: SAMPLE_REJECTED_PAYOUT.externalRef,
       idempotencyKey: SAMPLE_REJECTED_PAYOUT.idempotencyKey,
       requestedAt,
-      rejectedAt: ago({ now, days: SAMPLE_REJECTED_PAYOUT.rejectedDaysAgo }),
+      rejectedAt: new Date(requestedAt.getTime() + DAY_MS),
       rejectReason: SAMPLE_REJECTED_PAYOUT.reason,
     },
   });

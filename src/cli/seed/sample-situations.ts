@@ -91,7 +91,7 @@ export const SAMPLE_SITUATION_PAYMENTS: readonly SampleSituationPayment[] = [
     weddingSlug: 'larissa-e-pedro',
     kind: 'publication',
     status: 'disputed',
-    paidDaysAgo: 30,
+    paidDaysAgo: 60,
     method: 'card',
     installments: 6,
     cardLast4: '9087',
@@ -136,7 +136,11 @@ export const SAMPLE_SITUATION_PAYMENTS: readonly SampleSituationPayment[] = [
 ];
 
 /** O casamento bloqueado pelo Admin (Casamento bloqueado): a comissão dele vira blocked/wedding_blocked. */
-export const SAMPLE_BLOCKED_WEDDING = { slug: 'paula-e-diego', blockedDaysAgo: 4 } as const;
+export const SAMPLE_BLOCKED_WEDDING = {
+  slug: 'paula-e-diego',
+  blockedDaysAgo: 4,
+  reason: 'Denúncia de uso indevido do site; casamento em análise.',
+} as const;
 
 /** A cortesia do Admin (Backoffice - cobrança): um mês a mais no casamento de Ana e Marcos. */
 export const SAMPLE_COURTESY = {
@@ -150,16 +154,15 @@ export const SAMPLE_COURTESY = {
 export const SAMPLE_HELD_PAYOUT = {
   idempotencyKey: '0197c8a0-5eed-7000-8000-0000000000a3',
   externalRef: 'seed-payout-held',
-  requestedDaysAgo: 3,
 } as const;
 
 /** Um repasse de Juliana que o Admin recusou (Repasse RN05), com o motivo que ela lê. */
 export const SAMPLE_REJECTED_PAYOUT = {
   idempotencyKey: '0197c8a0-5eed-7000-8000-0000000000a4',
   externalRef: 'seed-payout-rejected',
-  amountCents: 8_000,
-  requestedDaysAgo: 70,
-  rejectedDaysAgo: 69,
+  // O pedido é de 20 dias atrás (ou do dia seguinte à liberação da comissão de Sofia e Matheus, que
+  // ele leva); a recusa, no dia seguinte, devolve a comissão ao saldo e ela vai no repasse aberto.
+  requestedDaysAgo: 20,
   reason: 'A chave Pix informada não confere com o CPF cadastrado.',
 } as const;
 
