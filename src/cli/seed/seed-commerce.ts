@@ -1,5 +1,5 @@
 import type { Prisma } from '@/generated/prisma/client';
-import { addMonths, priceQuote } from '@/modules/billing/domain/payments/pricing';
+import { monthsCovered, priceQuote } from '@/modules/billing/domain/payments/pricing';
 import { newCommission } from '@/modules/billing/domain/payouts/commission';
 import { maskPixKey, normalizePixKey } from '@/modules/referral/domain/payout-data';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
@@ -17,6 +17,7 @@ import type { SeedCrypto } from './seed-crypto';
 type Tx = Prisma.TransactionClient;
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 const TAX_ID_CONTEXT = { table: 'referrers', column: 'tax_id_encrypted' };
 const PIX_KEY_CONTEXT = { table: 'referrer_pix_keys', column: 'key_encrypted' };
 /** A taxa do gateway nos pagamentos de exemplo (só para o líquido não ficar vazio). */
@@ -174,7 +175,10 @@ async function upsertPixKeys({
     });
     let id = existing?.id;
     if (!id) {
-      const confirmedAt = ago({ now, days: sample.confirmedDaysAgo });
+      const confirmedAt = new Date(now.getTime() - sample.confirmedHoursAgo * HOUR_MS);
+      // A primeira chave vale na hora; a troca, 48 h depois da confirmação (Repasse RN03).
+      const isChange = sample.status !== 'active';
+      const activeFrom = isChange ? new Date(confirmedAt.getTime() + 48 * HOUR_MS) : confirmedAt;
       id = (
         await tx.referrerPixKey.create({
           data: {
@@ -189,9 +193,9 @@ async function upsertPixKeys({
             keyMasked,
             status: sample.status,
             confirmedAt,
-            activeFrom: confirmedAt,
-            replacedAt:
-              sample.status === 'replaced' ? addDaysTo({ date: confirmedAt, days: 2 }) : null,
+            activeFrom,
+            canceledAt:
+              sample.status === 'canceled' ? new Date(confirmedAt.getTime() + HOUR_MS) : null,
           },
           select: { id: true },
         })
@@ -235,15 +239,25 @@ async function upsertPayment({
   });
   if (existing) return existing.commission?.id ?? null;
 
+  // A data de saída do ar do casamento é o fim do período pago, e os meses saem dela,
+  // como na cotação (Publicar e pagar; Preço e cotação RN01).
+  const paidAt = ago({ now, days: sample.paidDaysAgo });
+  const periodStart = localDate({ at: paidAt, timezone: 'America/Sao_Paulo' });
+  const { endDate } = await tx.wedding.findUniqueOrThrow({
+    where: { id: weddingId },
+    select: { endDate: true },
+  });
+  if (!endDate)
+    throw new Error(`O casamento de exemplo ${sample.weddingSlug} não tem data de saída do ar.`);
+  const periodEnd = endDate.toISOString().slice(0, 10);
+  const months = monthsCovered({ start: periodStart, endDate: periodEnd });
   const lines = priceQuote({
     kind: 'publication',
-    monthsCovered: sample.months,
+    monthsCovered: months,
     method: sample.method,
     installments: sample.installments,
     referralDiscountPercent: settings.referralDiscountPercent,
   });
-  const paidAt = ago({ now, days: sample.paidDaysAgo });
-  const periodStart = localDate({ at: paidAt, timezone: 'America/Sao_Paulo' });
   const payer = crypto.taxIdHasher.digest({ taxId: sample.payerTaxId });
   const fee = Math.round((lines.totalCents * GATEWAY_FEE_PERCENT) / 100);
   const paymentId = uuidV7({ now: paidAt.getTime() });
@@ -259,7 +273,7 @@ async function upsertPayment({
       installments: lines.installments,
       priceVersion: lines.priceVersion,
       periodStart: new Date(`${periodStart}T00:00:00Z`),
-      periodEnd: new Date(`${addMonths({ day: periodStart, months: sample.months })}T00:00:00Z`),
+      periodEnd: endDate,
       monthsCovered: lines.monthsCovered,
       activationListCents: lines.activationListCents,
       monthlyListCents: lines.monthlyListCents,
@@ -406,8 +420,11 @@ async function upsertRequestedPayout({
       select: { amountCents: true },
     });
     const amountCents = commission.amountCents + SAMPLE_ADJUSTMENT.amountCents;
-    if (amountCents < 5_000)
-      throw new Error('O repasse de exemplo ficou abaixo do mínimo de R$ 50.');
+    const { payoutMinCents } = await tx.referralSettings.findFirstOrThrow({
+      select: { payoutMinCents: true },
+    });
+    if (amountCents < payoutMinCents)
+      throw new Error('O repasse de exemplo ficou abaixo do mínimo das Configurações.');
     const requestedAt = ago({ now, days: sample.requestedDaysAgo });
     const payoutId = uuidV7({ now: requestedAt.getTime() });
     await tx.payout.create({

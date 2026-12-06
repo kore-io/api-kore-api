@@ -335,11 +335,14 @@ export function sampleLifecycle({
   eventDate,
   today,
   now,
+  publishedDaysAgo = 60,
 }: {
   status: SampleWedding['status'];
   eventDate: string;
   today: string;
   now: Date;
+  /** Há quantos dias o site foi publicado (o pagamento do exemplo, quando há; senão 60). */
+  publishedDaysAgo?: number;
 }): SampleLifecycle {
   const none = {
     publishedAt: null,
@@ -349,7 +352,7 @@ export function sampleLifecycle({
     expiredAt: null,
     purgeAt: null,
   };
-  const publishedAt = new Date(now.getTime() - 60 * 86_400_000);
+  const publishedAt = new Date(now.getTime() - publishedDaysAgo * 86_400_000);
   if (status === 'published' || status === 'post_event') {
     const afterEvent = addMonths({ day: eventDate, months: 3 });
     const soonest = addDays({ day: today, days: 20 });

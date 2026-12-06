@@ -103,7 +103,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       commissions: 5,
       payouts: 2,
       adjustments: 1,
-      pixKeys: 4,
+      pixKeys: 5,
       alerts: 2,
     });
     expect(first.every(({ url }) => url.startsWith(`${appUrl}/convite/seed-`))).toBe(true);
@@ -464,13 +464,14 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       const paid = await commissionOf('ana-e-marcos');
       expect(paid).toMatchObject({
         status: 'paid',
-        baseAmountCents: 33_710,
-        amountCents: 6_742,
+        baseAmountCents: paid.payment.amountCents,
+        amountCents: Math.floor((paid.payment.amountCents * juliana.ratePercent + 50) / 100),
         ratePercent: juliana.ratePercent,
         paidAt: expect.any(Date),
-        payment: { status: 'paid', amountCents: 33_710, installments: 2, cardLast4: '4821' },
-        payout: { status: 'paid', amountCents: 6_742, paidByUserId: expect.any(String) },
+        payment: { status: 'paid', installments: 2, cardLast4: '4821' },
+        payout: { status: 'paid', paidByUserId: expect.any(String) },
       });
+      expect(paid.payout?.amountCents).toBe(paid.amountCents);
       expect(await commissionOf('sofia-e-matheus')).toMatchObject({
         status: 'available',
         payout: { status: 'requested' },
@@ -486,6 +487,71 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         status: 'blocked',
         blockReason: 'self_referral',
       });
+    });
+
+    it('Publicar e pagar - o pagamento de exemplo é a publicação: pago no dia em que o site subiu e com o período até a data de saída do ar do casamento', async () => {
+      await run();
+
+      const payments = await db.payment.findMany({
+        where: { wedding: sampleWeddings },
+        include: { wedding: true },
+      });
+      expect(payments).toHaveLength(5);
+      for (const payment of payments) {
+        expect(payment.periodEnd).toEqual(payment.wedding.endDate);
+        expect(payment.periodEnd).toEqual(payment.wedding.paidThrough);
+        expect(payment.paidAt?.getTime()).toBe(payment.wedding.publishedAt?.getTime());
+        expect(payment.periodEnd.getTime()).toBeGreaterThan(payment.periodStart.getTime());
+      }
+    });
+
+    it('Repasse RN04 - os dois pedidos de Juliana ficam a 30 dias ou mais um do outro, e o aberto vem depois de a comissão do pago liberar', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+
+      const [paid, open] = await Promise.all([
+        db.payout.findFirstOrThrow({
+          where: { referrerId: juliana.id, status: 'paid' },
+          include: { commissions: true },
+        }),
+        db.payout.findFirstOrThrow({ where: { referrerId: juliana.id, status: 'requested' } }),
+      ]);
+      expect(open.requestedAt.getTime() - paid.requestedAt.getTime()).toBeGreaterThanOrEqual(
+        30 * 24 * 3_600_000,
+      );
+      for (const commission of paid.commissions)
+        expect(commission.availableAt.getTime()).toBeLessThanOrEqual(paid.requestedAt.getTime());
+    });
+
+    it('decisão 244(5) - o alerta de trocas de Lucas bate com as chaves: 3 trocas confirmadas em 24 h, cada uma valendo 48 h depois, com a chave antiga ainda ativa', async () => {
+      await run();
+      const lucas = await referrerOf('lucas.andrade');
+
+      const keys = await db.referrerPixKey.findMany({ where: { referrerId: lucas.id } });
+      const changes = keys.filter(
+        ({ confirmedAt, activeFrom }) =>
+          confirmedAt && activeFrom && activeFrom.getTime() > confirmedAt.getTime(),
+      );
+      const confirmedTimes = changes.map(({ confirmedAt }) => confirmedAt?.getTime() ?? 0);
+      expect(changes).toHaveLength(3);
+      expect(Math.max(...confirmedTimes) - Math.min(...confirmedTimes)).toBeLessThan(
+        24 * 3_600_000,
+      );
+      expect(keys.filter(({ status }) => status === 'active')).toHaveLength(1);
+      expect(keys.filter(({ status }) => status === 'pending_activation')).toHaveLength(1);
+      const alert = await db.alert.findFirstOrThrow({
+        where: { type: 'pix_key_churn', entityId: lucas.id },
+      });
+      expect(alert.data).toEqual({ changes: changes.length });
+    });
+
+    it('B10-7 - o ajuste manual de exemplo passa de R$ 500, que é quando a API abre o alerta', async () => {
+      await run();
+
+      const adjustment = await db.commissionAdjustment.findFirstOrThrow({
+        where: { referrer: sampleReferrers, reason: 'manual' },
+      });
+      expect(adjustment.amountCents).toBeGreaterThan(50_000);
     });
 
     it('Repasse RN02 e RN03 - o CPF e a chave Pix de exemplo voltam ao decifrar, e só a máscara é de leitura', async () => {

@@ -19,6 +19,7 @@ import {
   sampleLifecycle,
   type SampleWedding,
 } from './sample-data';
+import { SAMPLE_PAYMENTS } from './sample-commerce';
 import { upsertCommerce } from './seed-commerce';
 import type { SeedCrypto } from './seed-crypto';
 import { SAMPLE_GUESTS_WEDDING, SAMPLE_PARTIES, SAMPLE_TAGS, SAMPLE_TRASH } from './sample-guests';
@@ -330,11 +331,29 @@ async function upsertWedding({
   const createdByUserId =
     wedding.createdBy === 'planner' ? julianaId : (partnerUser(0) ?? julianaId);
   const timezone = timezoneForState({ state: wedding.state });
+  // O pagamento do exemplo é a publicação: o site nasce no dia em que foi pago. Com o
+  // pagamento já gravado, o ciclo de vida segue o dia em que o seed o gravou, e as
+  // datas do casamento e do pagamento não se afastam a cada execução.
+  const samplePayment = SAMPLE_PAYMENTS.find(({ weddingSlug }) => weddingSlug === wedding.slug);
+  const recorded = samplePayment
+    ? await tx.payment.findFirst({
+        where: {
+          idempotencyKey: samplePayment.idempotencyKey,
+          wedding: { slug: wedding.slug },
+        },
+        select: { paidAt: true },
+      })
+    : null;
+  const lifecycleNow =
+    samplePayment && recorded?.paidAt
+      ? new Date(recorded.paidAt.getTime() + samplePayment.paidDaysAgo * 86_400_000)
+      : now;
   const lifecycle = sampleLifecycle({
     status: wedding.status,
     eventDate: wedding.eventDate,
-    today: localDate({ at: now, timezone }),
-    now,
+    today: localDate({ at: lifecycleNow, timezone }),
+    now: lifecycleNow,
+    publishedDaysAgo: samplePayment?.paidDaysAgo,
   });
   const asDay = (value: string | null) => (value ? new Date(`${value}T00:00:00Z`) : null);
   const fields = {
