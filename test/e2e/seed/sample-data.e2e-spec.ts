@@ -508,6 +508,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       // A cortesia de Ana e Marcos estende a data depois do pagamento (decisão 444).
       const courtesy = await db.courtesyExtension.findFirstOrThrow({
         where: { wedding: { slug: 'ana-e-marcos' } },
+        orderBy: { createdAt: 'desc' },
       });
       for (const payment of payments) {
         const end =
@@ -686,6 +687,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       const courtesy = await db.courtesyExtension.findFirstOrThrow({
         where: { wedding: { slug: 'ana-e-marcos' } },
         include: { wedding: true },
+        orderBy: { createdAt: 'desc' },
       });
       expect(courtesy.wedding.endDate).toEqual(courtesy.newEndDate);
       expect(courtesy.periodStart).toEqual(courtesy.previousEndDate);
@@ -718,6 +720,47 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
           where: { action: 'login.code_failed', entityId: abuse.entityId },
         }),
       ).toBeGreaterThan(10);
+    });
+
+    it('decisão 442 - as situações seguem o dia: 60 dias depois o site sobe no dia do pagamento, a cortesia parte da data do pagamento e o recusado leva o saldo de então', async () => {
+      await run();
+      const later = new Date(Date.now() + 60 * 24 * 3_600_000);
+      try {
+        await seedSampleData({
+          db,
+          termsVersion: '2026-09',
+          appEnv: 'test',
+          appUrl,
+          crypto,
+          now: later,
+        });
+        for (const slug of ['mariana-e-lucas', 'bruna-e-thiago', 'larissa-e-pedro']) {
+          const wedding = await db.wedding.findUniqueOrThrow({
+            where: { slug },
+            include: { payments: { where: { kind: 'publication' } } },
+          });
+          expect(wedding.publishedAt?.getTime()).toBe(wedding.payments[0]?.paidAt?.getTime());
+        }
+        const ana = await db.wedding.findUniqueOrThrow({
+          where: { slug: 'ana-e-marcos' },
+          include: { payments: true, courtesyExtensions: { orderBy: { createdAt: 'desc' } } },
+        });
+        expect(ana.courtesyExtensions[0]?.previousEndDate).toEqual(ana.payments[0]?.periodEnd);
+        expect(ana.endDate).toEqual(ana.courtesyExtensions[0]?.newEndDate);
+
+        const juliana = await referrerOf('juliana.prado');
+        const rejected = await db.payout.findFirstOrThrow({
+          where: { referrerId: juliana.id, status: 'rejected' },
+        });
+        const balance = await db.commission.findMany({
+          where: { wedding: { slug: { in: ['sofia-e-matheus', 'paula-e-diego'] } } },
+        });
+        expect(rejected.amountCents).toBe(balance.reduce((sum, row) => sum + row.amountCents, 0));
+        for (const row of balance)
+          expect(row.availableAt.getTime()).toBeLessThan(rejected.requestedAt.getTime());
+      } finally {
+        await run();
+      }
     });
 
     it('Repasse RN04 - os dois pedidos de Juliana ficam a 30 dias ou mais um do outro, e o aberto vem depois de a comissão do pago liberar', async () => {

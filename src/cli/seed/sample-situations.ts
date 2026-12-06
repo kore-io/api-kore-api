@@ -160,7 +160,7 @@ export const SAMPLE_HELD_PAYOUT = {
 export const SAMPLE_REJECTED_PAYOUT = {
   idempotencyKey: '0197c8a0-5eed-7000-8000-0000000000a4',
   externalRef: 'seed-payout-rejected',
-  // O pedido é de 20 dias atrás (ou do dia seguinte à liberação da comissão de Sofia e Matheus, que
+  // O pedido é de 20 dias atrás (ou do dia seguinte à liberação das comissões de Sofia e Matheus e de Paula e Diego, que
   // ele leva); a recusa, no dia seguinte, devolve a comissão ao saldo e ela vai no repasse aberto.
   requestedDaysAgo: 20,
   reason: 'A chave Pix informada não confere com o CPF cadastrado.',

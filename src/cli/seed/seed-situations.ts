@@ -299,7 +299,10 @@ async function createSituationPayment({
         amountCents: commission.amountCents,
         status: sample.commission,
         availableAt: new Date(paidAt.getTime() + settings.commissionHoldDays * DAY_MS),
-        reversedAt: sample.commission === 'reversed' ? now : null,
+        reversedAt:
+          sample.commission === 'reversed'
+            ? ago({ now, days: sample.refund?.completedDaysAgo ?? 0 })
+            : null,
       },
       select: { id: true },
     })
@@ -344,7 +347,7 @@ async function blockWedding({
     });
 }
 
-/** Cortesia do Admin (gravada uma vez): mais meses no casamento, como o Backoffice grava (Backoffice - cobrança). */
+/** Cortesia do Admin: mais meses no casamento, como o Backoffice grava (Backoffice - cobrança); uma por data de base. */
 async function grantCourtesy({
   tx,
   weddingId,
@@ -356,10 +359,18 @@ async function grantCourtesy({
   adminUserId: string;
   now: Date;
 }): Promise<void> {
-  // courtesy_extensions só recebe INSERT (nem o Backoffice apaga): a cortesia já gravada fica e
-  // a data de saída do ar do casamento volta a ela, em vez de gravar outra a cada execução.
+  const wedding = await tx.wedding.findUniqueOrThrow({
+    where: { id: weddingId },
+    select: { endDate: true, paidThrough: true },
+  });
+  if (!wedding.endDate)
+    throw new Error('O casamento da cortesia de exemplo não tem data de saída do ar.');
+  const previousEndDate = wedding.endDate.toISOString().slice(0, 10);
+  // courtesy_extensions só recebe INSERT (nem o Backoffice apaga): a cortesia já gravada para esta
+  // data de base é reaproveitada; se a data de base mudou com o dia (o ciclo de vida é relativo,
+  // decisão 442), entra uma cortesia nova, como o Admin faria, e a data volta a valer a dela.
   const existing = await tx.courtesyExtension.findFirst({
-    where: { weddingId, reason: SAMPLE_COURTESY.reason },
+    where: { weddingId, reason: SAMPLE_COURTESY.reason, previousEndDate: wedding.endDate },
     select: { newEndDate: true },
   });
   if (existing) {
@@ -369,13 +380,6 @@ async function grantCourtesy({
     });
     return;
   }
-  const wedding = await tx.wedding.findUniqueOrThrow({
-    where: { id: weddingId },
-    select: { endDate: true, paidThrough: true },
-  });
-  if (!wedding.endDate)
-    throw new Error('O casamento da cortesia de exemplo não tem data de saída do ar.');
-  const previousEndDate = wedding.endDate.toISOString().slice(0, 10);
   const newEndDate = addMonths({ day: previousEndDate, months: SAMPLE_COURTESY.months });
   const createdAt = ago({ now, days: SAMPLE_COURTESY.daysAgo });
   await tx.courtesyExtension.create({
@@ -470,15 +474,16 @@ async function createRejectedPayout({
   pixKey: { id: string; masked: string };
   now: Date;
 }): Promise<void> {
-  // O repasse recusado levaria a comissão de Sofia e Matheus: só se pede depois de ela liberar.
-  const sofia = await tx.commission.findFirstOrThrow({
-    where: { wedding: { slug: 'sofia-e-matheus' } },
+  // O repasse recusado levaria o saldo de então: as comissões de Sofia e Matheus e de Paula e Diego
+  // (a dele só foi bloqueada depois). Pede-se depois de as duas liberarem.
+  const balance = await tx.commission.findMany({
+    where: { wedding: { slug: { in: ['sofia-e-matheus', 'paula-e-diego'] } } },
     select: { amountCents: true, availableAt: true },
   });
   const requestedAt = new Date(
     Math.max(
       now.getTime() - SAMPLE_REJECTED_PAYOUT.requestedDaysAgo * DAY_MS,
-      sofia.availableAt.getTime() + DAY_MS,
+      ...balance.map(({ availableAt }) => availableAt.getTime() + DAY_MS),
     ),
   );
   await tx.payout.create({
@@ -486,7 +491,10 @@ async function createRejectedPayout({
       id: uuidV7({ now: requestedAt.getTime() }),
       createdAt: requestedAt,
       referrerId,
-      amountCents: Math.max(PAYOUT_MIN_CENTS, sofia.amountCents),
+      amountCents: Math.max(
+        PAYOUT_MIN_CENTS,
+        balance.reduce((sum, { amountCents }) => sum + amountCents, 0),
+      ),
       status: 'rejected',
       pixKeyId: pixKey.id,
       pixKeyMasked: pixKey.masked,
