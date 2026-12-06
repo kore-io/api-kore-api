@@ -182,7 +182,8 @@ export class PrismaPayoutLedger implements PayoutLedger {
         AND c.payout_id = ${payoutId}::uuid AND c.status IN ('pending', 'available')
         AND NOT EXISTS (
           SELECT 1 FROM application_logs l
-          WHERE l.action = 'commission.unblocked' AND l.entity_id = c.id::text
+          WHERE l.action = 'commission.unblocked' AND l.entity_type = 'commission'
+            AND l.entity_id = c.id::text
             AND l.created_at >= w.blocked_at)`;
     if (blocked > 0)
       await this.db().payout.updateMany({
