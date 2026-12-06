@@ -4,7 +4,7 @@ import {
   HmacTaxIdHasher,
 } from '@/shared/crypto/infrastructure/hmac-tax-id-hasher';
 import { LocalKeyManagement } from '@/shared/crypto/infrastructure/local-key-management';
-import type { AppEnv } from '@/shared/config/env.schema';
+import { LOCAL_KEY_ENVS, type AppEnv } from '@/shared/config/env.schema';
 import type { FieldCipher } from '@/shared/crypto/application/field-cipher.port';
 import type { PixKeyHasher } from '@/shared/crypto/application/pix-key-hasher.port';
 import type { TaxIdHasher } from '@/shared/crypto/application/tax-id-hasher.port';
@@ -19,9 +19,16 @@ export interface SeedCrypto {
 /**
  * Monta o cifrador e os HMACs do seed a partir do ambiente, com as mesmas
  * peças do CryptoModule (KMS local e a chave do HMAC cifrada por ele): o CPF e
- * a chave de exemplo se leem e se comparam como os de verdade.
+ * a chave de exemplo se leem e se comparam como os de verdade. Fora de local e
+ * test não há KMS local (decisão 97, item 4) e o adaptador do AWS KMS ainda não
+ * existe: devolve nulo, e o seed pula a cobrança e o repasse de exemplo.
  */
-export async function seedCryptoFromEnv({ env }: { env: NodeJS.ProcessEnv }): Promise<SeedCrypto> {
+export async function seedCryptoFromEnv({
+  env,
+}: {
+  env: NodeJS.ProcessEnv;
+}): Promise<SeedCrypto | null> {
+  if (!LOCAL_KEY_ENVS.includes((env.APP_ENV ?? '') as AppEnv)) return null;
   const encryptedHashKey = env.TAX_ID_HASH_KEY_ENCRYPTED;
   if (env.KMS_PROVIDER !== 'local' || !env.KMS_LOCAL_MASTER_KEY || !encryptedHashKey)
     throw new Error('Faltam KMS_PROVIDER=local, KMS_LOCAL_MASTER_KEY e TAX_ID_HASH_KEY_ENCRYPTED.');

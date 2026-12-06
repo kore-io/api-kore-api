@@ -61,8 +61,12 @@ export async function seedSampleData({
   appUrl: string;
   /** Os Termos vigentes (TERMS_VERSION): a cerimonialista do seed já os aceitou. */
   termsVersion: string;
-  /** O cifrador e os HMACs do CPF e da chave Pix de exemplo (Repasse RN02 e RN03). */
-  crypto: SeedCrypto;
+  /**
+   * O cifrador e os HMACs do CPF e da chave Pix de exemplo (Repasse RN02 e RN03).
+   * Nulo onde não há KMS (fora de local e test, por enquanto): a cobrança e o
+   * repasse de exemplo não são gravados.
+   */
+  crypto: SeedCrypto | null;
   now: Date;
 }): Promise<SeededInvitation[]> {
   assertSeedAllowed({ appEnv });
@@ -81,7 +85,11 @@ export async function seedSampleData({
       if (!weddingId)
         throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_GUESTS_WEDDING}`);
       await upsertGuests({ tx, weddingId, now });
-      await upsertCommerce({ tx, users, weddings, crypto, now });
+      if (crypto) await upsertCommerce({ tx, users, weddings, crypto, now });
+      else
+        console.warn(
+          'Sem KMS neste ambiente: a cobrança e o repasse de exemplo não foram gravados.',
+        );
       return upsertInvitations({ tx, users, weddings, appEnv, appUrl, now });
     },
     { timeout: 60_000 },

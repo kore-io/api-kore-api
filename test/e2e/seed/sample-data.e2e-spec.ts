@@ -557,6 +557,30 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     });
   });
 
+  it('sem KMS no ambiente (crypto nulo), o seed grava o resto e pula a cobrança e o repasse de exemplo, sem tocar no que já existe', async () => {
+    await run();
+    const counts = () =>
+      Promise.all([db.payment.count(), db.commission.count(), db.payout.count(), db.alert.count()]);
+    const before = await counts();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    try {
+      await seedSampleData({
+        db,
+        termsVersion: '2026-09',
+        appEnv: 'test',
+        appUrl,
+        crypto: null,
+        now: new Date(),
+      });
+
+      expect(await counts()).toEqual(before);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Sem KMS neste ambiente'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('decisão 181 - recusa produção', async () => {
     await expect(
       seedSampleData({
