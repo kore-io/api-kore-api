@@ -58,7 +58,7 @@ export async function upsertCommerce({
   const adminUserId = users.get('renata');
   if (!adminUserId) throw new Error('Conta de exemplo desconhecida: renata');
 
-  await clearCommerce({ tx, crypto, referrerIds: { juliana: juliana.id, lucas: lucas.id } });
+  await clearCommerce({ tx, referrerIds: { juliana: juliana.id, lucas: lucas.id } });
 
   const taxIdHashes = new Map<string, string>();
   for (const [key, referrer] of [
@@ -153,63 +153,48 @@ export async function upsertCommerce({
 }
 
 /**
- * Apaga o que o seed gravou da cobrança e do repasse, para gravar de novo com as
- * datas relativas ao dia (decisão 442): o pagamento, a comissão, o repasse, o ajuste,
- * a chave Pix e os alertas de exemplo, achados pelas chaves naturais (a
- * Idempotency-Key, o HMAC da chave, a nota do ajuste). Nada que não seja do seed.
+ * Apaga a cobrança e o repasse de Juliana e de Lucas, para gravar de novo com as
+ * datas relativas ao dia (decisão 442). Como alguém pode ter usado o exemplo (trocado
+ * a chave, pedido outro repasse, lançado um ajuste de estorno), apaga tudo deles, e não
+ * só o que o seed gravou: ajustes (os das comissões de exemplo antes delas), repasses,
+ * chaves Pix e os alertas desses registros. Só atinge os dois indicadores de exemplo e
+ * os pagamentos da Idempotency-Key do seed.
  */
 async function clearCommerce({
   tx,
-  crypto,
   referrerIds,
 }: {
   tx: Tx;
-  crypto: SeedCrypto;
   referrerIds: Record<'juliana' | 'lucas', string>;
 }): Promise<void> {
+  const owners = [referrerIds.juliana, referrerIds.lucas];
   const payments = await tx.payment.findMany({
     where: { idempotencyKey: { in: SAMPLE_PAYMENTS.map(({ idempotencyKey }) => idempotencyKey) } },
-    select: { id: true },
+    select: { id: true, commission: { select: { id: true } } },
   });
+  const commissionIds = payments.flatMap(({ commission }) => (commission ? [commission.id] : []));
   const adjustments = await tx.commissionAdjustment.findMany({
-    where: { referrerId: referrerIds.juliana, reason: 'manual', note: SAMPLE_ADJUSTMENT.note },
+    where: { OR: [{ referrerId: { in: owners } }, { commissionId: { in: commissionIds } }] },
     select: { id: true },
   });
-  await tx.alert.deleteMany({
-    where: {
-      OR: [
-        { type: 'pix_key_churn', entityType: 'referrer', entityId: referrerIds.lucas },
-        {
-          type: 'manual_adjustment',
-          entityType: 'commission_adjustment',
-          entityId: { in: adjustments.map(({ id }) => id) },
-        },
-      ],
-    },
+  const payouts = await tx.payout.findMany({
+    where: { referrerId: { in: owners } },
+    select: { id: true },
   });
+  const entityIds = [
+    ...owners,
+    ...commissionIds,
+    ...adjustments.map(({ id }) => id),
+    ...payouts.map(({ id }) => id),
+  ];
+  await tx.alert.deleteMany({ where: { entityId: { in: entityIds } } });
   await tx.commissionAdjustment.deleteMany({
     where: { id: { in: adjustments.map(({ id }) => id) } },
   });
-  await tx.commission.deleteMany({ where: { paymentId: { in: payments.map(({ id }) => id) } } });
-  await tx.payout.deleteMany({
-    where: {
-      referrerId: referrerIds.juliana,
-      idempotencyKey: {
-        in: [SAMPLE_PAYOUTS.paid.idempotencyKey, SAMPLE_PAYOUTS.requested.idempotencyKey],
-      },
-    },
-  });
+  await tx.commission.deleteMany({ where: { id: { in: commissionIds } } });
+  await tx.payout.deleteMany({ where: { id: { in: payouts.map(({ id }) => id) } } });
   await tx.payment.deleteMany({ where: { id: { in: payments.map(({ id }) => id) } } });
-  for (const sample of SAMPLE_PIX_KEYS) {
-    const normalized = normalizePixKey({ type: sample.keyType, value: sample.key });
-    if (!normalized) continue;
-    await tx.referrerPixKey.deleteMany({
-      where: {
-        referrerId: referrerIds[sample.referrer],
-        keyHash: crypto.pixKeyHasher.digest({ type: sample.keyType, key: normalized }),
-      },
-    });
-  }
+  await tx.referrerPixKey.deleteMany({ where: { referrerId: { in: owners } } });
 }
 
 /** As chaves Pix de exemplo (Repasse RN03): só a máscara é legível; a ativa de cada um sai no mapa. */

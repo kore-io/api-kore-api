@@ -535,6 +535,85 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       }
     });
 
+    it('decisão 442 - Juliana trocou a chave Pix de exemplo: o seed volta, apaga a chave nova e regrava as de exemplo', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+      await db.referrerPixKey.updateMany({
+        where: { referrerId: juliana.id, status: 'active' },
+        data: { status: 'canceled', canceledAt: new Date() },
+      });
+      await db.referrerPixKey.create({
+        data: {
+          referrerId: juliana.id,
+          keyType: 'random',
+          keyEncrypted: 'x',
+          keyHash: 'trocada-por-alguem',
+          keyMasked: 'x***',
+          status: 'active',
+          confirmedAt: new Date(),
+          activeFrom: new Date(),
+        },
+      });
+
+      await run();
+
+      expect(await db.referrerPixKey.count({ where: { referrerId: juliana.id } })).toBe(1);
+      expect(
+        await db.referrerPixKey.count({ where: { referrerId: juliana.id, status: 'active' } }),
+      ).toBe(1);
+      expect(await db.payout.count({ where: { referrerId: juliana.id } })).toBe(2);
+    });
+
+    it('decisão 442 - Juliana pediu outro repasse com a chave de exemplo: o seed volta e deixa só os dois repasses de exemplo', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+      const key = await db.referrerPixKey.findFirstOrThrow({
+        where: { referrerId: juliana.id, status: 'active' },
+      });
+      await db.payout.create({
+        data: {
+          referrerId: juliana.id,
+          amountCents: 5_000,
+          status: 'paid',
+          pixKeyId: key.id,
+          pixKeyMasked: key.keyMasked,
+          externalRef: 'usado-por-alguem',
+          idempotencyKey: '0197c8a0-5eed-7000-8000-0000000000f1',
+          requestedAt: new Date(Date.now() - 3_600_000),
+          paidAt: new Date(),
+        },
+      });
+
+      await run();
+
+      expect(await db.payout.count({ where: { referrerId: juliana.id } })).toBe(2);
+      expect(await db.payout.count({ where: { externalRef: 'usado-por-alguem' } })).toBe(0);
+    });
+
+    it('decisão 442 - um ajuste de estorno numa comissão de exemplo: o seed volta e apaga o ajuste antes da comissão', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+      const commission = await db.commission.findFirstOrThrow({
+        where: { referrerId: juliana.id, status: 'paid' },
+      });
+      await db.commissionAdjustment.create({
+        data: {
+          referrerId: juliana.id,
+          commissionId: commission.id,
+          amountCents: -1_000,
+          reason: 'chargeback',
+          note: 'estorno lançado por alguém',
+        },
+      });
+
+      await run();
+
+      expect(
+        await db.commissionAdjustment.count({ where: { note: 'estorno lançado por alguém' } }),
+      ).toBe(0);
+      expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(5);
+    });
+
     it('Repasse RN04 - os dois pedidos de Juliana ficam a 30 dias ou mais um do outro, e o aberto vem depois de a comissão do pago liberar', async () => {
       await run();
       const juliana = await referrerOf('juliana.prado');
