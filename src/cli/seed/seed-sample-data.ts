@@ -20,6 +20,7 @@ import {
   type SampleWedding,
 } from './sample-data';
 import { SAMPLE_PAYMENTS } from './sample-commerce';
+import { SAMPLE_SITUATION_PAYMENTS } from './sample-situations';
 import { upsertCommerce } from './seed-commerce';
 import type { SeedCrypto } from './seed-crypto';
 import { SAMPLE_GUESTS_WEDDING, SAMPLE_PARTIES, SAMPLE_TAGS, SAMPLE_TRASH } from './sample-guests';
@@ -106,7 +107,7 @@ async function upsertUser({
   tx: Tx;
   email: string;
   name: string;
-  platformRole?: 'none' | 'admin';
+  platformRole?: 'none' | 'admin' | 'support';
 }): Promise<string> {
   const user = await tx.user.upsert({
     where: { email },
@@ -338,8 +339,17 @@ async function upsertWedding({
     eventDate: wedding.eventDate,
     today: localDate({ at: now, timezone }),
     now,
-    publishedDaysAgo: SAMPLE_PAYMENTS.find(({ weddingSlug }) => weddingSlug === wedding.slug)
-      ?.paidDaysAgo,
+    // A publicação mais antiga paga do casamento, nos pagamentos de exemplo e nas situações.
+    publishedDaysAgo: [...SAMPLE_PAYMENTS, ...SAMPLE_SITUATION_PAYMENTS]
+      .filter(
+        (payment) =>
+          payment.weddingSlug === wedding.slug &&
+          ('kind' in payment ? payment.kind === 'publication' : true),
+      )
+      .reduce<number | undefined>(
+        (oldest, { paidDaysAgo }) => Math.max(oldest ?? 0, paidDaysAgo),
+        undefined,
+      ),
   });
   const asDay = (value: string | null) => (value ? new Date(`${value}T00:00:00Z`) : null);
   const fields = {

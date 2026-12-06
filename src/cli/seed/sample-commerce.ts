@@ -35,10 +35,17 @@ export interface SamplePayment {
   payerTaxId: string;
   /**
    * O que a comissão dele virou: ainda não liberada, liberada solta, no repasse
-   * pedido, paga no repasse já feito ou bloqueada por autoindicação (o pagador
-   * tem o CPF da indicadora).
+   * pedido, paga no repasse já feito, bloqueada por autoindicação (o pagador
+   * tem o CPF da indicadora) ou bloqueada porque o casamento foi bloqueado
+   * (decisão 444).
    */
-  commission: 'pending' | 'available' | 'in_open_payout' | 'in_paid_payout' | 'self_referral';
+  commission:
+    | 'pending'
+    | 'available'
+    | 'in_open_payout'
+    | 'in_paid_payout'
+    | 'self_referral'
+    | 'wedding_blocked';
 }
 
 export const SAMPLE_PAYMENTS: readonly SamplePayment[] = [
@@ -63,7 +70,8 @@ export const SAMPLE_PAYMENTS: readonly SamplePayment[] = [
     cardLast4: null,
     payerName: 'Paula Ferreira',
     payerTaxId: TEST_CPF.paula,
-    commission: 'available',
+    // O casamento de Paula e Diego é o bloqueado de exemplo (sample-situations.ts).
+    commission: 'wedding_blocked',
   },
   {
     idempotencyKey: '0197c8a0-5eed-7000-8000-000000000003',

@@ -1,6 +1,8 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { SAMPLE_PAYMENTS } from '@/cli/seed/sample-commerce';
 import { SAMPLE_EMAIL_DOMAIN } from '@/cli/seed/sample-data';
+import { SAMPLE_SUPPORT_ALERT } from '@/cli/seed/sample-situations';
 import { seedSampleData } from '@/cli/seed/seed-sample-data';
 import type { SeedCrypto } from '@/cli/seed/seed-crypto';
 import { FIELD_CIPHER } from '@/shared/crypto/application/field-cipher.port';
@@ -99,13 +101,14 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     expect(before.pendingInvitations).toBe(5);
     expect(before.plannerTemplates).toBe(4);
     expect(before).toMatchObject({
-      payments: 5,
-      commissions: 5,
-      payouts: 2,
-      adjustments: 1,
+      payments: 11,
+      commissions: 8,
+      payouts: 4,
       pixKeys: 5,
       alerts: 2,
     });
+    // O ajuste do repasse pedido e, conforme o prazo do casamento no dia, o que completa o retido.
+    expect(before.adjustments).toBeGreaterThanOrEqual(1);
     expect(first.every(({ url }) => url.startsWith(`${appUrl}/convite/seed-`))).toBe(true);
   });
 
@@ -457,7 +460,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         include: { payment: true, payout: true },
       });
 
-    it('Comissões RN01 a RN04 - cada pagamento aplicado tem a comissão do jeito do exemplo: paga, no repasse pedido, disponível, a liberar e bloqueada por autoindicação', async () => {
+    it('Comissões RN01 a RN04 - cada pagamento aplicado tem a comissão do jeito do exemplo: paga, no repasse pedido, bloqueada pelo casamento, a liberar e bloqueada por autoindicação', async () => {
       await run();
       const juliana = await referrerOf('juliana.prado');
 
@@ -476,8 +479,10 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         status: 'available',
         payout: { status: 'requested' },
       });
+      // O casamento de Paula e Diego é o bloqueado de exemplo (decisão 444).
       expect(await commissionOf('paula-e-diego')).toMatchObject({
-        status: 'available',
+        status: 'blocked',
+        blockReason: 'wedding_blocked',
         payoutId: null,
       });
       const pending = await commissionOf('bianca-e-henrique');
@@ -493,13 +498,27 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       await run();
 
       const payments = await db.payment.findMany({
-        where: { wedding: sampleWeddings },
+        where: {
+          wedding: sampleWeddings,
+          idempotencyKey: { in: SAMPLE_PAYMENTS.map(({ idempotencyKey }) => idempotencyKey) },
+        },
         include: { wedding: true },
       });
       expect(payments).toHaveLength(5);
+      // A cortesia de Ana e Marcos estende a data depois do pagamento (decisão 444).
+      const courtesy = await db.courtesyExtension.findFirstOrThrow({
+        where: { wedding: { slug: 'ana-e-marcos' } },
+        orderBy: { createdAt: 'desc' },
+      });
       for (const payment of payments) {
-        expect(payment.periodEnd).toEqual(payment.wedding.endDate);
-        expect(payment.periodEnd).toEqual(payment.wedding.paidThrough);
+        const end =
+          payment.wedding.slug === 'ana-e-marcos'
+            ? courtesy.previousEndDate
+            : payment.wedding.endDate;
+        expect(payment.periodEnd).toEqual(end);
+        expect(payment.periodEnd).toEqual(
+          payment.wedding.slug === 'ana-e-marcos' ? end : payment.wedding.paidThrough,
+        );
         expect(payment.paidAt?.getTime()).toBe(payment.wedding.publishedAt?.getTime());
         expect(payment.periodEnd.getTime()).toBeGreaterThan(payment.periodStart.getTime());
       }
@@ -528,8 +547,8 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         expect(sofia.payments).toHaveLength(1);
         expect(sofia.payments[0]).toMatchObject({ periodEnd: sofia.endDate, status: 'paid' });
         expect(sofia.payments[0]?.paidAt?.getTime()).toBe(sofia.publishedAt?.getTime());
-        expect(await db.payment.count({ where: { wedding: sampleWeddings } })).toBe(5);
-        expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(5);
+        expect(await db.payment.count({ where: { wedding: sampleWeddings } })).toBe(11);
+        expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(8);
       } finally {
         await run();
       }
@@ -561,10 +580,10 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       expect(
         await db.referrerPixKey.count({ where: { referrerId: juliana.id, status: 'active' } }),
       ).toBe(1);
-      expect(await db.payout.count({ where: { referrerId: juliana.id } })).toBe(2);
+      expect(await db.payout.count({ where: { referrerId: juliana.id } })).toBe(3);
     });
 
-    it('decisão 442 - Juliana pediu outro repasse com a chave de exemplo: o seed volta e deixa só os dois repasses de exemplo', async () => {
+    it('decisão 442 - Juliana pediu outro repasse com a chave de exemplo: o seed volta e deixa só os repasses de exemplo', async () => {
       await run();
       const juliana = await referrerOf('juliana.prado');
       const key = await db.referrerPixKey.findFirstOrThrow({
@@ -586,7 +605,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
 
       await run();
 
-      expect(await db.payout.count({ where: { referrerId: juliana.id } })).toBe(2);
+      expect(await db.payout.count({ where: { referrerId: juliana.id } })).toBe(3);
       expect(await db.payout.count({ where: { externalRef: 'usado-por-alguem' } })).toBe(0);
     });
 
@@ -611,7 +630,137 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       expect(
         await db.commissionAdjustment.count({ where: { note: 'estorno lançado por alguém' } }),
       ).toBe(0);
-      expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(5);
+      expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(8);
+    });
+
+    it('decisão 444 - as situações da cobrança: pagamento no prazo de desistir, extensão, reembolso pedido e concluído, contestação, casamento bloqueado, cortesia, repasse retido e recusado, suporte e o alerta dele', async () => {
+      await run();
+      const day = 24 * 3_600_000;
+      const payment = (slug: string, kind: 'publication' | 'extension' = 'publication') =>
+        db.payment.findFirstOrThrow({
+          where: { wedding: { slug }, kind },
+          include: { wedding: true, commission: true },
+        });
+
+      const window = await payment('mariana-e-lucas');
+      expect(window.status).toBe('paid');
+      expect(Date.now() - window.paidAt!.getTime()).toBeLessThan(7 * day);
+
+      const extension = await payment('bruna-e-thiago', 'extension');
+      expect(extension).toMatchObject({ status: 'paid', monthsCovered: 3 });
+      expect(extension.previousEndDate).not.toBeNull();
+      expect(extension.periodStart).toEqual(extension.previousEndDate);
+      expect(extension.wedding.endDate).toEqual(extension.periodEnd);
+      expect(extension.wedding.paidThrough).toEqual(extension.periodEnd);
+
+      const disputed = await payment('larissa-e-pedro');
+      expect(disputed).toMatchObject({
+        status: 'disputed',
+        disputedAt: expect.any(Date),
+        disputeDeadline: expect.any(Date),
+        commission: { status: 'held' },
+      });
+      expect(disputed.disputeDeadline!.getTime()).toBeGreaterThan(Date.now());
+      expect(
+        await db.alert.count({
+          where: { type: 'payment_disputed', entityId: disputed.id, status: 'open' },
+        }),
+      ).toBe(1);
+
+      expect(await payment('beatriz-e-henrique')).toMatchObject({
+        status: 'refunded',
+        refundOrigin: 'couple',
+        refundedAt: expect.any(Date),
+        commission: { status: 'reversed', reversedAt: expect.any(Date) },
+      });
+      expect(await payment('gabriela-e-rafael')).toMatchObject({
+        status: 'refund_requested',
+        refundRequestedAt: expect.any(Date),
+        refundedAt: null,
+        commission: { status: 'held' },
+      });
+
+      const blocked = await db.wedding.findUniqueOrThrow({ where: { slug: 'paula-e-diego' } });
+      expect(blocked.blockedAt).not.toBeNull();
+      expect(blocked.blockedByUserId).not.toBeNull();
+
+      const courtesy = await db.courtesyExtension.findFirstOrThrow({
+        where: { wedding: { slug: 'ana-e-marcos' } },
+        include: { wedding: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(courtesy.wedding.endDate).toEqual(courtesy.newEndDate);
+      expect(courtesy.periodStart).toEqual(courtesy.previousEndDate);
+
+      const lucas = await referrerOf('lucas.andrade');
+      const juliana = await referrerOf('juliana.prado');
+      expect(
+        await db.payout.findFirstOrThrow({
+          where: { referrerId: lucas.id },
+          include: { commissions: true },
+        }),
+      ).toMatchObject({
+        status: 'held',
+        holdReason: 'dispute',
+        commissions: [expect.objectContaining({ id: disputed.commission!.id })],
+      });
+      expect(
+        await db.payout.findFirstOrThrow({ where: { referrerId: juliana.id, status: 'rejected' } }),
+      ).toMatchObject({ rejectedAt: expect.any(Date), rejectReason: expect.any(String) });
+
+      const support = await db.user.findUniqueOrThrow({
+        where: { email: `sergio.matos@${SAMPLE_EMAIL_DOMAIN}` },
+      });
+      expect(support.platformRole).toBe('support');
+      const abuse = await db.alert.findFirstOrThrow({
+        where: { type: 'login_abuse', entityId: SAMPLE_SUPPORT_ALERT.entityId },
+      });
+      expect(
+        await db.applicationLog.count({
+          where: { action: 'login.code_failed', entityId: abuse.entityId },
+        }),
+      ).toBeGreaterThan(10);
+    });
+
+    it('decisão 442 - as situações seguem o dia: 60 dias depois o site sobe no dia do pagamento, a cortesia parte da data do pagamento e o recusado leva o saldo de então', async () => {
+      await run();
+      const later = new Date(Date.now() + 60 * 24 * 3_600_000);
+      try {
+        await seedSampleData({
+          db,
+          termsVersion: '2026-09',
+          appEnv: 'test',
+          appUrl,
+          crypto,
+          now: later,
+        });
+        for (const slug of ['mariana-e-lucas', 'bruna-e-thiago', 'larissa-e-pedro']) {
+          const wedding = await db.wedding.findUniqueOrThrow({
+            where: { slug },
+            include: { payments: { where: { kind: 'publication' } } },
+          });
+          expect(wedding.publishedAt?.getTime()).toBe(wedding.payments[0]?.paidAt?.getTime());
+        }
+        const ana = await db.wedding.findUniqueOrThrow({
+          where: { slug: 'ana-e-marcos' },
+          include: { payments: true, courtesyExtensions: { orderBy: { createdAt: 'desc' } } },
+        });
+        expect(ana.courtesyExtensions[0]?.previousEndDate).toEqual(ana.payments[0]?.periodEnd);
+        expect(ana.endDate).toEqual(ana.courtesyExtensions[0]?.newEndDate);
+
+        const juliana = await referrerOf('juliana.prado');
+        const rejected = await db.payout.findFirstOrThrow({
+          where: { referrerId: juliana.id, status: 'rejected' },
+        });
+        const balance = await db.commission.findMany({
+          where: { wedding: { slug: { in: ['sofia-e-matheus', 'paula-e-diego'] } } },
+        });
+        expect(rejected.amountCents).toBe(balance.reduce((sum, row) => sum + row.amountCents, 0));
+        for (const row of balance)
+          expect(row.availableAt.getTime()).toBeLessThan(rejected.requestedAt.getTime());
+      } finally {
+        await run();
+      }
     });
 
     it('Repasse RN04 - os dois pedidos de Juliana ficam a 30 dias ou mais um do outro, e o aberto vem depois de a comissão do pago liberar', async () => {
