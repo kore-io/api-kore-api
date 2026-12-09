@@ -58,6 +58,24 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     ).map(({ id }) => id),
   ];
   const sampleWeddings = { createdBy: { email: { endsWith: `@${SAMPLE_EMAIL_DOMAIN}` } } };
+  /**
+   * A cortesia em vigor de Ana e Marcos: parte do fim do pagamento e leva à data de saída do ar
+   * de hoje. Não é a de criação mais nova: os casos que rodam o seed dias depois gravam outras,
+   * no futuro, e elas ficam (courtesy_extensions só recebe INSERT).
+   */
+  const currentCourtesy = async () => {
+    const ana = await db.wedding.findUniqueOrThrow({
+      where: { slug: 'ana-e-marcos' },
+      include: { payments: { where: { kind: 'publication' } } },
+    });
+    return db.courtesyExtension.findFirstOrThrow({
+      where: {
+        weddingId: ana.id,
+        previousEndDate: ana.payments[0].periodEnd,
+        newEndDate: ana.endDate!,
+      },
+    });
+  };
 
   it('decisão 181 - rodar duas vezes deixa o mesmo estado (idempotente), com os mesmos links em local e test', async () => {
     const first = await run();
@@ -506,10 +524,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       });
       expect(payments).toHaveLength(5);
       // A cortesia de Ana e Marcos estende a data depois do pagamento (decisão 444).
-      const courtesy = await db.courtesyExtension.findFirstOrThrow({
-        where: { wedding: { slug: 'ana-e-marcos' } },
-        orderBy: { createdAt: 'desc' },
-      });
+      const courtesy = await currentCourtesy();
       for (const payment of payments) {
         const end =
           payment.wedding.slug === 'ana-e-marcos'
@@ -684,12 +699,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       expect(blocked.blockedAt).not.toBeNull();
       expect(blocked.blockedByUserId).not.toBeNull();
 
-      const courtesy = await db.courtesyExtension.findFirstOrThrow({
-        where: { wedding: { slug: 'ana-e-marcos' } },
-        include: { wedding: true },
-        orderBy: { createdAt: 'desc' },
-      });
-      expect(courtesy.wedding.endDate).toEqual(courtesy.newEndDate);
+      const courtesy = await currentCourtesy();
       expect(courtesy.periodStart).toEqual(courtesy.previousEndDate);
 
       const lucas = await referrerOf('lucas.andrade');
@@ -883,8 +893,23 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
 
   it('sem KMS no ambiente (crypto nulo), o seed grava o resto e pula a cobrança e o repasse de exemplo, sem tocar no que já existe', async () => {
     await run();
+    // Só o que é do exemplo: outro arquivo grava no mesmo banco enquanto este roda.
+    const weddingIds = (
+      await db.wedding.findMany({ where: sampleWeddings, select: { id: true } })
+    ).map(({ id }) => id);
+    const alerts = {
+      OR: [
+        { weddingId: { in: weddingIds } },
+        { entityId: { in: [...(await sampleAlertEntityIds()), SAMPLE_SUPPORT_ALERT.entityId] } },
+      ],
+    };
     const counts = () =>
-      Promise.all([db.payment.count(), db.commission.count(), db.payout.count(), db.alert.count()]);
+      Promise.all([
+        db.payment.count({ where: { wedding: sampleWeddings } }),
+        db.commission.count({ where: { wedding: sampleWeddings } }),
+        db.payout.count({ where: { referrer: sampleReferrers } }),
+        db.alert.count({ where: alerts }),
+      ]);
     const before = await counts();
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 
