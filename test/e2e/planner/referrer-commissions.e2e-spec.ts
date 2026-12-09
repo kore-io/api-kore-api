@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import request from 'supertest';
-import type { Prisma } from '@/generated/prisma/client';
+import type { Prisma, RefundOrigin } from '@/generated/prisma/client';
 import { ReleaseCommissions } from '@/modules/billing/application/payouts/release-commissions.use-case';
 import { addMonths } from '@/modules/billing/domain/payments/pricing';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
@@ -443,6 +443,44 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
     expect(row(refunded)).toMatchObject({ status: 'held', holdReason: 'refund' });
     expect(row(disputed)).toMatchObject({ status: 'held', holdReason: 'dispute' });
     expect(row(open)).toMatchObject({ holdReason: null });
+  });
+
+  it('RN05 e decisão 447(1) - a comissão ainda retida com o pagamento já estornado traz o motivo: contestação perdida é dispute; as outras origens, refund', async () => {
+    const juliana = await planner();
+    // O caso real: a comissão num repasse em processamento fica retida quando o
+    // pagamento vira refunded, até o Pix terminar.
+    const heldAndRefunded = async (refundOrigin: RefundOrigin) => {
+      const { ana, weddingId } = await referred(juliana);
+      const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
+      const commission = await db.commission.update({
+        where: { paymentId },
+        data: { status: 'held' },
+      });
+      await db.payment.update({
+        where: { id: paymentId },
+        data: { status: 'refunded', refundOrigin, refundedAt: new Date() },
+      });
+      return { commissionId: commission.id, refundOrigin };
+    };
+    const expected: [RefundOrigin, 'refund' | 'dispute'][] = [
+      ['chargeback', 'dispute'],
+      ['couple', 'refund'],
+      ['admin', 'refund'],
+      ['automatic', 'refund'],
+      ['manual', 'refund'],
+    ];
+    const held: { commissionId: string; refundOrigin: RefundOrigin }[] = [];
+    for (const [origin] of expected) held.push(await heldAndRefunded(origin));
+
+    const { items } = (
+      await http().get('/v1/me/referrer/commissions').set('Cookie', juliana.cookie).expect(200)
+    ).body as { items: { commissionId: string; status: string; holdReason: string | null }[] };
+    expect(
+      held.map(({ commissionId, refundOrigin }) => {
+        const row = items.find((item) => item.commissionId === commissionId);
+        return [refundOrigin, row?.status, row?.holdReason];
+      }),
+    ).toEqual(expected.map(([origin, reason]) => [origin, 'held', reason]));
   });
 
   it('RN07 (decisão 275) - os ajustes saem na aba Por pagamento, em linha própria, com o repasse em que entraram; o bloqueio traz o motivo; a página', async () => {

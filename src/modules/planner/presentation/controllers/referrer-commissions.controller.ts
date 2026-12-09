@@ -96,7 +96,10 @@ class CommissionLineResponse {
   @ApiProperty({ enum: STATUSES }) status: CommissionRow['status'];
   /** O motivo da Bloqueada; a tela mostra só a legenda, sem o motivo (RN07). */
   @ApiProperty({ enum: BLOCK_REASONS, nullable: true }) blockReason: CommissionRow['blockReason'];
-  /** O motivo da Retida: reembolso pedido ou contestação do pagamento (decisão 444(4)); nulo fora dela. */
+  /**
+   * O motivo da Retida (decisões 444(4) e 447(1)): `refund`, reembolso pedido ou já feito;
+   * `dispute`, contestação aberta ou perdida. Nulo fora dela e na retenção sem motivo conhecido.
+   */
   @ApiProperty({ enum: ['refund', 'dispute'], nullable: true })
   holdReason: CommissionRow['holdReason'];
   /** "Libera em 09/09". */
