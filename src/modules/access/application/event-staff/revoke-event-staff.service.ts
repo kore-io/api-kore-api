@@ -40,16 +40,31 @@ export class RevokeEventStaff {
     await this.revoke({ ids, reason: 'became_member', ...fall });
   }
 
+  /**
+   * O aceite de um convite novo encerrou o acesso anterior da pessoa, na função
+   * do banco: aqui só o registro (RN13; decisão 467(1)).
+   */
+  replacedByNewInvite({ ids, ...fall }: Fall & { ids: string[] }): Promise<void> {
+    return this.record({ ids, reason: 'replaced_by_new_invite', ...fall });
+  }
+
   private async revoke({
+    ids,
+    reason,
+    ...fall
+  }: Fall & { ids: string[]; reason: NonNullable<EventStaffRevocation> }): Promise<void> {
+    if (ids.length === 0) return;
+    await this.store.revoke({ ids, reason, now: fall.now });
+    await this.record({ ids, reason, ...fall });
+  }
+
+  private async record({
     ids,
     reason,
     weddingId,
     actorUserId,
     ip,
-    now,
   }: Fall & { ids: string[]; reason: NonNullable<EventStaffRevocation> }): Promise<void> {
-    if (ids.length === 0) return;
-    await this.store.revoke({ ids, reason, now });
     for (const id of ids)
       await this.log.record({
         entry: {

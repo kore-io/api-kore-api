@@ -78,7 +78,7 @@ describe('Migration da F9, convite da equipe (banco real, usuário kore_api; ADR
   const accept = async () =>
     (
       await api.query<{ id: string | null }>(
-        'SELECT accept_event_staff_invitation($1, now()) AS id',
+        "SELECT accept_event_staff_invitation($1, now()) ->> 'id' AS id",
         [tokenHash],
       )
     ).rows[0]?.id;

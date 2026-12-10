@@ -667,6 +667,41 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
       await accept(staff.token, person.cookie, both).expect(410);
     });
 
+    it('RN13 e decisão 467(1) - o aceite novo encerra o acesso anterior da mesma pessoa, com o motivo e a linha no log', async () => {
+      const { weddingId, ana, person, staff } = await invited();
+      // O acesso antigo, com o e-mail que a pessoa usava antes.
+      const old = await seedStaff({
+        weddingId,
+        grantedByUserId: ana.userId,
+        userId: person.userId,
+      });
+      const elsewhere = await wedding();
+      const other = await seedStaff({
+        weddingId: elsewhere.weddingId,
+        grantedByUserId: elsewhere.ana.userId,
+        userId: person.userId,
+      });
+
+      await accept(staff.token, person.cookie, both).expect(200);
+
+      expect(await row(old.id)).toMatchObject({ revokedReason: 'replaced_by_new_invite' });
+      expect((await row(old.id)).revokedAt).not.toBeNull();
+      expect(await row(staff.id)).toMatchObject({ status: 'accepted', revokedAt: null });
+      // Nos outros casamentos nada muda.
+      expect((await row(other.id)).revokedAt).toBeNull();
+      const written = await logs(weddingId);
+      expect(written).toHaveLength(2);
+      expect(written).toContainEqual(
+        expect.objectContaining({
+          action: 'event_staff.revoked',
+          actorUserId: person.userId,
+          entityId: old.id,
+          data: { reason: 'replaced_by_new_invite' },
+        }),
+      );
+      expect(await logs(elsewhere.weddingId)).toEqual([]);
+    });
+
     it.each([
       [{}, ['termsVersion', 'confidentialityVersion']],
       [{ termsVersion: TERMS }, ['confidentialityVersion']],
