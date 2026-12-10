@@ -10,7 +10,7 @@ import './load-test-env';
 export default async function globalSetup(): Promise<void> {
   const migrationUrl = new URL(process.env.DATABASE_MIGRATION_URL ?? '');
   const testDatabase = migrationUrl.pathname.slice(1);
-  // kore_test; na branch de integração f7, kore_test_f7 (decisão 382).
+  // kore_test; nas branches de integração, kore_test_f<n> (decisão 382).
   if (!/_test(_f\d+)?$/.test(testDatabase)) {
     throw new Error(`Os testes só rodam num banco *_test (atual: "${testDatabase}").`);
   }
