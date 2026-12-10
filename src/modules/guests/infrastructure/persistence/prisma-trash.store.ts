@@ -197,9 +197,11 @@ export class PrismaTrashStore implements TrashStore {
   async restoreParty({
     partyId,
     guestIds,
+    now,
   }: {
     partyId: string;
     guestIds: readonly string[];
+    now: Date;
   }): Promise<void> {
     const tx = this.tenant.client();
     await tx.party.updateMany({
@@ -209,20 +211,27 @@ export class PrismaTrashStore implements TrashStore {
     if (guestIds.length > 0)
       await tx.guest.updateMany({
         where: { id: { in: [...guestIds] } },
-        data: { deletedAt: null, trashBatchId: null },
+        data: { deletedAt: null, trashBatchId: null, restoredAt: now },
       });
   }
 
   async restoreGuest({
     guestId,
     asRegular,
+    now,
   }: {
     guestId: string;
     asRegular: boolean;
+    now: Date;
   }): Promise<void> {
     await this.tenant.client().guest.updateMany({
       where: { id: guestId },
-      data: { deletedAt: null, trashBatchId: null, ...(asRegular ? { isPlusOne: false } : {}) },
+      data: {
+        deletedAt: null,
+        trashBatchId: null,
+        restoredAt: now,
+        ...(asRegular ? { isPlusOne: false } : {}),
+      },
     });
   }
 

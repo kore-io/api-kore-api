@@ -84,15 +84,26 @@ export interface TrashStore {
   }): Promise<TrashedTagRow | null>;
   /** O nome da tag ativa que conflita com este, sem diferenciar maiúsculas. */
   activeTagNamed({ weddingId, name }: { weddingId: string; name: string }): Promise<string | null>;
+  /** Quem volta guarda o restoredAt, para o aviso do mapa de mesas (Mapa de mesas RN07). */
   restoreParty({
     partyId,
     guestIds,
+    now,
   }: {
     partyId: string;
     guestIds: readonly string[];
+    now: Date;
   }): Promise<void>;
   /** O acompanhante com nome volta como convidado comum (RN09). */
-  restoreGuest({ guestId, asRegular }: { guestId: string; asRegular: boolean }): Promise<void>;
+  restoreGuest({
+    guestId,
+    asRegular,
+    now,
+  }: {
+    guestId: string;
+    asRegular: boolean;
+    now: Date;
+  }): Promise<void>;
   /** 'name_taken' se outra tag ativa pegou o nome no meio (índice único). */
   restoreTag({ tagId }: { tagId: string }): Promise<'restored' | 'name_taken'>;
 }

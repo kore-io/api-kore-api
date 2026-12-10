@@ -13,7 +13,7 @@ import { TrashSources } from '@/modules/guests/application/trash/trash-sources';
 export const GUESTS_PURGED_ACTION = 'guests.purged';
 
 /** As contagens da execução, com as das outras fontes. */
-export type TrashPurgeResult = PurgeCounts & { gifts?: number };
+export type TrashPurgeResult = PurgeCounts & { gifts?: number; seatingTables?: number };
 
 /**
  * Expurgo diário da lixeira (Lixeira RN10 e RN11; decisão 186, item 15): apaga

@@ -6,6 +6,7 @@ import {
 } from '@/modules/access/domain/access.errors';
 import {
   canManageSiteIdentity,
+  eventDayAllows,
   roleAllows,
   type MembershipRole,
   type WeddingAction,
@@ -64,6 +65,29 @@ export class WeddingAuthorization {
       createdByMe: origin?.createdByUserId === userId,
       referralSource: origin?.referralSource ?? null,
     });
+  }
+
+  /**
+   * A ação do Dia do evento para quem tem vínculo (Mapa de mesas RN01): sem
+   * vínculo, 404; com o papel sem a ação, ou sendo vendedor, 403. No Ver como o
+   * casal o staff vê como a colaboradora.
+   */
+  async requireEventDay({
+    userId,
+    weddingId,
+    action,
+  }: {
+    userId: string;
+    weddingId: string;
+    action: WeddingAction;
+  }): Promise<MembershipRole> {
+    const role = await this.require({ userId, weddingId, action });
+    const referrerKind =
+      role === 'owner' || this.support.forWedding(weddingId)
+        ? null
+        : await this.plannerProfiles.referrerKind({ userId });
+    if (!eventDayAllows({ role, referrerKind, action })) throw new WeddingActionForbiddenError();
+    return role;
   }
 
   async can({
