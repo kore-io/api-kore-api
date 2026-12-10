@@ -1,6 +1,6 @@
-import { DEFAULT_TIMEZONE } from '@/shared/kernel/time/local-date';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@/shared/config/app-config.service';
+import { DEFAULT_TIMEZONE } from '@/shared/kernel/time/local-date';
 import { SessionExpiredError } from '@/modules/access/domain/access.errors';
 import type {
   AuthenticatedSession,
