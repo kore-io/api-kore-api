@@ -399,7 +399,7 @@ describe('Exportação de convidados (banco real)', () => {
   });
 
   /**
-   * Sandra (confirmada, Mesa 4, chegou 17:10), Otávio (recusou, Mesa 4),
+   * Em Manaus: Sandra (confirmada, Mesa 4, chegou 16:10), Otávio (recusou, Mesa 4),
    * Gabriel (pendente, sem mesa), uma vaga sem nome na Mesa 4, Larissa
    * (recusou) e, na lixeira, uma pessoa e um grupo inteiro.
    */
@@ -411,6 +411,8 @@ describe('Exportação de convidados (banco real)', () => {
       ownerId: ana.userId,
       collaboratorIds: [juliana.userId],
     });
+    // Fora do fuso padrão (São Paulo): a hora tem de sair no do casamento.
+    await db.wedding.update({ where: { id: weddingId }, data: { timezone: 'America/Manaus' } });
     const table = await db.seatingTable.create({ data: { weddingId, name: 'Mesa 4', seats: 8 } });
     const removed = await db.seatingTable.create({
       data: { weddingId, name: 'Padrinhos', seats: 8, deletedAt: new Date() },
@@ -474,7 +476,7 @@ describe('Exportação de convidados (banco real)', () => {
     const { rows } = await sheetOf(response.body as Buffer);
     expect(rows).toEqual([
       ['Nome', 'Mesa', 'Chegou'],
-      ['Sandra', 'Mesa 4', '17:10'],
+      ['Sandra', 'Mesa 4', '16:10'],
       ['Otávio', '', ''],
       ['Gabriel', '', ''],
       ['Larissa', '', ''],
@@ -496,7 +498,7 @@ describe('Exportação de convidados (banco real)', () => {
     expect(texts).toContain('NOME');
     expect(texts).not.toContain('MESA');
     expect(texts).not.toContain('CHEGOU');
-    expect(texts).not.toContain('17:10');
+    expect(texts).not.toContain('16:10');
     await exportGuests(ana.cookie, weddingId, {
       format: 'pdf',
       who: 'all',
