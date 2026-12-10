@@ -52,6 +52,11 @@ export interface EventStaffStore {
   names(input: {
     weddingId: string;
   }): Promise<Map<string, { name: string | null; invitedBy: string | null }>>;
+  /**
+   * O vínculo ativo de quem convidou, por acesso; sem entrada quando quem
+   * convidou não tem mais vínculo no casamento (decisão 480(5)).
+   */
+  inviterMemberships(input: { weddingId: string }): Promise<Map<string, string>>;
   /** Os e-mails que a própria pessoa já convidou, os últimos 20 (RN03). */
   suggestions(): Promise<string[]>;
   accountName(input: { userId: string }): Promise<string | null>;

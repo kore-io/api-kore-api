@@ -22,6 +22,7 @@ export interface EventStaffList {
     name: string | null;
     situation: EventStaffSituation;
     invitedBy: string | null;
+    invitedByMembershipId: string | null;
     /** Nulo no aceito: o acesso dele segue a janela. */
     expiresAt: Date | null;
     acceptedAt: Date | null;
@@ -54,6 +55,7 @@ export class ListEventStaff {
     const window = eventWindow(await this.store.wedding({ weddingId }));
     const rows = await this.store.list({ weddingId });
     const names = await this.store.names({ weddingId });
+    const inviters = await this.store.inviterMemberships({ weddingId });
     const people = rows.map((row) => {
       const situation = eventStaffSituation({ ...row, window, now });
       return {
@@ -62,6 +64,7 @@ export class ListEventStaff {
         name: names.get(row.id)?.name ?? null,
         situation,
         invitedBy: names.get(row.id)?.invitedBy ?? null,
+        invitedByMembershipId: inviters.get(row.id) ?? null,
         expiresAt: situation === 'accepted' ? null : inviteExpiresAt({ ...row, window }),
         acceptedAt: row.acceptedAt,
       };
