@@ -184,19 +184,23 @@ describe('Mapa de mesas (banco real)', () => {
       await table(ana.cookie, weddingId);
     });
 
-    it('RN03 - a edição usa a versão: de duas ao mesmo tempo, uma recebe o conflito', async () => {
+    // Quatro juntos: com dois, os pedidos não se cruzam e o teste passa sem a trava.
+    it('RN03 - a edição usa a versão: de quatro ao mesmo tempo, só uma grava', async () => {
       const { weddingId, ana, juliana } = await wedding();
       const four = await table(ana.cookie, weddingId);
 
-      const answers = await Promise.all([
-        editTable(ana.cookie, weddingId, four.id, { seats: 10, version: 1 }),
-        editTable(juliana.cookie, weddingId, four.id, { seats: 12, version: 1 }),
-      ]);
-
-      expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
-      expect(answers.find(({ status }) => status === 409)?.body.error).toBe(
-        'SEATING_TABLE_VERSION_CONFLICT',
+      const answers = await Promise.all(
+        [ana, juliana, ana, juliana].map(({ cookie }, index) =>
+          editTable(cookie, weddingId, four.id, { seats: 9 + index, version: 1 }),
+        ),
       );
+
+      expect(answers.map(({ status }) => status).sort()).toEqual([200, 409, 409, 409]);
+      expect(
+        answers
+          .filter(({ status }) => status === 409)
+          .map(({ body }) => (body as { error: string }).error),
+      ).toEqual(Array(3).fill('SEATING_TABLE_VERSION_CONFLICT'));
       const [saved] = (await getMap(ana.cookie, weddingId)).tables;
       expect(saved?.version).toBe(2);
     });
@@ -208,8 +212,8 @@ describe('Mapa de mesas (banco real)', () => {
       await editTable(ana.cookie, weddingId, four.id, { version: 1, [field]: null }).expect(400);
     });
 
-    it('RN03 - até 100 mesas, também com dois pedidos juntos pela última', async () => {
-      const { weddingId, ana } = await wedding();
+    it('RN03 - até 100 mesas, também com quatro pedidos juntos pela última', async () => {
+      const { weddingId, ana, juliana } = await wedding();
       await db.seatingTable.createMany({
         data: Array.from({ length: 99 }, (_, index) => ({
           id: uuidV7(),
@@ -219,13 +223,18 @@ describe('Mapa de mesas (banco real)', () => {
         })),
       });
 
-      const answers = await Promise.all([
-        createTable(ana.cookie, weddingId, { name: 'A', seats: 8 }),
-        createTable(ana.cookie, weddingId, { name: 'B', seats: 8 }),
-      ]);
+      const answers = await Promise.all(
+        [ana, juliana, ana, juliana].map(({ cookie }, index) =>
+          createTable(cookie, weddingId, { name: `Nova ${index}`, seats: 8 }),
+        ),
+      );
 
-      expect(answers.map(({ status }) => status).sort()).toEqual([201, 409]);
-      expect(answers.find(({ status }) => status === 409)?.body.error).toBe('TABLE_LIMIT_REACHED');
+      expect(answers.map(({ status }) => status).sort()).toEqual([201, 409, 409, 409]);
+      expect(
+        answers
+          .filter(({ status }) => status === 409)
+          .map(({ body }) => (body as { error: string }).error),
+      ).toEqual(Array(3).fill('TABLE_LIMIT_REACHED'));
       expect(await db.seatingTable.count({ where: { weddingId, deletedAt: null } })).toBe(100);
     });
 
