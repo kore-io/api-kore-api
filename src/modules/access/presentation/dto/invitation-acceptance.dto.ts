@@ -8,6 +8,7 @@ import {
   type AccessInvitationKind,
 } from '@/modules/access/domain/invitations/access-invitation';
 import { PARTNER_TITLES, type PartnerTitle } from '@/modules/access/domain/weddings/wedding-signup';
+import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
@@ -82,7 +83,12 @@ export class AcceptAccessInvitationBody {
   myTitle?: PartnerTitle;
 
   /** Só no do cerimonialista, quando a conta ainda não tem nome (decisão 168). */
-  @IsOptional() @Transform(trim) @IsString() @Length(1, 80) name?: string;
+  @IsOptional()
+  @Transform(trim)
+  @NoControlCharacters()
+  @IsString()
+  @Length(1, 80)
+  name?: string;
 }
 
 export class AcceptAccessInvitationResponse {

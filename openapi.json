@@ -22762,15 +22762,16 @@
             ],
             "type": "string"
           },
-          "confirmOtherAccount": {
-            "type": "boolean",
-            "description": "A pessoa confirmou a tela Outra conta (RN07)."
-          },
           "name": {
             "type": "string",
             "description": "Só no do cerimonialista, quando a conta ainda não tem nome (decisão 168).",
             "minLength": 1,
-            "maxLength": 80
+            "maxLength": 80,
+            "pattern": "^\\P{Cc}*$"
+          },
+          "confirmOtherAccount": {
+            "type": "boolean",
+            "description": "A pessoa confirmou a tela Outra conta (RN07)."
           }
         }
       },
