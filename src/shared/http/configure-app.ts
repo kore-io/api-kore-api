@@ -109,7 +109,8 @@ export function configureApp({
     callback(null, {
       origin: origin !== undefined && allowed.includes(origin) ? origin : false,
       credentials: true,
-      exposedHeaders: ['Content-Disposition'],
+      // E o ETag, para o placar do Check-in pedir só o que mudou.
+      exposedHeaders: ['Content-Disposition', 'ETag'],
     });
   };
   app.enableCors(corsByRoute);

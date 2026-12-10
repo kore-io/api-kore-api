@@ -1,4 +1,8 @@
-import type { CheckInWedding } from '@/modules/event-day/domain/check-in';
+import type {
+  CheckInListKey,
+  CheckInListKind,
+  CheckInWedding,
+} from '@/modules/event-day/domain/check-in';
 
 type RsvpStatus = 'pending' | 'confirmed' | 'declined';
 
@@ -36,9 +40,33 @@ export interface CheckInArrivalRow {
   checkedInByUserId: string | null;
 }
 
+export interface CheckInScore {
+  confirmedArrived: number;
+  confirmedTotal: number;
+  /** Pendentes, recusados e vagas sem nome que chegaram (decisão 407(4)). */
+  unconfirmedArrived: number;
+  /** Muda a cada gravação em convidado, grupo ou mesa (decisão 417(3)). */
+  revision: string;
+}
+
+export interface CheckInListRow {
+  person: CheckInSearchRow;
+  /** Onde a próxima página começa, se esta pessoa for a última. */
+  key: CheckInListKey;
+}
+
 /** O Check-in, na transação da requisição: de quem tem vínculo, da equipe ou do suporte. */
 export interface CheckInStore {
-  wedding(input: { weddingId: string }): Promise<CheckInWedding>;
+  wedding(input: { weddingId: string }): Promise<CheckInWedding & { slug: string | null }>;
+  /** O placar e a revisão, numa consulta só. */
+  score(input: { weddingId: string }): Promise<CheckInScore>;
+  /** Uma página de quem chegou ou de quem falta, depois de `after`. */
+  list(input: {
+    weddingId: string;
+    kind: CheckInListKind;
+    after: CheckInListKey | null;
+    limit: number;
+  }): Promise<CheckInListRow[]>;
   /** Pela função do banco: ninguém lê o link do grupo em coluna (RN06). */
   partyByToken(input: { weddingId: string; token: string }): Promise<string | null>;
   /** O grupo com as pessoas fora da lixeira; nulo se ele não existe ou está nela. */

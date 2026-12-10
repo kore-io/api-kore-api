@@ -172,7 +172,7 @@ describe('configureApp', () => {
       .send({ name: 'Ana' })
       .expect(201);
 
-    expect(response.headers['access-control-expose-headers']).toBe('Content-Disposition');
+    expect(response.headers['access-control-expose-headers']).toBe('Content-Disposition,ETag');
   });
 
   it('dada uma origem fora da lista, quando faz o preflight, então não libera o CORS', async () => {

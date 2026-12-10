@@ -683,6 +683,19 @@ describe('Check-in (banco real)', () => {
         await search(p, staff.cookie, 'celia').expect(200);
         await openParty(p, staff.cookie).expect(200);
         await tables(p, staff.cookie).expect(200);
+        const score = (cookie: string) => get(`${base(p.weddingId)}/check-in`, cookie).expect(200);
+        const seen = (await score(staff.cookie)).body as { revision: string };
+        expect(seen).toMatchObject({ mode: 'read_only', reason: 'support', confirmedArrived: 1 });
+        expect(seen.revision).toBe((await score(p.ana.cookie)).body.revision);
+        for (const [kind, guest] of [
+          ['arrived', p.luiz],
+          ['missing', p.celia],
+        ] as const) {
+          const { body } = await get(`${base(p.weddingId)}/check-in/lists`, staff.cookie)
+            .query({ kind })
+            .expect(200);
+          expect(body.data).toEqual([expect.objectContaining({ guestId: guest.id })]);
+        }
         for (const write of writes(p, staff.cookie))
           expect((await write().expect(403)).body.error).toBe('SUPPORT_READ_ONLY');
         expect((await row(p.luiz.id)).checkedInAt).not.toBeNull();
@@ -701,12 +714,337 @@ describe('Check-in (banco real)', () => {
     });
   });
 
+  describe('o placar e as listas (RN10)', () => {
+    const board = (p: Party, cookie: string, etag?: string) => {
+      const call = get(`${base(p.weddingId)}/check-in`, cookie);
+      return etag ? call.set('If-None-Match', etag) : call;
+    };
+    const list = (p: Party, cookie: string, query: object) =>
+      get(`${base(p.weddingId)}/check-in/lists`, cookie).query(query);
+    const names = async (p: Party, kind: 'arrived' | 'missing') =>
+      (
+        (await list(p, p.carla.cookie, { kind }).expect(200)).body.data as { guestId: string }[]
+      ).map(({ guestId }) => guestId);
+
+    it.each(['carla', 'ana', 'juliana'] as const)(
+      'RN10 e 459(4) - %s vê o estado, o slug, o placar e a revisão',
+      async (who) => {
+        const p = await party();
+        const { slug } = await db.wedding.findUniqueOrThrow({ where: { id: p.weddingId } });
+
+        const response = await board(p, p[who].cookie).expect(200);
+
+        expect(response.headers['cache-control']).toBe('private, no-cache');
+        expect(response.headers.etag).toMatch(/^W\/".+"$/);
+        expect(response.body).toEqual({
+          slug,
+          mode: 'live',
+          reason: null,
+          window: { start: expect.any(String), end: expect.any(String) },
+          confirmedArrived: 0,
+          confirmedTotal: 2,
+          unconfirmedArrived: 0,
+          revision: expect.any(String),
+        });
+      },
+    );
+
+    it('RN10 - pendente, recusado e vaga sem nome que chegam contam à parte', async () => {
+      const p = await party();
+      await db.guest.update({
+        where: { id: p.pedro.id },
+        data: { rsvpStatus: 'declined', respondedAt: new Date() },
+      });
+      // A vaga sem nome nunca é confirmada, mesmo com a resposta do grupo.
+      await db.guest.update({
+        where: { id: p.slot.id },
+        data: { rsvpStatus: 'confirmed', respondedAt: new Date() },
+      });
+      await arrivals(p, p.carla.cookie, [p.luiz.id, p.pedro.id, p.slot.id]).expect(200);
+
+      expect((await board(p, p.ana.cookie).expect(200)).body).toMatchObject({
+        confirmedArrived: 1,
+        confirmedTotal: 2,
+        unconfirmedArrived: 2,
+      });
+    });
+
+    // Como casal e cerimonialista, só o filtro da consulta esconde a lixeira.
+    it.each(['carla', 'ana', 'juliana'] as const)(
+      'RN10 - para %s, a pessoa e o grupo na lixeira saem do placar e das listas',
+      async (who) => {
+        const p = await party();
+        const { cookie } = p[who];
+        const listed = async (kind: 'arrived' | 'missing') =>
+          (
+            (await list(p, cookie, { kind }).expect(200)).body as { data: { guestId: string }[] }
+          ).data.map(({ guestId }) => guestId);
+        await arrivals(p, p.carla.cookie, [p.luiz.id, p.pedro.id]).expect(200);
+        await db.guest.updateMany({
+          where: { id: { in: [p.luiz.id, p.pedro.id] } },
+          data: { deletedAt: new Date() },
+        });
+
+        expect((await board(p, cookie).expect(200)).body).toMatchObject({
+          confirmedArrived: 0,
+          confirmedTotal: 1,
+          unconfirmedArrived: 0,
+        });
+        expect(await listed('arrived')).toEqual([]);
+        expect(await listed('missing')).toEqual([p.celia.id]);
+
+        // Só o grupo marcado: as pessoas dele não podem contar por fora.
+        await db.party.update({ where: { id: p.partyId }, data: { deletedAt: new Date() } });
+        expect((await board(p, cookie).expect(200)).body).toMatchObject({ confirmedTotal: 0 });
+        expect(await listed('missing')).toEqual([]);
+      },
+    );
+
+    it('RN10 e decisão 417(3) - com pessoa, grupo e mesa na lixeira, a revisão é a mesma para a equipe e o casal', async () => {
+      const p = await party();
+      const revision = async (cookie: string) =>
+        (await board(p, cookie).expect(200)).body.revision as string;
+      const same = async () =>
+        expect(await revision(p.ana.cookie)).toBe(await revision(p.carla.cookie));
+      const deletedAt = new Date();
+
+      await db.guest.update({ where: { id: p.pedro.id }, data: { deletedAt } });
+      await same();
+      await db.seatingTable.update({ where: { id: p.tableId }, data: { deletedAt } });
+      await same();
+      await db.party.update({ where: { id: p.partyId }, data: { deletedAt } });
+      await same();
+    });
+
+    it('RN10 - sem mudança é 304; marcar muda o ETag e a revisão', async () => {
+      const p = await party();
+      const first = await board(p, p.ana.cookie).expect(200);
+
+      const same = await board(p, p.ana.cookie, first.headers.etag).expect(304);
+      expect(same.text).toBe('');
+      await arrive(p, p.carla.cookie, p.luiz.id).expect(200);
+
+      const next = await board(p, p.ana.cookie, first.headers.etag).expect(200);
+      expect(next.headers.etag).not.toBe(first.headers.etag);
+      expect(next.body.revision).not.toBe(first.body.revision);
+      expect(next.body.confirmedArrived).toBe(1);
+    });
+
+    it('RN10 e decisão 417(3) - desfazer e marcar de novo muda a revisão', async () => {
+      const p = await party();
+      await arrive(p, p.carla.cookie, p.luiz.id).expect(200);
+      const before = await board(p, p.ana.cookie).expect(200);
+
+      await undo(p, p.carla.cookie, p.luiz.id).expect(204);
+      await arrive(p, p.carla.cookie, p.luiz.id).expect(200);
+
+      const after = await board(p, p.ana.cookie, before.headers.etag).expect(200);
+      expect(after.body.confirmedArrived).toBe(1);
+      expect(after.body.revision).not.toBe(before.body.revision);
+    });
+
+    it('RN10 - mudar de mesa, a mesa e o grupo mudam a revisão, igual para a equipe e o casal', async () => {
+      const p = await party();
+      const revision = async () => {
+        const ana = (await board(p, p.ana.cookie).expect(200)).body.revision as string;
+        const carla = (await board(p, p.carla.cookie).expect(200)).body.revision as string;
+        expect(carla).toBe(ana);
+        return ana;
+      };
+      const seen = [await revision()];
+      await send('put', `${base(p.weddingId)}/guests/${p.luiz.id}/seat`, p.carla.cookie, {
+        tableId: null,
+      }).expect(200);
+      seen.push(await revision());
+      await db.seatingTable.update({
+        where: { id: p.tableId },
+        data: { name: 'Padrinhos', version: { increment: 1 } },
+      });
+      seen.push(await revision());
+      await db.party.update({
+        where: { id: p.partyId },
+        data: { name: 'Os Moreira', version: { increment: 1 } },
+      });
+      seen.push(await revision());
+
+      expect(new Set(seen).size).toBe(4);
+    });
+
+    it('a janela que fecha muda o estado, e o ETag antigo não vira 304', async () => {
+      const p = await party();
+      const live = await board(p, p.ana.cookie).expect(200);
+
+      await setWedding(p, { eventDate: inDays(-30) });
+
+      const after = await board(p, p.ana.cookie, live.headers.etag).expect(200);
+      expect(after.body).toMatchObject({
+        mode: 'test',
+        reason: 'after_window',
+        revision: live.body.revision,
+      });
+      await board(p, p.carla.cookie).expect(404);
+      await list(p, p.carla.cookie, { kind: 'arrived' }).expect(404);
+    });
+
+    it('RN02 e RN12 - sem data a janela é nula; bloqueado o casal lê o placar', async () => {
+      const p = await party();
+      await setWedding(p, { eventDate: null });
+      expect((await board(p, p.juliana.cookie).expect(200)).body).toMatchObject({
+        mode: 'test',
+        reason: 'no_date',
+        window: null,
+      });
+      await setWedding(p, { eventDate: inDays(0), blockedAt: new Date() });
+      expect((await board(p, p.ana.cookie).expect(200)).body).toMatchObject({
+        mode: 'read_only',
+        reason: 'blocked',
+      });
+      await list(p, p.ana.cookie, { kind: 'missing' }).expect(200);
+    });
+
+    it('RN06 - o placar fica fora dos 60 por minuto', async () => {
+      const p = await party();
+      for (let i = 0; i < 61; i++) await board(p, p.carla.cookie).expect(200);
+      await lookup(p, p.carla.cookie).expect(200);
+    });
+
+    it('RN10 - chegaram do mais recente; faltam só os confirmados, pelo grupo', async () => {
+      const p = await party();
+      await send('post', `${base(p.weddingId)}/parties`, p.ana.cookie, {
+        name: 'Álvaro e Bia',
+        guests: [{ name: 'Álvaro' }],
+      }).expect(201);
+      const alvaro = await db.guest.findFirstOrThrow({
+        where: { weddingId: p.weddingId, name: 'Álvaro' },
+      });
+      await db.guest.update({
+        where: { id: alvaro.id },
+        data: { rsvpStatus: 'confirmed', respondedAt: new Date() },
+      });
+
+      // "Álvaro" antes de "Família": a ordem ignora o acento.
+      expect(await names(p, 'missing')).toEqual([alvaro.id, p.luiz.id, p.celia.id]);
+      await arrive(p, p.carla.cookie, p.celia.id).expect(200);
+      await arrive(p, p.carla.cookie, p.pedro.id).expect(200);
+
+      expect(await names(p, 'arrived')).toEqual([p.pedro.id, p.celia.id]);
+      expect(await names(p, 'missing')).toEqual([alvaro.id, p.luiz.id]);
+      const response = await list(p, p.carla.cookie, { kind: 'arrived' }).expect(200);
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.body).toEqual({
+        nextCursor: null,
+        data: [
+          expect.objectContaining({ guestId: p.pedro.id, tableName: null }),
+          {
+            guestId: p.celia.id,
+            partyId: p.partyId,
+            name: 'Célia',
+            partyName: 'Família Moreira',
+            rsvpStatus: 'confirmed',
+            tableName: 'Mesa 7',
+            checkedInAt: expect.any(String),
+          },
+        ],
+      });
+    });
+
+    it.each(['arrived', 'missing'] as const)(
+      'RN10 - a lista %s pagina de 50 em 50, sem repetir nem pular',
+      async (kind) => {
+        const p = await party();
+        await db.guest.updateMany({
+          where: { weddingId: p.weddingId },
+          data: { deletedAt: new Date() },
+        });
+        const ids: string[] = [];
+        for (const name of ['Turma A', 'Turma B', 'Turma B']) {
+          const created = await send('post', `${base(p.weddingId)}/parties`, p.ana.cookie, {
+            name: `${name} ${ids.length}`,
+            guests: Array.from({ length: 20 }, (_, i) => ({ name: `Pessoa ${i}` })),
+          }).expect(201);
+          ids.push(...(created.body as { guests: Guest[] }).guests.map(({ id }) => id));
+        }
+        // Mesma hora para todos: o desempate é pelo id.
+        const at = new Date();
+        await db.guest.updateMany({
+          where: { id: { in: ids } },
+          data: {
+            rsvpStatus: 'confirmed',
+            respondedAt: at,
+            ...(kind === 'arrived' ? { checkedInAt: at } : {}),
+          },
+        });
+
+        const first = (await list(p, p.carla.cookie, { kind }).expect(200)).body as {
+          data: { guestId: string }[];
+          nextCursor: string;
+        };
+        const second = (
+          await list(p, p.carla.cookie, { kind, cursor: first.nextCursor }).expect(200)
+        ).body as { data: { guestId: string }[]; nextCursor: string | null };
+
+        expect(first.data).toHaveLength(50);
+        expect(second.data).toHaveLength(10);
+        expect(second.nextCursor).toBeNull();
+        const seen = [...first.data, ...second.data].map(({ guestId }) => guestId);
+        expect([...seen].sort()).toEqual([...ids].sort());
+      },
+    );
+
+    it('RN10 e decisão 407(4) - a vaga sem nome confirmada não está em "faltam"', async () => {
+      const p = await party();
+      await db.guest.update({
+        where: { id: p.slot.id },
+        data: { rsvpStatus: 'confirmed', respondedAt: new Date() },
+      });
+
+      expect(await names(p, 'missing')).toEqual([p.luiz.id, p.celia.id]);
+    });
+
+    it.each([
+      ['-271821-04-20T00:00:00.000Z'],
+      ['-004714-01-01T00:00:00.000Z'],
+      ['0000-01-01T00:00:00.000Z'],
+    ])('o cursor com a data %s, que o banco não aceita, é 400 nas duas listas', async (at) => {
+      const p = await party();
+      const encode = (parts: string[]) => Buffer.from(JSON.stringify(parts)).toString('base64url');
+
+      for (const [kind, cursor] of [
+        ['arrived', encode(['arrived', at, p.luiz.id])],
+        ['missing', encode(['missing', 'a', p.partyId, at, p.luiz.id])],
+      ]) {
+        const refused = await list(p, p.ana.cookie, { kind, cursor }).expect(400);
+        expect(refused.body.errors).toEqual([
+          { path: 'cursor', code: 'INVALID_CURSOR', params: {} },
+        ]);
+      }
+    });
+
+    it('a lista pede o tipo, e o cursor torto ou da outra lista é recusado', async () => {
+      const p = await party();
+      const other = Buffer.from(
+        JSON.stringify(['arrived', new Date().toISOString(), p.luiz.id]),
+      ).toString('base64url');
+
+      await list(p, p.ana.cookie, {}).expect(400);
+      await list(p, p.ana.cookie, { kind: 'todos' }).expect(400);
+      for (const cursor of ['lixo', other]) {
+        const refused = await list(p, p.ana.cookie, { kind: 'missing', cursor }).expect(400);
+        expect(refused.body.errors).toEqual([
+          { path: 'cursor', code: 'INVALID_CURSOR', params: {} },
+        ]);
+      }
+    });
+  });
+
   describe('quem (RN01)', () => {
     const all = (p: Party, cookie: string) => [
       () => lookup(p, cookie),
       () => search(p, cookie, 'celia'),
       () => openParty(p, cookie),
       () => tables(p, cookie),
+      () => get(`${base(p.weddingId)}/check-in`, cookie),
+      () => get(`${base(p.weddingId)}/check-in/lists?kind=missing`, cookie),
       () => arrive(p, cookie, p.celia.id),
       () => undo(p, cookie, p.celia.id),
       () => arrivals(p, cookie, [p.celia.id]),

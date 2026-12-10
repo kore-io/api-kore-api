@@ -6,6 +6,7 @@ import {
   ArrayUnique,
   IsArray,
   IsIn,
+  IsOptional,
   IsString,
   IsUUID,
   MaxLength,
@@ -15,15 +16,20 @@ import type {
   Arrival,
   BatchArrivals,
 } from '@/modules/event-day/application/check-in/arrivals.use-cases';
-import type { CheckInParty } from '@/modules/event-day/application/check-in/read-check-in.use-cases';
+import type {
+  CheckInBoard,
+  CheckInParty,
+} from '@/modules/event-day/application/check-in/read-check-in.use-cases';
 import type { CheckInSearchRow } from '@/modules/event-day/application/ports/check-in-store.port';
 import {
   CHECK_IN_BATCH_MAX,
+  CHECK_IN_LIST_KINDS,
   CHECK_IN_MODES,
   CHECK_IN_REASONS,
   CHECK_IN_SEARCH_MIN,
   CHECK_IN_SKIP_REASONS,
   CHECK_IN_SOURCES,
+  type CheckInListKind,
   type CheckInMode,
   type CheckInReason,
   type CheckInSkipReason,
@@ -171,4 +177,50 @@ export class CheckInArrivalsResponse {
   static from({ result }: { result: BatchArrivals }): CheckInArrivalsResponse {
     return result;
   }
+}
+
+export class CheckInWindowResponse {
+  @ApiProperty({ format: 'date-time' }) start: string;
+  @ApiProperty({ format: 'date-time' }) end: string;
+}
+
+export class CheckInBoardResponse {
+  /** Para o aparelho recusar o QR de outro casamento antes do `lookup` (decisão 459(4)). */
+  @ApiProperty({ type: String, nullable: true }) slug: string | null;
+  @ApiProperty({ enum: CHECK_IN_MODES }) mode: CheckInMode;
+  @ApiProperty({ enum: CHECK_IN_REASONS, nullable: true }) reason: CheckInReason | null;
+  /** Nula sem a data do casamento. */
+  @ApiProperty({ type: CheckInWindowResponse, nullable: true })
+  window: CheckInWindowResponse | null;
+  @ApiProperty({ type: 'integer' }) confirmedArrived: number;
+  /** A vaga sem nome nunca entra. */
+  @ApiProperty({ type: 'integer' }) confirmedTotal: number;
+  @ApiProperty({ type: 'integer' }) unconfirmedArrived: number;
+  /** Quando muda, as listas são relidas. */
+  @ApiProperty() revision: string;
+
+  static from({ board }: { board: CheckInBoard }): CheckInBoardResponse {
+    const { window, ...rest } = board;
+    return {
+      ...rest,
+      window: window && { start: window.start.toISOString(), end: window.end.toISOString() },
+    };
+  }
+}
+
+export class CheckInListQuery {
+  @ApiProperty({ enum: CHECK_IN_LIST_KINDS })
+  @IsIn(CHECK_IN_LIST_KINDS)
+  kind: CheckInListKind;
+
+  /** O `nextCursor` da página anterior. */
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  cursor?: string;
+}
+
+export class CheckInListResponse extends CheckInSearchResponse {
+  @ApiProperty({ type: String, nullable: true }) nextCursor: string | null;
 }

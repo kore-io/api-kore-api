@@ -348,6 +348,8 @@ describe('Equipe do evento: /me, sessão e rotas abertas (banco real)', () => {
         'put /v1/weddings/{weddingId}/guests/{guestId}/check-in',
         'delete /v1/weddings/{weddingId}/guests/{guestId}/check-in',
         'post /v1/weddings/{weddingId}/check-in/arrivals',
+        'get /v1/weddings/{weddingId}/check-in',
+        'get /v1/weddings/{weddingId}/check-in/lists',
       ]);
       const { paths } = JSON.parse(
         readFileSync(resolve(__dirname, '../../../openapi.json'), 'utf8'),

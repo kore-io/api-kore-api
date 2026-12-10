@@ -2,6 +2,7 @@ import { ConflictException, HttpException, HttpStatus, NotFoundException } from 
 import { toHttpError as toAccessHttpError } from '@/modules/access/presentation/errors/access-http-errors';
 import {
   CheckInClosedError,
+  CheckInCursorInvalidError,
   CheckInPartyNotFoundError,
   CheckInQrInvalidError,
   CheckInRateLimitedError,
@@ -12,6 +13,7 @@ import {
   SeatingTableNotFoundError,
   SeatingTableVersionConflictError,
 } from '@/modules/event-day/domain/event-day.errors';
+import { validationError } from '@/shared/http/validation-errors';
 
 const conflict = (error: string, message: string) =>
   new ConflictException({ statusCode: 409, error, message });
@@ -43,5 +45,7 @@ export function toHttpError(error: unknown): unknown {
       { statusCode: 429, error: 'RATE_LIMITED', message: 'Too many requests.' },
       HttpStatus.TOO_MANY_REQUESTS,
     );
+  if (error instanceof CheckInCursorInvalidError)
+    return validationError({ errors: [{ path: 'cursor', code: 'INVALID_CURSOR', params: {} }] });
   return toAccessHttpError(error);
 }
