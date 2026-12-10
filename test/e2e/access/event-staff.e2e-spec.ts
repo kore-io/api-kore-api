@@ -745,6 +745,17 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
       }).expect(200);
     });
 
+    it('RN04 - quem já tem vínculo no casamento não vira equipe dele', async () => {
+      const { weddingId, ana, juliana } = await wedding();
+      // O e-mail de acesso dela passou a ser o convidado depois do convite.
+      const staff = await seedStaff({ weddingId, grantedByUserId: ana.userId, to: juliana.email });
+
+      const refused = await accept(staff.token, juliana.cookie, both).expect(409);
+
+      expect(refused.body.error).toBe('ALREADY_MEMBER');
+      expect((await row(staff.id)).status).toBe('pending');
+    });
+
     it('RN04 - dois aceites juntos: um vale', async () => {
       const { person, staff } = await invited();
 
