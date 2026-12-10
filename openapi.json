@@ -11741,6 +11741,16 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckInBoardResponse"
+                }
+              }
+            }
+          },
           "304": {
             "description": "Nada mudou desde o ETag enviado."
           },
@@ -30531,6 +30541,89 @@
             "type": "boolean"
           }
         }
+      },
+      "CheckInWindowResponse": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "CheckInBoardResponse": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "nullable": true,
+            "description": "Para o aparelho recusar o QR de outro casamento antes do `lookup` (decisão 459(4))."
+          },
+          "mode": {
+            "enum": [
+              "live",
+              "test",
+              "read_only"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "nullable": true,
+            "enum": [
+              "before_window",
+              "after_window",
+              "draft",
+              "expired",
+              "no_date",
+              "blocked",
+              "deletion_scheduled",
+              "support"
+            ],
+            "type": "string"
+          },
+          "window": {
+            "nullable": true,
+            "description": "Nula sem a data do casamento.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CheckInWindowResponse"
+              }
+            ]
+          },
+          "confirmedArrived": {
+            "type": "integer"
+          },
+          "confirmedTotal": {
+            "type": "integer",
+            "description": "A vaga sem nome nunca entra."
+          },
+          "unconfirmedArrived": {
+            "type": "integer"
+          },
+          "revision": {
+            "type": "string",
+            "description": "Quando muda, as listas são relidas."
+          }
+        },
+        "required": [
+          "slug",
+          "mode",
+          "reason",
+          "window",
+          "confirmedArrived",
+          "confirmedTotal",
+          "unconfirmedArrived",
+          "revision"
+        ]
       },
       "CheckInSearchResultResponse": {
         "type": "object",

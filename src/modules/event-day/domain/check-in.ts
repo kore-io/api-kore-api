@@ -99,6 +99,9 @@ export function encodeListCursor(key: CheckInListKey): string {
   return Buffer.from(JSON.stringify(parts)).toString('base64url');
 }
 
+/** O `toISOString` de um ano de 1 a 9999. */
+const CURSOR_DATE = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Nulo se o cursor não é um destes ou é da outra lista. */
@@ -118,7 +121,9 @@ export function decodeListCursor({
   if (!Array.isArray(parts) || !parts.every((part) => typeof part === 'string')) return null;
   const [read, ...rest] = parts;
   if (read !== kind) return null;
-  const date = (value: string) => (Number.isNaN(Date.parse(value)) ? null : new Date(value));
+  // Só a data como o cursor a grava: o Date aceita anos que o Postgres recusa.
+  const date = (value: string) =>
+    CURSOR_DATE.test(value) && !Number.isNaN(Date.parse(value)) ? new Date(value) : null;
   if (kind === 'arrived') {
     const [at = '', guestId = ''] = rest;
     const checkedInAt = date(at);

@@ -15,7 +15,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiOkResponse, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { createHash } from 'node:crypto';
 import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
@@ -115,6 +115,8 @@ export class CheckInController {
   @Get('check-in')
   @EventStaffRoute('allowed')
   @Header('Cache-Control', 'private, no-cache')
+  // Com o 304 declarado, o 200 deixa de ser inferido.
+  @ApiOkResponse({ type: CheckInBoardResponse })
   @ApiResponse({ status: 304, description: 'Nada mudou desde o ETag enviado.' })
   @ApiErrorResponses(...commonErrors({ session: true }), ...READ_ERRORS)
   board(

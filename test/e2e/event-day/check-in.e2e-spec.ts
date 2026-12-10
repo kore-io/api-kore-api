@@ -683,6 +683,19 @@ describe('Check-in (banco real)', () => {
         await search(p, staff.cookie, 'celia').expect(200);
         await openParty(p, staff.cookie).expect(200);
         await tables(p, staff.cookie).expect(200);
+        const score = (cookie: string) => get(`${base(p.weddingId)}/check-in`, cookie).expect(200);
+        const seen = (await score(staff.cookie)).body as { revision: string };
+        expect(seen).toMatchObject({ mode: 'read_only', reason: 'support', confirmedArrived: 1 });
+        expect(seen.revision).toBe((await score(p.ana.cookie)).body.revision);
+        for (const [kind, guest] of [
+          ['arrived', p.luiz],
+          ['missing', p.celia],
+        ] as const) {
+          const { body } = await get(`${base(p.weddingId)}/check-in/lists`, staff.cookie)
+            .query({ kind })
+            .expect(200);
+          expect(body.data).toEqual([expect.objectContaining({ guestId: guest.id })]);
+        }
         for (const write of writes(p, staff.cookie))
           expect((await write().expect(403)).body.error).toBe('SUPPORT_READ_ONLY');
         expect((await row(p.luiz.id)).checkedInAt).not.toBeNull();
@@ -977,6 +990,35 @@ describe('Check-in (banco real)', () => {
         expect([...seen].sort()).toEqual([...ids].sort());
       },
     );
+
+    it('RN10 e decisão 407(4) - a vaga sem nome confirmada não está em "faltam"', async () => {
+      const p = await party();
+      await db.guest.update({
+        where: { id: p.slot.id },
+        data: { rsvpStatus: 'confirmed', respondedAt: new Date() },
+      });
+
+      expect(await names(p, 'missing')).toEqual([p.luiz.id, p.celia.id]);
+    });
+
+    it.each([
+      ['-271821-04-20T00:00:00.000Z'],
+      ['-004714-01-01T00:00:00.000Z'],
+      ['0000-01-01T00:00:00.000Z'],
+    ])('o cursor com a data %s, que o banco não aceita, é 400 nas duas listas', async (at) => {
+      const p = await party();
+      const encode = (parts: string[]) => Buffer.from(JSON.stringify(parts)).toString('base64url');
+
+      for (const [kind, cursor] of [
+        ['arrived', encode(['arrived', at, p.luiz.id])],
+        ['missing', encode(['missing', 'a', p.partyId, at, p.luiz.id])],
+      ]) {
+        const refused = await list(p, p.ana.cookie, { kind, cursor }).expect(400);
+        expect(refused.body.errors).toEqual([
+          { path: 'cursor', code: 'INVALID_CURSOR', params: {} },
+        ]);
+      }
+    });
 
     it('a lista pede o tipo, e o cursor torto ou da outra lista é recusado', async () => {
       const p = await party();
