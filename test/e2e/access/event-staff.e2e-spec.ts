@@ -546,7 +546,7 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
       },
     );
 
-    it('RN11 - no Ver como o casal, a equipe é só leitura, com os nomes e sem sugestões', async () => {
+    it('RN11 e RN15 - no Ver como o casal, a equipe é só leitura, com os nomes, o e-mail mascarado e sem sugestões', async () => {
       const { weddingId, ana } = await wedding();
       const person = await guest();
       const accepted = await seedStaff({
@@ -565,6 +565,7 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
       expect(seen.data).toEqual([
         expect.objectContaining({
           id: accepted.id,
+          email: `${person.email.slice(0, 3)}***@${person.email.split('@')[1]}`,
           name: 'Carla Souza',
           status: 'accepted',
           invitedBy: 'Ana Beatriz',
@@ -574,7 +575,12 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
           expiresAt: null,
         }),
       ]);
+      expect(JSON.stringify(seen)).not.toContain(person.email);
       expect(seen.suggestions).toEqual([]);
+      // Para o casal, o e-mail segue inteiro.
+      expect((await list(ana.cookie, weddingId)).data).toEqual([
+        expect.objectContaining({ email: person.email }),
+      ]);
       for (const call of writes(staff.cookie, weddingId, accepted.id))
         expect((await call().expect(403)).body.error).toBe('SUPPORT_READ_ONLY');
     });
@@ -798,6 +804,20 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
 
       const user = await db.user.findUniqueOrThrow({ where: { id: person.userId } });
       expect(user.name).toBe('Carla Souza');
+    });
+
+    it('RN04 e decisão 481(1) - nome com byte nulo é 400 e nada é gravado', async () => {
+      const { person, staff } = await invited(null);
+
+      const refused = await accept(staff.token, person.cookie, {
+        ...both,
+        name: 'a\u0000b',
+      }).expect(400);
+
+      expect(JSON.stringify(refused.body)).toContain('name');
+      expect((await row(staff.id)).status).toBe('pending');
+      const user = await db.user.findUniqueOrThrow({ where: { id: person.userId } });
+      expect(user.name).toBeNull();
     });
 
     it('RN04 - cada texto é aceito uma vez por versão', async () => {

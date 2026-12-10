@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { SupportContext } from '@/shared/database/support-context';
+import { maskEmail } from '@/shared/kernel/text/mask-email';
 import {
   EVENT_STAFF_STORE,
   type EventStaffStore,
@@ -56,11 +57,13 @@ export class ListEventStaff {
     const rows = await this.store.list({ weddingId });
     const names = await this.store.names({ weddingId });
     const inviters = await this.store.inviterMemberships({ weddingId });
+    // O suporte não vê o e-mail de quem é só equipe (RN15; decisões 417(6) e 481(2)).
+    const supporting = Boolean(this.support.forWedding(weddingId));
     const people = rows.map((row) => {
       const situation = eventStaffSituation({ ...row, window, now });
       return {
         id: row.id,
-        email: row.email,
+        email: supporting ? maskEmail(row.email) : row.email,
         name: names.get(row.id)?.name ?? null,
         situation,
         invitedBy: names.get(row.id)?.invitedBy ?? null,
@@ -76,7 +79,7 @@ export class ListEventStaff {
         .length,
       limit: EVENT_STAFF_MAX,
       // As sugestões são de quem pede; no Ver como o casal não há quem convide.
-      suggestions: this.support.forWedding(weddingId) ? [] : await this.store.suggestions(),
+      suggestions: supporting ? [] : await this.store.suggestions(),
     };
   }
 }

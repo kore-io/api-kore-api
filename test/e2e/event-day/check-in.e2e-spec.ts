@@ -196,6 +196,14 @@ describe('Check-in (banco real)', () => {
       },
     );
 
+    it('RN06 e decisão 481(1) - token com byte nulo é 400', async () => {
+      const p = await party();
+
+      const refused = await lookup(p, p.carla.cookie, 'a\u0000b').expect(400);
+
+      expect(JSON.stringify(refused.body)).toContain('token');
+    });
+
     it('RN06 - link regenerado, de outro casamento, grupo na lixeira e texto qualquer: o mesmo erro', async () => {
       const p = await party();
       const other = await party();
@@ -279,6 +287,14 @@ describe('Check-in (banco real)', () => {
           checkedInAt: null,
         },
       ]);
+    });
+
+    it('RN08 e decisão 481(1) - busca com byte nulo é 400', async () => {
+      const p = await party();
+
+      const refused = await search(p, p.carla.cookie, 'a\u0000b').expect(400);
+
+      expect(JSON.stringify(refused.body)).toContain('"q"');
     });
 
     it('RN08 - pelo grupo traz todos, com a vaga sem nome, e a lixeira fica fora', async () => {
