@@ -130,9 +130,13 @@ export class PrismaBillingViewReader implements BillingViewReader {
           }
         : null,
       // Do mais novo ao mais antigo, pela data do pagamento ou, na tentativa que
-      // não foi paga, pela da criação.
+      // não foi paga, pela da criação; no empate, pelo id (como na lista do Admin).
       payments: applied
-        .sort((a, b) => (b.paidAt ?? b.createdAt).getTime() - (a.paidAt ?? a.createdAt).getTime())
+        .sort(
+          (a, b) =>
+            (b.paidAt ?? b.createdAt).getTime() - (a.paidAt ?? a.createdAt).getTime() ||
+            b.id.localeCompare(a.id),
+        )
         .map((payment) => ({
           ...payment,
           refundableUntil: refundable.get(payment.id) ?? null,

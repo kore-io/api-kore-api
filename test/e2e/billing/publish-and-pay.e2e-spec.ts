@@ -324,6 +324,11 @@ describe('Publicar e pagar (Publicar e pagar RN01 a RN12; banco real)', () => {
       cardToken: 'tok_local_0002',
     }).expect(201);
     const pix = await pay({ cookie: ana.cookie, weddingId, method: 'pix' }).expect(201);
+    // As datas fixas: o relógio da máquina pode voltar entre os dois pedidos.
+    await db.payment.update({
+      where: { id: refused.body.paymentId as string },
+      data: { createdAt: new Date(Date.now() - 60_000) },
+    });
 
     const body = (await billing(ana.cookie, weddingId)).body as {
       payments: { id: string; status: string }[];
@@ -354,6 +359,28 @@ describe('Publicar e pagar (Publicar e pagar RN01 a RN12; banco real)', () => {
     });
     const after = (await billing(ana.cookie, weddingId)).body as { payments: { id: string }[] };
     expect(after.payments.map((row) => row.id)).toEqual([refused.body.paymentId]);
+  });
+
+  it('Pagamentos RN01 (444(1)) - duas tentativas com a mesma data saem sempre na mesma ordem, pelo id', async () => {
+    const { ana, weddingId } = await scenario();
+    const ids: string[] = [];
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const refused = await pay({
+        cookie: ana.cookie,
+        weddingId,
+        cardToken: 'tok_local_0002',
+      }).expect(201);
+      ids.push(refused.body.paymentId as string);
+    }
+    const sorted = [...ids].sort().reverse();
+    // Grava do maior id para o menor, para a ordem do banco não ser a esperada por acaso.
+    const createdAt = new Date();
+    for (const id of [...sorted].reverse())
+      await db.payment.update({ where: { id }, data: { createdAt } });
+
+    const body = (await billing(ana.cookie, weddingId)).body as { payments: { id: string }[] };
+
+    expect(body.payments.map((row) => row.id)).toEqual(sorted);
   });
 
   it('RN02 - CPF inválido: 400, sem o número na resposta', async () => {
