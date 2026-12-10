@@ -1,4 +1,7 @@
 import {
+  combinedDigestEmail,
+  giftDigestEmail,
+  immediateGiftEmail,
   plannerDigestEmail,
   plannerImmediateEmail,
   digestEmail,
@@ -176,5 +179,40 @@ describe('Os e-mails da cerimonialista (Notificações da cerimonialista RN07; P
     expect(unnamed.subject).toBe('Resumo do dia: novidades em 1 casamento');
     // Decisão 302(3) e Pena 2.1: sem nome, "Olá!".
     expect(unnamed.text.split('\n\n')[0]).toBe('Olá!');
+  });
+});
+
+describe('E-mail dos presentes (Presentes informados RN11)', () => {
+  const { to, firstName, settingsUrl } = context([moreira]);
+  const gifts = [
+    { declaredGiftId: 'd1', name: 'Família Rocha', amountCents: 10_000, at: moreira.at },
+  ];
+  const giftsUrl = 'http://localhost:5173/app/presentes/informados';
+  const giftContext = { to, firstName, settingsUrl, giftsUrl, gifts };
+  const digestFooter =
+    'Você recebe este resumo porque escolheu o resumo diário. Para mudar, abra Configurações › Notificações no Kore.';
+
+  it.each([
+    [
+      'Na hora',
+      immediateGiftEmail({ context: giftContext }),
+      'Confira no seu extrato.',
+      'Você recebe este e-mail porque escolheu os avisos de presentes informados na hora. Para mudar, abra Configurações › Notificações no Kore.',
+    ],
+    [
+      'resumo só com presentes',
+      giftDigestEmail({ context: giftContext }),
+      'Os presentes informados hoje.',
+      digestFooter,
+    ],
+    [
+      'resumo com respostas e presentes',
+      combinedDigestEmail({ context: context([moreira]), gifts, giftsUrl }),
+      'As respostas e os presentes informados hoje.',
+      digestFooter,
+    ],
+  ])('RN11 - %s: o pré-cabeçalho e o rodapé', (_, email, preheader, footer) => {
+    expect(email.html).toContain(preheader);
+    expect(email.text).toContain(`${footer} ${settingsUrl}`);
   });
 });

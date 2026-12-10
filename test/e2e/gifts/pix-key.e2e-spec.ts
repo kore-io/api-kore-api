@@ -475,7 +475,14 @@ describe('Chave Pix do casal: pedir, confirmar, ler e ativar (banco real)', () =
     it('RN07 - o 6º pedido na hora, somando as duas pessoas e o nome, recebe 429', async () => {
       const c = await couple();
       await withKey(c);
-      for (let request = 0; request < 4; request++)
+      // Marcos pede e cancela: o pedido dele entra na mesma conta que os de Ana.
+      const fromMarcos = await ask(c, c.marcos.cookie, emailKey('nova')).expect(201);
+      await http()
+        .delete(`${base(c.weddingId)}/${fromMarcos.body.id}`)
+        .set('Cookie', c.marcos.cookie)
+        .set('Origin', APP_ORIGIN)
+        .expect(204);
+      for (let request = 0; request < 3; request++)
         await ask(c, c.ana.cookie, emailKey('nova')).expect(201);
 
       const refused = await askHolder(c, c.ana.cookie, { holderName: 'Ana', city: 'Valinhos' });
@@ -488,6 +495,44 @@ describe('Chave Pix do casal: pedir, confirmar, ler e ativar (banco real)', () =
         data: { createdAt: ago(2 * HOUR) },
       });
       await ask(c, c.ana.cookie, emailKey('nova')).expect(201);
+    });
+  });
+
+  describe('Os dados, ao gravar (RN02)', () => {
+    const fieldsOf = (body: { errors: { path: string }[] }) => body.errors.map((e) => e.path);
+
+    it.each([
+      ['nome sem letra latina', { holderName: '♥♥' }, 'holderName'],
+      ['nome com 81 caracteres', { holderName: 'a'.repeat(81) }, 'holderName'],
+      ['cidade vazia', { city: ' ' }, 'city'],
+      ['cidade com 61 caracteres', { city: 'a'.repeat(61) }, 'city'],
+    ])('RN02 - %s: 400 no pedido e na mudança de nome, sem gravar', async (_, wrong, field) => {
+      const c = await couple();
+      await withKey(c);
+      const data = { ...emailKey('nova'), ...wrong };
+
+      expect(fieldsOf((await ask(c, c.ana.cookie, data).expect(400)).body)).toEqual([field]);
+      expect(
+        fieldsOf(
+          (
+            await askHolder(c, c.ana.cookie, {
+              holderName: data.holderName,
+              city: data.city,
+            }).expect(400)
+          ).body,
+        ),
+      ).toEqual([field]);
+      expect(await rows(c.weddingId)).toHaveLength(1);
+    });
+
+    it('RN02 - a chave fora do formato do tipo: 400 no campo, sem a chave na resposta', async () => {
+      const c = await couple();
+
+      const refused = await ask(c, c.ana.cookie, { ...emailKey(), key: 'sem-arroba' }).expect(400);
+
+      expect(fieldsOf(refused.body)).toEqual(['key']);
+      expect(JSON.stringify(refused.body)).not.toContain('sem-arroba');
+      expect(await rows(c.weddingId)).toEqual([]);
     });
   });
 
@@ -591,6 +636,28 @@ describe('Chave Pix do casal: pedir, confirmar, ler e ativar (banco real)', () =
         recentAccessChangeCause: 'access_email',
       });
       expect(await rows(c.weddingId)).toEqual([]);
+    });
+
+    it('RN05 - com a chave ativa, o e-mail de acesso trocado trava também a troca e o nome', async () => {
+      const c = await couple();
+      await withKey(c);
+      const changedAt = ago(10 * HOUR);
+      await db.user.update({
+        where: { id: c.marcos.userId },
+        data: { accessEmailChangedAt: changedAt },
+      });
+      const locked = {
+        error: 'RECENT_ACCESS_CHANGE',
+        cause: 'access_email',
+        availableAt: new Date(changedAt.getTime() + 48 * HOUR).toISOString(),
+      };
+
+      expect((await ask(c, c.ana.cookie, emailKey('nova')).expect(409)).body).toMatchObject(locked);
+      expect(
+        (await askHolder(c, c.ana.cookie, { holderName: 'Ana', city: 'Valinhos' }).expect(409))
+          .body,
+      ).toMatchObject(locked);
+      expect(await rows(c.weddingId)).toHaveLength(1);
     });
 
     it('RN05 - a trava é relida na confirmação', async () => {

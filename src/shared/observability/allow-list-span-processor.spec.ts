@@ -127,4 +127,56 @@ describe('AllowListSpanProcessor', () => {
 
     expect(exported.status).toEqual({ code: SpanStatusCode.ERROR });
   });
+
+  it('Chave Pix do casal RN16 - dado o span do pedido da chave com ela no SQL, na URL, no corpo e na exceção, quando exporta, então a chave, o titular e o copia e cola não saem', async () => {
+    const KEY = 'ana.moreira@gmail.com';
+    const HOLDER = 'Ana Beatriz Moreira';
+    const COPY_PASTE = `00020126430014br.gov.bcb.pix0121${KEY}`;
+    const exported = await exportSpan({
+      build: (span) => {
+        span.setAttributes({
+          'http.request.method': 'POST',
+          'http.route': '/v1/weddings/:weddingId/pix-key',
+          'http.response.status_code': 201,
+          'url.full': `https://api.kore.com.br/v1/weddings/x/pix-key?key=${KEY}`,
+          'http.request.body': JSON.stringify({ key: KEY, holderName: HOLDER }),
+          'db.query.text': `INSERT INTO pix_keys (holder_name) VALUES ('${HOLDER}')`,
+          'app.pix_key': KEY,
+        });
+        span.addEvent('pix.code', { copyPaste: COPY_PASTE });
+        span.recordException(new Error(`invalid key ${KEY}`));
+        span.setStatus({ code: SpanStatusCode.ERROR, message: `${HOLDER}: ${KEY}` });
+      },
+    });
+
+    expect(exported.attributes).toEqual({
+      'http.request.method': 'POST',
+      'http.route': '/v1/weddings/:weddingId/pix-key',
+      'http.response.status_code': 201,
+    });
+    const data = exportedData({ span: exported });
+    for (const value of [KEY, HOLDER, COPY_PASTE]) expect(data).not.toContain(value);
+  });
+
+  it('Presentes no site RN08 - o 429 do código Pix sai no span com a rota e o status, sem o IP', async () => {
+    const IP = '198.51.100.7';
+    const exported = await exportSpan({
+      build: (span) =>
+        span.setAttributes({
+          'http.request.method': 'GET',
+          'http.route': '/v1/sites/:slug/gifts/:giftId/pix-code',
+          'http.response.status_code': 429,
+          'client.address': IP,
+          'network.peer.address': IP,
+          'http.request.header.x_forwarded_for': IP,
+        }),
+    });
+
+    expect(exported.attributes).toEqual({
+      'http.request.method': 'GET',
+      'http.route': '/v1/sites/:slug/gifts/:giftId/pix-code',
+      'http.response.status_code': 429,
+    });
+    expect(exportedData({ span: exported })).not.toContain(IP);
+  });
 });

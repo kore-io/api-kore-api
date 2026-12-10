@@ -303,9 +303,14 @@ describe('Chave Pix do casal: cancelar (banco real)', () => {
       const c = await couple();
       const { id } = await ask(c);
       await textOf(c.marcos.email, SUBJECT.firstOther);
+      const confirmText = await textOf(c.ana.email, SUBJECT.first);
+      const [, confirmToken] = /chave-pix\/confirmar#w=[\w-]+&t=([\w-]+)/.exec(confirmText)!;
 
       await cancel(c, c.marcos.cookie, id).expect(204);
 
+      // O link de confirmar deixa de valer.
+      await post(`${base(c.weddingId)}/confirm`, c.ana.cookie, { token: confirmToken }).expect(404);
+      expect((await key(id)).status).toBe('canceled');
       expect(await alerts(c.weddingId)).toEqual([]);
       // Só o aviso do pedido chegou.
       expect((await inbox({ to: c.marcos.email })).map((message) => message.Subject)).toEqual([

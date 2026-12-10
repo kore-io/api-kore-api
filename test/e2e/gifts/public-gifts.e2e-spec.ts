@@ -8,6 +8,7 @@ import {
 import { siteImageKeys } from '@/modules/site/domain/site-image';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
+import { PublicSiteVisit } from '@/modules/site/application/public-site/public-site-visit.service';
 import { createTestApp } from '../support/harness/create-test-app';
 import { signedInUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
@@ -333,6 +334,20 @@ describe('Presentes no site (banco real)', () => {
       );
 
     await gifts('nao-existe-nunca', undefined, from).expect(429);
+  });
+
+  it('decisões 452 e 453 - sem IP válido no X-Forwarded-For, o limite do visitante conta pelo endereço do socket', async () => {
+    const { weddingId, slug } = await published();
+    await key(weddingId);
+    await gift(weddingId, 'Panelas', 1);
+    const visit = jest.spyOn(PublicSiteVisit.prototype, 'execute');
+
+    await gifts(slug, undefined, 'not-an-ip');
+
+    expect(visit.mock.calls.map(([input]) => input.ip)).toEqual([
+      expect.stringMatching(/^(::ffff:)?127\.0\.0\.1$|^::1$/),
+    ]);
+    visit.mockRestore();
   });
 
   it('RN11 e Pré-visualização RN05 - a prévia mostra a seção também no rascunho, e a colaboradora também', async () => {

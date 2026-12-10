@@ -13,6 +13,7 @@ import {
 } from '@/modules/product-events/application/ports/product-event-recorder.port';
 import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/providers/wedding-pseudonymizer';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
+import { GiftWithdrawRateLimit } from '@/shared/rate-limit/gift-withdraw-rate-limit';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { signedInUser, staffUser } from '../support/harness/sessions';
@@ -372,6 +373,22 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     expect(await countOf(weddingId)).toBe(1);
   });
 
+  it('RN02 - na carência, o grupo informa e desfaz', async () => {
+    const scenario = await scenarioOf();
+    const { weddingId, slug, rocha } = scenario;
+    await db.wedding.update({
+      where: { id: weddingId },
+      data: { status: 'grace', graceUntil: new Date('2027-09-15') },
+    });
+
+    const sent = await declare(scenario, rocha).expect(201);
+    await withdraw(slug, rocha, sent.body.id).expect(204);
+
+    expect(
+      (await db.declaredGift.findUniqueOrThrow({ where: { id: sent.body.id } })).withdrawnAt,
+    ).not.toBeNull();
+  });
+
   it.each([
     [
       'rascunho',
@@ -562,6 +579,17 @@ describe('Presentes informados pelo grupo (banco real)', () => {
 
     expect((await withdraw(slug, rocha, randomUUID()).expect(429)).body.error).toBe('RATE_LIMITED');
     await withdraw(slug, rocha, randomUUID(), ip()).expect(404);
+  });
+
+  it('decisões 452 e 453 - sem IP válido no X-Forwarded-For, o limite do Desfazer conta pelo endereço do socket', async () => {
+    const scenario = await scenarioOf();
+    const hit = jest.spyOn(GiftWithdrawRateLimit.prototype, 'hit');
+
+    await withdraw(scenario.slug, scenario.rocha, randomUUID(), 'not-an-ip');
+
+    expect(hit.mock.calls.map(([input]) => input.ip)).toEqual([
+      expect.stringMatching(/^(::ffff:)?127\.0\.0\.1$|^::1$/),
+    ]);
   });
 
   it('RN13 - o expurgo da lixeira apaga quem assinou e a mensagem antes do grupo e do convidado; o presente, o valor e a data ficam', async () => {
