@@ -2,6 +2,10 @@ import { INestApplication } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import {
+  SEATING_STORE,
+  type SeatingStore,
+} from '@/modules/event-day/application/ports/seating-store.port';
 import { PurgeTrash } from '@/modules/guests/application/trash/purge-trash.use-case';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
@@ -189,11 +193,20 @@ describe('Mapa de mesas (banco real)', () => {
       const { weddingId, ana, juliana } = await wedding();
       const four = await table(ana.cookie, weddingId);
 
+      // O atraso fica entre a leitura da versão e a gravação: sem a trava, todos
+      // leem a versão 1 mesmo com a aplicação já aquecida pelos outros testes.
+      const store = app.get<SeatingStore>(SEATING_STORE);
+      const original = store.nameTaken.bind(store);
+      const slow = jest.spyOn(store, 'nameTaken').mockImplementation(async (input) => {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        return original(input);
+      });
+
       const answers = await Promise.all(
         [ana, juliana, ana, juliana].map(({ cookie }, index) =>
           editTable(cookie, weddingId, four.id, { seats: 9 + index, version: 1 }),
         ),
-      );
+      ).finally(() => slow.mockRestore());
 
       expect(answers.map(({ status }) => status).sort()).toEqual([200, 409, 409, 409]);
       expect(
