@@ -1,10 +1,10 @@
-import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 import { Body, Controller, Get, Param, Put, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
 import { Public } from '@/shared/http/public.decorator';
 import { SiteRoute } from '@/shared/http/site-route.decorator';
+import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 import {
   SiteDraftErrorBody,
   SiteExpiredErrorBody,

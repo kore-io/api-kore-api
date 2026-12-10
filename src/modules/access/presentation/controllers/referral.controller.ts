@@ -1,9 +1,9 @@
-import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 import { Controller, Get, Param, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags } from '@nestjs/swagger';
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
 import { Public } from '@/shared/http/public.decorator';
+import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 import { GetReferral } from '@/modules/access/application/profiles/get-referral.use-case';
 import { ReferralNotFoundErrorBody } from '@/modules/access/presentation/dto/access-error.dto';
 import { toHttpError } from '@/modules/access/presentation/errors/access-http-errors';
