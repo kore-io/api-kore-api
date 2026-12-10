@@ -10,6 +10,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { OPENAPI_CONSTANT_SCHEMAS } from '@/cli/openapi-export/openapi-constants';
 import { isOpenCorsRead, originsFor } from './origin-policy';
 import { SiteRouteRegistry } from './site-routes.registry';
+import { stripIpZone } from './strip-ip-zone';
 import { validationExceptionFactory } from './validation-errors';
 
 export const API_DOCS_PATH = 'docs';
@@ -37,6 +38,7 @@ export function configureApp({
   if (trustProxyHops > 0) {
     (app as NestExpressApplication).set('trust proxy', trustProxyHops);
   }
+  app.use(stripIpZone);
 
   // Sem a marca da pilha e sem o navegador adivinhar o tipo do conteúdo
   // (decisão 306(3)). HSTS e os demais cabeçalhos ficam no proxy.
