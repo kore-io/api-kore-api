@@ -30,9 +30,12 @@ export interface TrashSource {
   }): Promise<TrashSourceRestore>;
 }
 
+/** O que o expurgo apaga além da lista: o que está na Lixeira e as mesas removidas. */
+export type TrashPurgeType = TrashSourceRow['type'] | 'seatingTable';
+
 /** O expurgo da fonte, no worker: apaga o que passou do prazo, fora dos bloqueados. */
 export interface TrashPurgeSource {
-  readonly type: TrashSourceRow['type'];
+  readonly type: TrashPurgeType;
   purgeDue(input: { now: Date }): Promise<number>;
 }
 
@@ -43,7 +46,7 @@ export interface TrashPurgeSource {
 @Injectable()
 export class TrashSources {
   private readonly sources = new Map<TrashSourceRow['type'], TrashSource>();
-  private readonly purges = new Map<TrashSourceRow['type'], TrashPurgeSource>();
+  private readonly purges = new Map<TrashPurgeType, TrashPurgeSource>();
 
   register({ source }: { source: TrashSource }): void {
     this.sources.set(source.type, source);

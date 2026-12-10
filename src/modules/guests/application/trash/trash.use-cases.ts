@@ -458,10 +458,10 @@ export class RestoreTrashItem {
     if (type === 'tag') return this.restoreTag({ context, tagId: id });
     if (type === 'party') {
       await this.support.groups.lock({ weddingId, partyIds: [id] });
-      const party = await this.restoreParty({ context, partyId: id });
+      const party = await this.restoreParty({ context, partyId: id, now });
       return { type, id, name: party.name };
     }
-    return this.restoreGuest({ context, guestId: id });
+    return this.restoreGuest({ context, guestId: id, now });
   }
 
   private async restoreFromSource({
@@ -484,9 +484,11 @@ export class RestoreTrashItem {
   private async restoreParty({
     context,
     partyId,
+    now,
   }: {
     context: LogContext;
     partyId: string;
+    now: Date;
   }): Promise<{ id: string; name: string }> {
     const { support } = this;
     const party = await support.trash.findTrashedParty({ weddingId: context.weddingId, partyId });
@@ -494,6 +496,7 @@ export class RestoreTrashItem {
     await support.trash.restoreParty({
       partyId,
       guestIds: party.batch.map((guest) => guest.id),
+      now,
     });
     await support.parties.applyStats({
       weddingId: context.weddingId,
@@ -514,9 +517,11 @@ export class RestoreTrashItem {
   private async restoreGuest({
     context,
     guestId,
+    now,
   }: {
     context: LogContext;
     guestId: string;
+    now: Date;
   }): Promise<RestoreResult> {
     const { support } = this;
     const { weddingId } = context;
@@ -527,13 +532,13 @@ export class RestoreTrashItem {
 
     let restoredParty: { id: string; name: string } | undefined;
     if (!(await support.groups.load({ weddingId, partyId: guest.partyId })))
-      restoredParty = await this.restoreParty({ context, partyId: guest.partyId });
+      restoredParty = await this.restoreParty({ context, partyId: guest.partyId, now });
     const group = await support.groups.load({ weddingId, partyId: guest.partyId });
     if (!group) throw new TrashItemNotFoundError();
 
     // O acompanhante com nome volta como convidado comum, sem mudar as vagas.
     const asRegular = guest.isPlusOne;
-    await support.trash.restoreGuest({ guestId, asRegular });
+    await support.trash.restoreGuest({ guestId, asRegular, now });
     const back = this.asMember({ guest, asRegular });
     const after = [...group.members, back];
     // O grupo mudou: a versão sobe (RSVP RN11).

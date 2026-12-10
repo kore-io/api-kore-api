@@ -3,6 +3,7 @@ import { BillingWorkerModule } from '@/modules/billing/billing-worker.module';
 import { AccessWorkerModule } from '@/modules/access/access-worker.module';
 import { GuestsWorkerModule } from '@/modules/guests/guests-worker.module';
 import { GiftsWorkerModule } from '@/modules/gifts/gifts-worker.module';
+import { EventDayWorkerModule } from '@/modules/event-day/event-day-worker.module';
 import { LogsWorkerModule } from '@/modules/logs/logs-worker.module';
 import { ProductEventsWorkerModule } from '@/modules/product-events/product-events-worker.module';
 import { SiteWorkerModule } from '@/modules/site/site-worker.module';
@@ -36,6 +37,7 @@ import { ObservabilityModule } from '@/shared/observability/observability.module
     BillingWorkerModule,
     ReferralWorkerModule,
     GiftsWorkerModule,
+    EventDayWorkerModule,
   ],
 })
 export class WorkerModule {}
