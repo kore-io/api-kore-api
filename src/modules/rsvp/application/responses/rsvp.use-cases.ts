@@ -9,6 +9,7 @@ import {
   ACCESS_IP_LOG_WRITER,
   type AccessIpLogWriter,
 } from '@/modules/logs/application/ports/access-ip-log-writer.port';
+import { warnAccessIpNotRecorded } from '@/modules/logs/application/warn-access-ip-not-recorded';
 import {
   PRODUCT_EVENT_RECORDER,
   type ProductEventRecorder,
@@ -191,7 +192,7 @@ export class SubmitRsvp {
         )
           throw new RsvpLimitError();
 
-        if (ip)
+        if (ip) {
           this.afterCommit.schedule(() =>
             this.ipLog.record({
               entry: {
@@ -203,6 +204,9 @@ export class SubmitRsvp {
               },
             }),
           );
+        } else {
+          warnAccessIpNotRecorded({ route: 'PUT /v1/sites/{slug}/rsvp' });
+        }
         const counts = partyCounts({ guests: plan.guests });
         const submissionId = uuidV7({ now: now.getTime() });
         await this.store.saveSubmission({
