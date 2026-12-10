@@ -28,6 +28,8 @@ const ALLOWED = new Set([
   // Excluir o casamento: idempotente com a exclusão agendada; o caso de uso recusa
   // o bloqueado com 403 WEDDING_BLOCKED (sem corpo, aqui seria 400 da validação).
   'post /v1/weddings/{weddingId}/deletion',
+  // O QR do Check-in é leitura, com o token no corpo (Check-in RN12).
+  'post /v1/weddings/{weddingId}/check-in/lookup',
 ]);
 
 /**

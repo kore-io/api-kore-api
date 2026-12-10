@@ -340,6 +340,14 @@ describe('Equipe do evento: /me, sessão e rotas abertas (banco real)', () => {
         'patch /v1/weddings/{weddingId}/seating-tables/{tableId}',
         'delete /v1/weddings/{weddingId}/seating-tables/{tableId}',
         'patch /v1/weddings/{weddingId}/event-day-settings',
+        // O Check-in (Check-in RN01; decisão 462, o lote).
+        'post /v1/weddings/{weddingId}/check-in/lookup',
+        'get /v1/weddings/{weddingId}/check-in/search',
+        'get /v1/weddings/{weddingId}/check-in/parties/{partyId}',
+        'get /v1/weddings/{weddingId}/check-in/tables',
+        'put /v1/weddings/{weddingId}/guests/{guestId}/check-in',
+        'delete /v1/weddings/{weddingId}/guests/{guestId}/check-in',
+        'post /v1/weddings/{weddingId}/check-in/arrivals',
       ]);
       const { paths } = JSON.parse(
         readFileSync(resolve(__dirname, '../../../openapi.json'), 'utf8'),

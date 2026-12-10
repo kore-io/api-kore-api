@@ -1,6 +1,10 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, HttpException, HttpStatus, NotFoundException } from '@nestjs/common';
 import { toHttpError as toAccessHttpError } from '@/modules/access/presentation/errors/access-http-errors';
 import {
+  CheckInClosedError,
+  CheckInPartyNotFoundError,
+  CheckInQrInvalidError,
+  CheckInRateLimitedError,
   SeatingGuestDeclinedError,
   SeatingGuestNotFoundError,
   SeatingTableLimitReachedError,
@@ -28,5 +32,16 @@ export function toHttpError(error: unknown): unknown {
     return conflict('TABLE_LIMIT_REACHED', 'The wedding already has the maximum of tables.');
   if (error instanceof SeatingTableVersionConflictError)
     return conflict('SEATING_TABLE_VERSION_CONFLICT', 'The table was changed by someone else.');
+  if (error instanceof CheckInQrInvalidError)
+    return notFound('CHECK_IN_QR_INVALID', 'This QR code is not valid.');
+  if (error instanceof CheckInClosedError)
+    return conflict('CHECK_IN_CLOSED', 'Check-in is not open.');
+  if (error instanceof CheckInPartyNotFoundError)
+    return notFound('PARTY_NOT_FOUND', 'Party not found.');
+  if (error instanceof CheckInRateLimitedError)
+    return new HttpException(
+      { statusCode: 429, error: 'RATE_LIMITED', message: 'Too many requests.' },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
   return toAccessHttpError(error);
 }

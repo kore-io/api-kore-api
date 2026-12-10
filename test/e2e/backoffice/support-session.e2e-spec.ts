@@ -173,8 +173,11 @@ describe('Backoffice: Ver como o casal (Backoffice - acesso RN08; banco real)', 
         .filter((method) => path.includes('{weddingId}') && item[method])
         .map((method) => ({ method, path })),
     );
+    // O único POST que só lê: o QR do Check-in (Check-in RN12).
+    const readsByPost = 'post /v1/weddings/{weddingId}/check-in/lookup';
     const broken: string[] = [];
     for (const { method, path } of routes) {
+      if (`${method} ${path}` === readsByPost) continue;
       const url = path.replace('{weddingId}', weddingId).replace(/\{[^}]+\}/g, () => randomUUID());
       const response = await http()
         [method](url)

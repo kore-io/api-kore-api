@@ -14,6 +14,7 @@ import {
 import { supportSessionExpiry } from '@/modules/access/domain/sessions/support-session';
 import type { AuthenticatedRequest } from '@/modules/access/presentation/http/authenticated-request';
 import { NOT_IN_SUPPORT_SESSION } from '@/modules/access/presentation/http/decorators/not-in-support-session.decorator';
+import { READ_ONLY_ROUTE } from '@/modules/access/presentation/http/decorators/read-only-route.decorator';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -97,7 +98,11 @@ export class SupportSessionGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (!READ_METHODS.has(method) || blockedRead)
+    // O POST que só lê, como o QR do Check-in.
+    const reads =
+      READ_METHODS.has(method) ||
+      this.reflector.get<boolean>(READ_ONLY_ROUTE, context.getHandler()) === true;
+    if (!reads || blockedRead)
       throw new ForbiddenException({
         statusCode: 403,
         error: 'SUPPORT_READ_ONLY',
