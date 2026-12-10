@@ -233,9 +233,10 @@ export class PrismaEventStaffStore implements EventStaffStore {
     });
   }
 
-  async accept({ tokenHash, now }: { tokenHash: string; now: Date }): Promise<string | null> {
-    const [row] = await this.tenant.client().$queryRaw<[{ id: string | null }]>`
-      SELECT accept_event_staff_invitation(${tokenHash}, ${now}::timestamptz)::text AS id`;
-    return row.id;
+  async accept({ tokenHash, now }: { tokenHash: string; now: Date }) {
+    const [row] = await this.tenant.client().$queryRaw<
+      [{ accepted: { id: string; replaced: string[] } | null }]
+    >`SELECT accept_event_staff_invitation(${tokenHash}, ${now}::timestamptz) AS accepted`;
+    return row.accepted;
   }
 }

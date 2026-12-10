@@ -2046,6 +2046,7 @@ enum EventStaffStatus {
 enum EventStaffRevokedReason {
   collaborator_left
   became_member
+  replaced_by_new_invite
 
   @@map("event_staff_revoked_reason")
 }

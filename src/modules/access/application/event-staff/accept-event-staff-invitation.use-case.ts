@@ -39,6 +39,7 @@ import {
   type EventWindow,
 } from '@/modules/access/domain/event-staff/event-staff';
 import { cleanText } from '@/modules/access/domain/weddings/wedding-signup';
+import { RevokeEventStaff } from './revoke-event-staff.service';
 import { requireValidInvitation } from './get-event-staff-invitation.use-case';
 
 /**
@@ -56,6 +57,7 @@ export class AcceptEventStaffInvitation {
     @Inject(USER_ACCOUNT_NAMES) private readonly accountNames: UserAccountNames,
     @Inject(WEDDING_WRITE_STATE) private readonly writeState: WeddingWriteState,
     @Inject(APPLICATION_LOG_WRITER) private readonly log: ApplicationLogWriter,
+    private readonly revocations: RevokeEventStaff,
   ) {}
 
   async execute({
@@ -130,8 +132,16 @@ export class AcceptEventStaffInvitation {
         : null,
       now,
     });
-    const id = await this.store.accept({ tokenHash, now });
-    if (!id) throw new InvitationInvalidError({ reason: 'used' });
+    const accepted = await this.store.accept({ tokenHash, now });
+    if (!accepted) throw new InvitationInvalidError({ reason: 'used' });
+    const { id, replaced } = accepted;
+    await this.revocations.replacedByNewInvite({
+      ids: replaced,
+      weddingId,
+      actorUserId: userId,
+      ip,
+      now,
+    });
     await this.log.record({
       entry: {
         action: 'event_staff.accepted',

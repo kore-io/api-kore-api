@@ -36,7 +36,8 @@ export interface EventStaffAccount {
   confidentialityVersion: string | null;
 }
 
-export type EventStaffRevocation = 'collaborator_left' | 'became_member' | null;
+export type EventStaffRevocation =
+  'collaborator_left' | 'became_member' | 'replaced_by_new_invite' | null;
 
 /** A equipe do evento, na transação da requisição (o convite também sem sessão). */
 export interface EventStaffStore {
@@ -83,7 +84,10 @@ export interface EventStaffStore {
     now: Date;
   }): Promise<void>;
   /** Pela função do banco; nulo se o convite já não pode ser aceito. */
-  accept(input: { tokenHash: string; now: Date }): Promise<string | null>;
+  accept(input: {
+    tokenHash: string;
+    now: Date;
+  }): Promise<{ id: string; replaced: string[] } | null>;
 }
 
 export const EVENT_STAFF_STORE = Symbol('EventStaffStore');
