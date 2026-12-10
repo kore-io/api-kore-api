@@ -1,3 +1,4 @@
+import type { ConfirmedSeat } from '@/modules/site/domain/event-day-site';
 import type { PreviewMode } from '@/modules/site/domain/site-preview';
 
 export interface PreviewTokenRow {
@@ -46,6 +47,16 @@ export interface SitePreviewStore {
     weddingId: string;
     partyId: string;
   }): Promise<{ id: string; name: string } | null>;
+
+  /**
+   * A mesa de quem marcou Vou no grupo e as duas chaves, para a prévia (Mesa e
+   * QR no site RN08): a mesa vem mesmo com a chave desligada. Sem o link (RLS).
+   */
+  partyEventDay({ weddingId, partyId }: { weddingId: string; partyId: string }): Promise<{
+    showTableOnSite: boolean;
+    showQrOnSite: boolean;
+    confirmed: ConfirmedSeat[];
+  }>;
 
   /** Os grupos para o Select, em ordem alfabética, sem acento na busca (RLS). */
   listParties({

@@ -26,8 +26,38 @@ class PublicCoverResponse {
   height: number;
 }
 
-class PublicPartyResponse {
+class PublicSeatedGuestResponse {
   name: string;
+  table: string;
+}
+
+class PublicPartyTableResponse {
+  /** O grupo junto: uma linha com o nome da mesa. Vem este ou `guests` (RN03). */
+  @ApiPropertyOptional({ example: 'Mesa 7' }) together?: string;
+  /** Dividido ou em parte sem mesa: só quem tem mesa, nome por nome. */
+  @ApiPropertyOptional({ type: [PublicSeatedGuestResponse] }) guests?: PublicSeatedGuestResponse[];
+  /** Só na prévia: a chave da mesa está desligada. */
+  @ApiPropertyOptional() hidden?: boolean;
+}
+
+class PublicEntryQrResponse {
+  /** O QR do link do grupo, preto sobre branco, com margem (Mesa e QR no site RN06). */
+  svg: string;
+}
+
+class PublicViewerPartyResponse {
+  name: string;
+  /** Nula quando não há mesa para mostrar. */
+  @ApiProperty({ type: PublicPartyTableResponse, nullable: true })
+  table: PublicPartyTableResponse | null;
+  /** Só dentro da janela do evento; sempre nulo na prévia. */
+  @ApiProperty({ type: PublicEntryQrResponse, nullable: true })
+  entryQr: PublicEntryQrResponse | null;
+  /** Só na prévia: a chave do QR está ligada; no lugar dele vai o texto. */
+  entryQrPreview: boolean;
+  /** Só na prévia: por que os convidados não veem a mesa (decisão 459(9)). */
+  @ApiProperty({ enum: ['setting_off', 'after_window'], nullable: true })
+  tableHiddenReason: 'setting_off' | 'after_window' | null;
 }
 
 class PublicPreviewModeResponse {
@@ -41,7 +71,8 @@ class PublicPreviewModeResponse {
 class PublicViewerResponse {
   /** Visitante, grupo identificado (link do convite) ou prévia (Site público RN05). */
   @ApiProperty({ enum: ['visitor', 'party', 'preview'] }) kind: 'visitor' | 'party' | 'preview';
-  @ApiProperty({ type: PublicPartyResponse, nullable: true }) party: PublicPartyResponse | null;
+  @ApiProperty({ type: PublicViewerPartyResponse, nullable: true })
+  party: PublicViewerPartyResponse | null;
   @ApiProperty({ type: PublicPreviewModeResponse, nullable: true })
   preview: PublicPreviewModeResponse | null;
 }

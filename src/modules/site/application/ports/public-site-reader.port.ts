@@ -1,3 +1,4 @@
+import type { ConfirmedSeat } from '@/modules/site/domain/event-day-site';
 import type { SiteState } from '@/modules/site/domain/public-site';
 import type { SectionContent, SiteSectionType } from '@/modules/site/domain/site-sections';
 
@@ -47,6 +48,9 @@ export interface PartyByToken {
   partyId: string;
   partyName: string;
   linkVersion: number;
+  /** AAAA-MM-DD e o fuso, para a janela do evento (Mesa e QR no site RN07). */
+  eventDate: string | null;
+  timezone: string | null;
 }
 
 /** O que só o grupo identificado vê (RN05), lido depois de conferir o grupo do cookie. */
@@ -55,6 +59,14 @@ export interface PartySiteView {
   contactWhatsapp: string | null;
   contactEmail: string | null;
   venues: Record<string, unknown>[];
+  /** As duas chaves (Mesa e QR no site RN01). */
+  showTableOnSite: boolean;
+  showQrOnSite: boolean;
+  eventDate: string | null;
+  /** O fuso gravado, que pode ser nulo (vale São Paulo; RN04). */
+  eventTimezone: string | null;
+  /** Quem do grupo marcou Vou; a mesa vem nula sem mesa ou com a chave desligada. */
+  confirmed: ConfirmedSeat[];
 }
 
 /** A leitura pública pelo endereço, sem sessão (Site público RN05 e RN06). */
@@ -84,6 +96,21 @@ export interface PublicSiteReader {
     partyId: string;
     linkVersion: number;
   }): Promise<PartySiteView | null>;
+
+  /**
+   * O token do link para o QR da entrada, pela função do banco: só do grupo do
+   * cookie, com o site no ar, a chave do QR ligada e alguém confirmado
+   * (Mesa e QR no site RN05 e RN06).
+   */
+  entryToken({
+    weddingId,
+    partyId,
+    linkVersion,
+  }: {
+    weddingId: string;
+    partyId: string;
+    linkVersion: number;
+  }): Promise<string | null>;
 }
 
 export const PUBLIC_SITE_READER = Symbol('PublicSiteReader');

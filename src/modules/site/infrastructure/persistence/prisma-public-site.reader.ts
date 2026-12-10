@@ -70,4 +70,19 @@ export class PrismaPublicSiteReader implements PublicSiteReader {
       SELECT site_party_view(${weddingId}::uuid, ${partyId}::uuid, ${linkVersion}::int) AS view`;
     return row?.view ?? null;
   }
+
+  async entryToken({
+    weddingId,
+    partyId,
+    linkVersion,
+  }: {
+    weddingId: string;
+    partyId: string;
+    linkVersion: number;
+  }): Promise<string | null> {
+    const [row] = await this.prisma.$queryRaw<[{ token: string | null }]>`
+      SELECT site_party_entry_token(${weddingId}::uuid, ${partyId}::uuid, ${linkVersion}::int)
+        AS token`;
+    return row?.token ?? null;
+  }
 }

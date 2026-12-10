@@ -29105,15 +29105,100 @@
           "height"
         ]
       },
-      "PublicPartyResponse": {
+      "PublicSeatedGuestResponse": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string"
+          },
+          "table": {
+            "type": "string"
           }
         },
         "required": [
-          "name"
+          "name",
+          "table"
+        ]
+      },
+      "PublicPartyTableResponse": {
+        "type": "object",
+        "properties": {
+          "together": {
+            "type": "string",
+            "description": "O grupo junto: uma linha com o nome da mesa. Vem este ou `guests` (RN03).",
+            "example": "Mesa 7"
+          },
+          "guests": {
+            "description": "Dividido ou em parte sem mesa: só quem tem mesa, nome por nome.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicSeatedGuestResponse"
+            }
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Só na prévia: a chave da mesa está desligada."
+          }
+        }
+      },
+      "PublicEntryQrResponse": {
+        "type": "object",
+        "properties": {
+          "svg": {
+            "type": "string",
+            "description": "O QR do link do grupo, preto sobre branco, com margem (Mesa e QR no site RN06)."
+          }
+        },
+        "required": [
+          "svg"
+        ]
+      },
+      "PublicViewerPartyResponse": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "nullable": true,
+            "description": "Nula quando não há mesa para mostrar.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicPartyTableResponse"
+              }
+            ]
+          },
+          "entryQr": {
+            "nullable": true,
+            "description": "Só dentro da janela do evento; sempre nulo na prévia.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicEntryQrResponse"
+              }
+            ]
+          },
+          "tableHiddenReason": {
+            "nullable": true,
+            "description": "Só na prévia: por que os convidados não veem a mesa (decisão 459(9)).",
+            "enum": [
+              "setting_off",
+              "after_window"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "entryQrPreview": {
+            "type": "boolean",
+            "description": "Só na prévia: a chave do QR está ligada; no lugar dele vai o texto."
+          }
+        },
+        "required": [
+          "table",
+          "entryQr",
+          "tableHiddenReason",
+          "name",
+          "entryQrPreview"
         ]
       },
       "PublicPreviewModeResponse": {
@@ -29162,7 +29247,7 @@
             "type": "object",
             "allOf": [
               {
-                "$ref": "#/components/schemas/PublicPartyResponse"
+                "$ref": "#/components/schemas/PublicViewerPartyResponse"
               }
             ]
           },

@@ -87,6 +87,31 @@ export class PrismaSitePreviewStore implements SitePreviewStore {
     });
   }
 
+  async partyEventDay({ weddingId, partyId }: { weddingId: string; partyId: string }) {
+    const tx = this.tenant.client();
+    const wedding = await tx.wedding.findUniqueOrThrow({
+      where: { id: weddingId },
+      select: { showTableOnSite: true, showQrOnSite: true },
+    });
+    const guests = await tx.guest.findMany({
+      where: { weddingId, partyId, deletedAt: null, rsvpStatus: 'confirmed', name: { not: null } },
+      orderBy: [{ joinedPartyAt: 'asc' }, { id: 'asc' }],
+      select: { name: true, seatingTableId: true },
+    });
+    const tables = await tx.seatingTable.findMany({
+      where: { weddingId, deletedAt: null },
+      select: { id: true, name: true },
+    });
+    const names = new Map(tables.map((table) => [table.id, table.name]));
+    return {
+      ...wedding,
+      confirmed: guests.map(({ name, seatingTableId }) => ({
+        name: name!,
+        table: (seatingTableId && names.get(seatingTableId)) || null,
+      })),
+    };
+  }
+
   async listParties({
     weddingId,
     q,
