@@ -1,9 +1,10 @@
 import type { AgeGroup, RsvpStatus } from '@/modules/guests/domain/parties/party';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
+import { DEFAULT_TIMEZONE } from '@/shared/kernel/time/local-date';
 import { localDate } from '@/modules/guests/domain/trash/trash';
 
-/** Os formatos (Exportação RN01). */
-export const EXPORT_FORMATS = ['xlsx', 'pdf'] as const;
+/** Os formatos (Exportação RN01) e a Lista da portaria, um PDF próprio (RN13). */
+export const EXPORT_FORMATS = ['xlsx', 'pdf', 'door_list'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /** Quem entra (RN02). */
@@ -19,8 +20,13 @@ export const EXPORT_COLUMNS = [
   'rsvp',
   'phone',
   'tags',
+  'table',
+  'checkedIn',
 ] as const;
 export type ExportColumn = (typeof EXPORT_COLUMNS)[number];
+
+/** Mesa e Chegou só saem no Excel: o PDF do buffet não muda (RN12). */
+export const XLSX_ONLY_COLUMNS: readonly ExportColumn[] = ['table', 'checkedIn'];
 
 /** Os títulos no arquivo (Pena, decisão 186): a coluna do telefone é só "Telefone". */
 export const COLUMN_TITLES: Record<ExportColumn, string> = {
@@ -31,6 +37,8 @@ export const COLUMN_TITLES: Record<ExportColumn, string> = {
   rsvp: 'Resposta',
   phone: 'Telefone',
   tags: 'Tags',
+  table: 'Mesa',
+  checkedIn: 'Chegou',
 };
 
 const AGE_LABELS: Record<AgeGroup, string> = { adult: 'Adulto', child: 'Criança', baby: 'Bebê' };
@@ -53,6 +61,9 @@ export interface ExportGuest {
   phone: string | null;
   /** As do grupo e as do convidado, sem repetir (RN04). */
   tags: string[];
+  /** O nome da mesa, ou null (RN12). */
+  table: string | null;
+  checkedInAt: Date | null;
 }
 
 /** As colunas pedidas, na ordem do arquivo, sem repetir. */
@@ -61,7 +72,16 @@ export function orderedColumns({ columns }: { columns: readonly ExportColumn[] }
 }
 
 /** O texto de cada célula (RN04): toda célula é texto; vazio quando não há. */
-export function cellText({ guest, column }: { guest: ExportGuest; column: ExportColumn }): string {
+export function cellText({
+  guest,
+  column,
+  timezone,
+}: {
+  guest: ExportGuest;
+  column: ExportColumn;
+  /** O fuso do casamento, para a hora da chegada. */
+  timezone: string | null;
+}): string {
   switch (column) {
     case 'name':
       return guest.name;
@@ -77,12 +97,28 @@ export function cellText({ guest, column }: { guest: ExportGuest; column: Export
       return guest.phone ?? '';
     case 'tags':
       return guest.tags.join(', ');
+    case 'table':
+      // Quem recusou não tem lugar, mesmo ainda sentado no mapa (RN12).
+      return guest.rsvpStatus === 'declined' ? '' : (guest.table ?? '');
+    case 'checkedIn':
+      return guest.checkedInAt ? localTime({ at: guest.checkedInAt, timezone }) : '';
   }
+}
+
+/** "HH:MM" no fuso do casamento; São Paulo se nulo (RN12). */
+function localTime({ at, timezone }: { at: Date; timezone: string | null }): string {
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: timezone ?? DEFAULT_TIMEZONE,
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(at);
 }
 
 /**
  * convidados-{slug}-{AAAA-MM-DD}.{formato} (RN09): a data de hoje no fuso do
- * casamento (às 23 h em São Paulo vale o dia de São Paulo).
+ * casamento (às 23 h em São Paulo vale o dia de São Paulo). A Lista da portaria
+ * é lista-da-portaria-{slug}-{AAAA-MM-DD}.pdf.
  */
 export function exportFileName({
   slug,
@@ -95,7 +131,9 @@ export function exportFileName({
   now: Date;
   format: ExportFormat;
 }): string {
-  return `convidados-${slug}-${localDate({ at: now, timezone })}.${format}`;
+  const [name, extension] =
+    format === 'door_list' ? ['lista-da-portaria', 'pdf'] : ['convidados', format];
+  return `${name}-${slug}-${localDate({ at: now, timezone })}.${extension}`;
 }
 
 /** O telefone no PDF, inteiro e formatado ("(19) 99876-3310"; "+351 912 345 678"). */

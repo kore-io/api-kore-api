@@ -1,6 +1,7 @@
 import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/providers/wedding-pseudonymizer';
 import { INestApplication } from '@nestjs/common';
 import ExcelJS from 'exceljs';
+import PDFDocument from 'pdfkit';
 import request from 'supertest';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
@@ -395,5 +396,184 @@ describe('Exportação de convidados (banco real)', () => {
     expect(names).toContain('Jorge Moreira');
     for (const gone of ['Leonardo Castro', 'Padrinhos', 'Pedro Moreira'])
       expect(names).not.toContain(gone);
+  });
+
+  /**
+   * Em Manaus: Sandra (confirmada, Mesa 4, chegou 16:10), Otávio (recusou, Mesa 4),
+   * Gabriel (pendente, sem mesa), uma vaga sem nome na Mesa 4, Larissa
+   * (recusou) e, na lixeira, uma pessoa e um grupo inteiro.
+   */
+  async function doorWedding() {
+    const ana = await signedInUser({ app, name: 'Ana' });
+    const juliana = await signedInUser({ app, name: 'Juliana Prado' });
+    const { weddingId } = await seedWedding({
+      db,
+      ownerId: ana.userId,
+      collaboratorIds: [juliana.userId],
+    });
+    // Fora do fuso padrão (São Paulo): a hora tem de sair no do casamento.
+    await db.wedding.update({ where: { id: weddingId }, data: { timezone: 'America/Manaus' } });
+    const table = await db.seatingTable.create({ data: { weddingId, name: 'Mesa 4', seats: 8 } });
+    const removed = await db.seatingTable.create({
+      data: { weddingId, name: 'Padrinhos', seats: 8, deletedAt: new Date() },
+    });
+    const nunes = await createParty(ana.cookie, weddingId, {
+      name: 'Família Nunes',
+      guests: [
+        { name: 'Sandra' },
+        { name: 'Otávio' },
+        { name: 'Gabriel' },
+        { name: 'Larissa' },
+        { name: 'Marta Lixeira' },
+      ],
+      plusOneSlots: 1,
+    });
+    const [sandra, otavio, gabriel, larissa, marta, slot] = nunes.guests.map(({ id }) => id);
+    const set = (id: string, data: Parameters<typeof db.guest.update>[0]['data']) =>
+      db.guest.update({ where: { id }, data });
+    await set(sandra, {
+      rsvpStatus: 'confirmed',
+      dietaryRestriction: 'sem lactose',
+      seatingTableId: table.id,
+      checkedInAt: new Date('2026-11-14T20:10:00Z'),
+      checkedInByUserId: juliana.userId,
+    });
+    await set(otavio, { rsvpStatus: 'declined', seatingTableId: table.id });
+    // A mesa removida conta como sem mesa.
+    await set(gabriel, { seatingTableId: removed.id });
+    await set(larissa, { rsvpStatus: 'declined' });
+    await set(marta, { rsvpStatus: 'confirmed', deletedAt: new Date() });
+    await set(slot, { seatingTableId: table.id });
+    const gone = await createParty(ana.cookie, weddingId, {
+      name: 'Grupo Apagado',
+      guests: [{ name: 'Nina Lixeira' }],
+    });
+    await db.party.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+    const { slug } = await db.wedding.findUniqueOrThrow({ where: { id: weddingId } });
+    return { ana, juliana, weddingId, slug: slug as string };
+  }
+
+  /** O que o PDF desenhou, na ordem. */
+  async function drawn(run: () => Promise<request.Response>) {
+    const text = jest.spyOn(PDFDocument.prototype, 'text');
+    try {
+      const response = await run();
+      return { response, texts: text.mock.calls.map((call) => String(call[0])) };
+    } finally {
+      text.mockRestore();
+    }
+  }
+
+  it('RN12 - Mesa e Chegou ao fim do Excel: a hora no fuso, sem quem marcou; vazia para quem recusou', async () => {
+    const { ana, weddingId } = await doorWedding();
+
+    const response = await exportGuests(ana.cookie, weddingId, {
+      format: 'xlsx',
+      who: 'all',
+      columns: 'checkedIn,table,name',
+    }).expect(200);
+
+    const { rows } = await sheetOf(response.body as Buffer);
+    expect(rows).toEqual([
+      ['Nome', 'Mesa', 'Chegou'],
+      ['Sandra', 'Mesa 4', '16:10'],
+      ['Otávio', '', ''],
+      ['Gabriel', '', ''],
+      ['Larissa', '', ''],
+    ]);
+    expect(JSON.stringify(rows)).not.toContain('Juliana');
+  });
+
+  it('RN12 - o PDF do buffet não muda: Mesa e Chegou não saem nele; só com elas, 400', async () => {
+    const { ana, weddingId } = await doorWedding();
+
+    const { texts } = await drawn(() =>
+      exportGuests(ana.cookie, weddingId, {
+        format: 'pdf',
+        who: 'all',
+        columns: 'name,table,checkedIn',
+      }).expect(200),
+    );
+
+    expect(texts).toContain('NOME');
+    expect(texts).not.toContain('MESA');
+    expect(texts).not.toContain('CHEGOU');
+    expect(texts).not.toContain('16:10');
+    await exportGuests(ana.cookie, weddingId, {
+      format: 'pdf',
+      who: 'all',
+      columns: 'table,checkedIn',
+    }).expect(400);
+  });
+
+  it('RN13 e CI RN14 - a Lista da portaria, bloqueado: confirmados, pendentes e a vaga; sem recusados, lixeira nem restrição', async () => {
+    const { juliana, weddingId, slug } = await doorWedding();
+    await db.wedding.update({ where: { id: weddingId }, data: { blockedAt: new Date() } });
+
+    const { response, texts } = await drawn(() =>
+      exportGuests(juliana.cookie, weddingId, { format: 'door_list' }).expect(200),
+    );
+
+    expect(response.headers['content-type']).toBe('application/pdf');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['content-disposition']).toContain(
+      `filename="lista-da-portaria-${slug}-`,
+    );
+    expect((response.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
+    const byName = texts.slice(texts.indexOf('Por nome') + 5, texts.indexOf('Por mesa'));
+    expect(byName).toEqual([
+      ...['Acompanhante', 'Família Nunes', 'Mesa 4'],
+      ...['Gabriel', 'Família Nunes', 'Sem mesa'],
+      ...['Sandra', 'Família Nunes', 'Mesa 4'],
+    ]);
+    const end = texts.findIndex((value) => value.startsWith('Esta lista tem dados'));
+    expect(texts.slice(texts.indexOf('Por mesa') + 5, end)).toEqual([
+      'Mesa 4',
+      ...['Sandra', 'Família Nunes', 'Mesa 4'],
+      ...['Acompanhante', 'Família Nunes', 'Mesa 4'],
+      'Sem mesa',
+      ...['Gabriel', 'Família Nunes', 'Sem mesa'],
+    ]);
+    const all = texts.join('|');
+    for (const absent of ['Otávio', 'Larissa', 'Lixeira', 'Apagado', 'lactose', 'Padrinhos'])
+      expect(all).not.toContain(absent);
+  });
+
+  it('RN08 - a Lista da portaria vai para o log sem a lista e não conta como exportação do buffet', async () => {
+    const { ana, weddingId } = await doorWedding();
+
+    await exportGuests(ana.cookie, weddingId, { format: 'door_list' }).expect(200);
+
+    const logs = await db.applicationLog.findMany({
+      where: { weddingId, action: 'guests.exported' },
+    });
+    expect(logs.map(({ actorUserId, data }) => ({ actorUserId, data }))).toEqual([
+      { actorUserId: ana.userId, data: { format: 'door_list', guests: 3 } },
+    ]);
+    expect(
+      await db.productEvent.count({
+        where: { name: 'exportacao_buffet', weddingRef: weddingRefOf(weddingId) },
+      }),
+    ).toBe(0);
+  });
+
+  it('RN13 e RN07 - ninguém confirmado nem pendente: 409; sem vínculo: 404', async () => {
+    const { ana, weddingId } = await doorWedding();
+    const estranha = await signedInUser({ app, name: 'Estranha' });
+    await exportGuests(estranha.cookie, weddingId, { format: 'door_list' }).expect(404);
+    await db.guest.updateMany({ where: { weddingId }, data: { rsvpStatus: 'declined' } });
+
+    const response = await exportGuests(ana.cookie, weddingId, { format: 'door_list' }).expect(409);
+
+    expect(JSON.parse((response.body as Buffer).toString()).error).toBe('NOTHING_TO_EXPORT');
+  });
+
+  it('RN02 e RN04 - Excel e PDF seguem exigindo o filtro e as colunas', async () => {
+    const { ana, weddingId } = await doorWedding();
+
+    for (const format of ['xlsx', 'pdf']) {
+      await exportGuests(ana.cookie, weddingId, { format, columns: 'name' }).expect(400);
+      await exportGuests(ana.cookie, weddingId, { format, who: 'all' }).expect(400);
+    }
   });
 });

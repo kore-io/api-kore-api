@@ -7,6 +7,7 @@ import {
   generatedLine,
   orderedColumns,
   summaryLine,
+  type ExportColumn,
   type ExportGuest,
 } from './export';
 
@@ -19,7 +20,11 @@ const pedro: ExportGuest = {
   rsvpStatus: 'confirmed',
   phone: null,
   tags: ['Família da Ana', 'Pajens'],
+  table: null,
+  checkedInAt: null,
 };
+const cell = (guest: ExportGuest, column: ExportColumn, timezone: string | null = null) =>
+  cellText({ guest, column, timezone });
 
 describe('Exportação (RN04 e RN09)', () => {
   it('RN04 - as colunas saem na ordem do arquivo, sem repetir', () => {
@@ -33,9 +38,36 @@ describe('Exportação (RN04 e RN09)', () => {
   it('RN04 - os rótulos de faixa etária e resposta, as tags juntas e o vazio quando não há', () => {
     expect(
       ['ageGroup', 'rsvp', 'tags', 'phone', 'dietaryRestriction'].map((column) =>
-        cellText({ guest: pedro, column: column as never }),
+        cell(pedro, column as ExportColumn),
       ),
     ).toEqual(['Criança', 'Confirmado', 'Família da Ana, Pajens', '', '']);
+  });
+
+  it('RN12 - a mesa vazia para quem não tem e para quem recusou', () => {
+    expect(cell({ ...pedro, table: 'Mesa 4' }, 'table')).toBe('Mesa 4');
+    expect(cell(pedro, 'table')).toBe('');
+    expect(cell({ ...pedro, table: 'Mesa 4', rsvpStatus: 'pending' }, 'table')).toBe('Mesa 4');
+    expect(cell({ ...pedro, table: 'Mesa 4', rsvpStatus: 'declined' }, 'table')).toBe('');
+  });
+
+  it.each([
+    ['2026-11-14T20:10:00Z', null, '17:10'],
+    ['2026-11-14T20:10:00Z', 'America/Manaus', '16:10'],
+    ['2026-11-15T03:05:00Z', 'America/Sao_Paulo', '00:05'],
+  ])('RN12 - Chegou é a hora no fuso do casamento (%s, %s)', (at, timezone, expected) => {
+    expect(cell({ ...pedro, checkedInAt: new Date(at) }, 'checkedIn', timezone)).toBe(expected);
+    expect(cell(pedro, 'checkedIn', timezone)).toBe('');
+  });
+
+  it('RN13 - o nome do arquivo da Lista da portaria', () => {
+    expect(
+      exportFileName({
+        slug: 'ana-e-marcos',
+        timezone: null,
+        now: new Date('2026-11-07T02:30:00Z'),
+        format: 'door_list',
+      }),
+    ).toBe('lista-da-portaria-ana-e-marcos-2026-11-06.pdf');
   });
 
   it('RN09 - o nome do arquivo leva a data de hoje no fuso do casamento', () => {
