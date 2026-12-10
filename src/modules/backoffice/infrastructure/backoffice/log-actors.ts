@@ -58,6 +58,7 @@ export async function loadLogActors({
       actorKind: string;
       actorUserId: string | null;
       weddingId: string | null;
+      data: unknown;
     }): AdminLogRow['actor'] => {
       if (!row.actorUserId) return null;
       const user = userOf.get(row.actorUserId);
@@ -65,8 +66,15 @@ export async function loadLogActors({
         row.actorKind === 'admin' && user && user.platformRole !== 'none'
           ? user.platformRole
           : null;
+      // Gravado na linha por quem agiu como equipe: o acesso some no expurgo, e a
+      // pessoa pode ser cerimonialista em outro lugar (Equipe do evento RN15; 410(4)).
+      const eventStaffRole =
+        (row.data as { actorRole?: unknown } | null)?.actorRole === 'event_staff'
+          ? ('event_staff' as const)
+          : null;
       const role: AdminLogActorRole | null =
         staffRole ??
+        eventStaffRole ??
         (row.weddingId ? membershipRole.get(`${row.actorUserId}:${row.weddingId}`) : null) ??
         referrerKind.get(row.actorUserId) ??
         null;

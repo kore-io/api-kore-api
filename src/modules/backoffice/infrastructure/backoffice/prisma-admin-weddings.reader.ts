@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
+import { DEFAULT_TIMEZONE } from '@/shared/kernel/time/local-date';
+import { maskEmail } from '@/shared/kernel/text/mask-email';
 import { loadLogActors } from './log-actors';
+import { eventStaffSituation, eventWindow } from '@/modules/access/domain/event-staff/event-staff';
 import { RECENT_ACCESS_CHANGE_MS } from '@/modules/access/domain/members/recent-access-change';
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
 import {
@@ -155,6 +158,7 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
       select: {
         ...ROW_SELECT,
         createdAt: true,
+        timezone: true,
         purgedAt: true,
         publishedAt: true,
         graceUntil: true,
@@ -243,6 +247,12 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
           }),
         };
       }),
+      eventStaff: await this.eventStaff({
+        weddingId,
+        eventDate: wedding.eventDate,
+        timezone: wedding.timezone,
+        now,
+      }),
       accessEmailChange: {
         payerCheck: paid > 0,
         lockedUntil: failedChecksLockedUntil({ failures }),
@@ -263,6 +273,48 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
       reassignment,
       block,
     };
+  }
+
+  /** Os removidos e os que caíram não aparecem: ficam no Log (Equipe do evento RN15). */
+  private async eventStaff({
+    weddingId,
+    eventDate,
+    timezone,
+    now,
+  }: {
+    weddingId: string;
+    eventDate: Date | null;
+    timezone: string | null;
+    now: Date;
+  }): Promise<AdminWeddingGeneral['eventStaff']> {
+    const rows = await this.db.eventStaffAccess.findMany({
+      where: { weddingId, revokedAt: null },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        email: true,
+        status: true,
+        expiresAt: true,
+        user: { select: { name: true } },
+        grantedBy: { select: { name: true } },
+      },
+    });
+    const window = eventWindow({ eventDate, timezone });
+    return rows.flatMap((row) => {
+      const situation = eventStaffSituation({ ...row, window, now });
+      if (situation === 'expired') return [];
+      return [
+        {
+          id: row.id,
+          name: situation === 'accepted' ? (row.user?.name ?? null) : null,
+          emailMasked: maskEmail(row.email),
+          situation,
+          window,
+          timezone: timezone ?? DEFAULT_TIMEZONE,
+          invitedBy: row.grantedBy?.name ?? null,
+        },
+      ];
+    });
   }
 
   /** O primeiro pagamento da publicação, o mesmo que trava o Reatribuir (RN07). */

@@ -74,7 +74,11 @@ export class RevokeEventStaff {
           weddingId,
           entityType: 'event_staff_access',
           entityId: id,
-          data: { reason },
+          // No acesso substituído quem age é a própria pessoa, como equipe (410(4)).
+          data: {
+            reason,
+            ...(reason === 'replaced_by_new_invite' ? { actorRole: 'event_staff' } : {}),
+          },
           ...(ip ? { ip } : {}),
         },
       });

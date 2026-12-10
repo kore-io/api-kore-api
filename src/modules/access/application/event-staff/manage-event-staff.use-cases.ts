@@ -153,9 +153,15 @@ export class RemoveEventStaff {
     const { userId, weddingId, now } = actor;
     await this.authorization.requireEventDay({ userId, weddingId, action: 'manage_event_staff' });
     await this.store.lockWedding({ weddingId });
-    if (!(await this.store.list({ weddingId })).some((row) => row.id === id))
-      throw new EventStaffNotFoundError();
+    const access = (await this.store.list({ weddingId })).find((row) => row.id === id);
+    if (!access) throw new EventStaffNotFoundError();
     await this.store.revoke({ ids: [id], reason: null, now });
-    await this.log.record({ entry: entry(actor, 'event_staff.removed', id) });
+    await this.log.record({
+      entry: {
+        ...entry(actor, 'event_staff.removed', id),
+        // O Log diz "Convite cancelado" (Backoffice - acesso RN11).
+        ...(access.status === 'pending' ? { data: { pending: true } } : {}),
+      },
+    });
   }
 }

@@ -662,7 +662,11 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
         action: 'event_staff.accepted',
         actorUserId: person.userId,
         entityId: staff.id,
-        data: { termsVersion: TERMS, confidentialityVersion: CONFIDENTIALITY },
+        data: {
+          termsVersion: TERMS,
+          confidentialityVersion: CONFIDENTIALITY,
+          actorRole: 'event_staff',
+        },
       });
       await accept(staff.token, person.cookie, both).expect(410);
     });
@@ -696,7 +700,7 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
           action: 'event_staff.revoked',
           actorUserId: person.userId,
           entityId: old.id,
-          data: { reason: 'replaced_by_new_invite' },
+          data: { reason: 'replaced_by_new_invite', actorRole: 'event_staff' },
         }),
       );
       expect(await logs(elsewhere.weddingId)).toEqual([]);
@@ -829,8 +833,21 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
       expect(await row(staff.id)).toMatchObject({ revokedReason: null });
       expect((await row(staff.id)).revokedAt).not.toBeNull();
       expect((await list(ana.cookie, weddingId)).data).toEqual([]);
-      expect((await logs(weddingId)).map(({ action }) => action)).toEqual(['event_staff.removed']);
+      expect((await logs(weddingId)).map(({ action, data }) => ({ action, data }))).toEqual([
+        { action: 'event_staff.removed', data: null },
+      ]);
       await remove(ana.cookie, weddingId, staff.id).expect(404);
+    });
+
+    it('RN09 e Backoffice RN11 - cancelar o convite pendente diz no log que era um convite', async () => {
+      const { weddingId, ana } = await wedding();
+      const pending = await seedStaff({ weddingId, grantedByUserId: ana.userId });
+
+      await remove(ana.cookie, weddingId, pending.id).expect(204);
+
+      expect((await logs(weddingId)).map(({ action, data }) => ({ action, data }))).toEqual([
+        { action: 'event_staff.removed', data: { pending: true } },
+      ]);
     });
 
     it('RN09 - o acesso de outro casamento não é alcançado', async () => {
