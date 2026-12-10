@@ -230,9 +230,11 @@ describe('Mesa e QR do grupo no site (banco real)', () => {
 
   it('RN03 - só quem marcou Vou: pendente, recusado, vaga sem nome e lixeira não aparecem', async () => {
     const scene = await wedding();
-    await scene.seat(scene.celia.id, { rsvpStatus: 'pending' });
-    await scene.seat(scene.pedro.id, { rsvpStatus: 'declined' });
-    await guest(scene.moreira, null, { rsvp: 'pending', tableId: scene.seven.id, order: 4 });
+    // Em outra mesa: se entrassem na conta, o grupo não sairia junto.
+    const other = await table(scene.weddingId, 'Crianças');
+    await scene.seat(scene.celia.id, { rsvpStatus: 'pending', seatingTableId: other.id });
+    await scene.seat(scene.pedro.id, { rsvpStatus: 'declined', seatingTableId: other.id });
+    await guest(scene.moreira, null, { rsvp: 'pending', tableId: other.id, order: 4 });
     const trashed = await guest(scene.moreira, 'Marta', { order: 5 });
     await db.guest.update({ where: { id: trashed.id }, data: { deletedAt: new Date() } });
 
@@ -241,6 +243,18 @@ describe('Mesa e QR do grupo no site (banco real)', () => {
     // Luiz é o único com Vou: o grupo dele de mesa para mostrar está junto.
     expect(body.viewer.party.table).toEqual({ together: 'Mesa 7' });
     expect(JSON.stringify(body)).not.toContain('Marta');
+  });
+
+  it('RN03 e decisão 407(4) - a vaga sem nome não entra, mesmo confirmada e sentada: no site e na prévia', async () => {
+    const scene = await wedding();
+    const other = await table(scene.weddingId, 'Crianças');
+    await guest(scene.moreira, null, { rsvp: 'confirmed', tableId: other.id, order: 4 });
+
+    const identified = await asParty(scene);
+    const preview = await asPreview(scene, { mode: 'party', partyId: scene.moreira.id });
+
+    expect(identified.body.viewer.party.table).toEqual({ together: 'Mesa 7' });
+    expect(preview.body.viewer.party.table).toEqual({ together: 'Mesa 7', hidden: false });
   });
 
   it('RN03 - quem marcou Vou sem mesa desfaz o "junto"; mesa removida conta como sem mesa', async () => {
