@@ -2,6 +2,9 @@ import { INestApplication } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import type Redis from 'ioredis';
+import { Logger, PARAMS_PROVIDER_TOKEN } from 'nestjs-pino';
+import { Writable } from 'node:stream';
+import { getStorageToken, type ThrottlerStorage } from '@nestjs/throttler';
 import request from 'supertest';
 import {
   ACCESS_IP_LOG_WRITER,
@@ -12,6 +15,7 @@ import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/fiel
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { parseBrCode } from '@/shared/kernel/pix/br-code';
 import { localDate } from '@/shared/kernel/time/local-date';
+import { buildLoggerParams } from '@/shared/observability/logger.options';
 import { REDIS_CLIENT } from '@/shared/redis/redis.module';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
@@ -40,11 +44,26 @@ describe('Código Pix de um presente (banco real)', () => {
   let worker: TestingModule;
   let db: BackofficePrismaService;
   let redis: Redis;
+  /** O log da API, com as opções do main, no nível mais baixo. */
+  const logged: string[] = [];
 
   beforeAll(async () => {
-    app = await createTestApp({
-      override: (builder) => builder.overrideProvider(GIFT_CLOCK).useValue({ now: () => now }),
+    const stream = new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        logged.push(chunk.toString('utf8'));
+        done();
+      },
     });
+    const params = buildLoggerParams({ appEnv: 'test', level: 'trace' });
+    app = await createTestApp({
+      override: (builder) =>
+        builder
+          .overrideProvider(GIFT_CLOCK)
+          .useValue({ now: () => now })
+          .overrideProvider(PARAMS_PROVIDER_TOKEN)
+          .useValue({ ...params, pinoHttp: [params.pinoHttp, stream] }),
+    });
+    app.useLogger(app.get(Logger));
     worker = await createTestWorker();
     db = app.get(BackofficePrismaService);
     redis = app.get<Redis>(REDIS_CLIENT);
@@ -264,6 +283,34 @@ describe('Código Pix de um presente (banco real)', () => {
     await code(slug, item.id).expect(200);
 
     expect(access).not.toHaveBeenCalled();
+  });
+
+  it('RN09 - gerar o código não leva a chave, o titular nem o copia e cola ao log', async () => {
+    const { weddingId, slug, item } = await published();
+    await key(weddingId);
+    logged.length = 0;
+
+    const { body } = await code(slug, item.id).expect(200);
+
+    const text = logged.join('');
+    // A prova só vale se o pedido passou pelo log.
+    expect(text).toContain('/v1/sites/:slug/gifts/:giftId/pix-code');
+    expect(body.copyPaste).toContain(OLD_KEY);
+    for (const value of [OLD_KEY, 'Ana Beatriz Moreira', body.copyPaste as string])
+      expect(text).not.toContain(value);
+  });
+
+  it('decisões 452 e 453 - sem IP válido no X-Forwarded-For, o limite do código conta pelo endereço do socket', async () => {
+    const { weddingId, slug, item } = await published();
+    await key(weddingId);
+    const storage = app.get<ThrottlerStorage>(getStorageToken(), { strict: false });
+    const increment = jest.spyOn(storage, 'increment');
+
+    await code(slug, item.id, {}, 'not-an-ip');
+
+    expect(
+      increment.mock.calls.map(([counted]) => counted).filter((k) => k.startsWith('pix_code:')),
+    ).toEqual([expect.stringMatching(/^pix_code:(127\.0\.0\.1|0:0:0:0::\/64)$/)]);
   });
 
   it('RN08 - o 31º pedido do mesmo IP no minuto, contando os 404, dá 429, também com o cookie de um grupo', async () => {

@@ -611,6 +611,36 @@ describe('Avisos dos presentes informados (banco real)', () => {
     );
   });
 
+  it('RN11 - o aparelho com o push ligado e sem a preferência dos presentes não recebe', async () => {
+    const { weddingId, marcos, rocha } = await scenario();
+    await http()
+      .post('/v1/me/push-subscriptions')
+      .set('Cookie', marcos.cookie)
+      .set('Origin', APP_ORIGIN)
+      .send({
+        endpoint: `https://fcm.googleapis.com/fcm/send/${randomBytes(12).toString('hex')}`,
+        keys: { p256dh: 'BPk', auth: 'aut' },
+      })
+      .expect(201);
+    // Como quem ligou o push antes dos presentes: o aparelho, sem a linha `gift`.
+    await db.notificationPreference.deleteMany({
+      where: { userId: marcos.userId, weddingId, type: 'gift' },
+    });
+    await declare(rocha, dayAt(10));
+    const push = new RsvpPush(
+      worker.get(PUSH_STORE),
+      { enabled: () => true, send: () => Promise.resolve('sent' as const) },
+      worker.get(AppConfigService),
+    );
+    const send = () =>
+      push.send({ userId: marcos.userId, weddingId, type: 'gift', now: new Date() });
+
+    expect(await send()).toEqual({ sent: 0 });
+    // O aparelho recebe: com a preferência ligada, sai.
+    await preference(marcos.userId, weddingId, 'gift', { push: true });
+    expect(await send()).toEqual({ sent: 1 });
+  });
+
   it('RN11 - o push diz só "Novo presente informado", a quem ligou o push dos presentes', async () => {
     const s = await scenario();
     const { weddingId, ana, marcos, juliana, rocha } = s;

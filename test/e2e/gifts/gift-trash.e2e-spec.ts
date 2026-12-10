@@ -217,6 +217,19 @@ describe('Lista de presentes: a lixeira (banco real)', () => {
       );
   });
 
+  it('Lista de presentes RN02 - o presente restaurado volta com a foto', async () => {
+    const { weddingId, ana } = await couple();
+    const imageId = await readyImage(weddingId);
+    const gift = await create(ana.cookie, weddingId, 'Com foto', { imageId });
+    await remove(ana.cookie, weddingId, gift.id).expect(204);
+
+    await restore(ana.cookie, weddingId, gift.id).expect(200);
+
+    expect(await listed(ana.cookie, weddingId)).toEqual([
+      expect.objectContaining({ id: gift.id, image: expect.objectContaining({ id: imageId }) }),
+    ]);
+  });
+
   it('RN03 e RN07 - restaurar com 100 na lista: GIFT_LIMIT_REACHED, e o presente fica na lixeira', async () => {
     const { weddingId, ana } = await couple();
     const gift = await create(ana.cookie, weddingId, 'O que saiu');
