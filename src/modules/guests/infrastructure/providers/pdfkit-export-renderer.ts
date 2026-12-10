@@ -41,6 +41,9 @@ const LAYOUT = {
 
 /** A largura de cada coluna no desenho (somam 714); com menos colunas, crescem na proporção. */
 const COLUMN_WIDTHS: Record<ExportColumn, number> = {
+  // Só no Excel (RN12): não chegam aqui.
+  table: 0,
+  checkedIn: 0,
   name: 120,
   party: 104,
   ageGroup: 76,
@@ -256,7 +259,7 @@ export function renderExportPdf({
       const value =
         column === 'phone' && guest.phone
           ? formatPhone({ e164: guest.phone })
-          : cellText({ guest, column });
+          : cellText({ guest, column, timezone: null });
       text(value, {
         x: xs[index],
         y: top + 6,

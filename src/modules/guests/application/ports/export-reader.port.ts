@@ -1,3 +1,4 @@
+import type { DoorList, DoorListGuest } from '@/modules/guests/domain/exports/door-list';
 import type { ExportColumn, ExportGuest, ExportWho } from '@/modules/guests/domain/exports/export';
 
 export interface ExportWedding {
@@ -28,6 +29,11 @@ export interface ExportReader {
     who: ExportWho;
     tagId?: string;
   }): Promise<ExportGuest[]>;
+  /**
+   * Quem entra na Lista da portaria (RN13): confirmados e pendentes fora da
+   * lixeira, inclusive a vaga de acompanhante sem nome, na ordem da exportação.
+   */
+  doorListGuests({ weddingId }: { weddingId: string }): Promise<DoorListGuest[]>;
 }
 
 export const EXPORT_READER = Symbol('ExportReader');
@@ -40,6 +46,9 @@ export interface PdfHeading {
   summary: string;
   generated: string;
 }
+
+/** O topo e o rodapé da Lista da portaria (RN13). */
+export type DoorListHeading = Pick<PdfHeading, 'title' | 'eventLine' | 'generated'>;
 
 /** Gera o arquivo (ADR-39). */
 export interface ExportRenderer {
@@ -55,10 +64,13 @@ export interface ExportRenderer {
   xlsx({
     guests,
     columns,
+    timezone,
   }: {
     guests: readonly ExportGuest[];
     columns: readonly ExportColumn[];
+    timezone: string | null;
   }): Promise<Buffer>;
+  doorList({ list, heading }: { list: DoorList; heading: DoorListHeading }): Promise<Buffer>;
 }
 
 export const EXPORT_RENDERER = Symbol('ExportRenderer');

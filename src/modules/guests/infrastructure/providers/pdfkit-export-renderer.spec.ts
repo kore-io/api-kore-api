@@ -11,6 +11,8 @@ const guest = (party: string, name: string, partyId = party): ExportGuest => ({
   rsvpStatus: 'confirmed',
   phone: null,
   tags: [],
+  table: null,
+  checkedInAt: null,
 });
 const group = (name: string, size: number, partyId = name) =>
   Array.from({ length: size }, (_, i) => guest(name, `${name} ${i}`, partyId));

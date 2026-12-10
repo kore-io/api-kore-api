@@ -5,6 +5,7 @@ import type {
   ExportReader,
   ExportWedding,
 } from '@/modules/guests/application/ports/export-reader.port';
+import type { DoorListGuest } from '@/modules/guests/domain/exports/door-list';
 import type { ExportGuest, ExportWho } from '@/modules/guests/domain/exports/export';
 import type { AgeGroup, RsvpStatus } from '@/modules/guests/domain/parties/party';
 import { coupleNames } from '@/modules/access/domain/invitations/invitation-acceptance';
@@ -80,9 +81,12 @@ export class PrismaExportReader implements ExportReader {
         rsvp_status: RsvpStatus;
         phone: string | null;
         tags: string[] | null;
+        table_name: string | null;
+        checked_in_at: Date | null;
       }[]
     >`
       SELECT g.name, p.id AS party_id, p.name AS party, g.age_group, g.dietary_restriction, g.rsvp_status, g.phone,
+        st.name AS table_name, g.checked_in_at,
         (SELECT array_agg(name ORDER BY source, created_at) FROM (
            SELECT DISTINCT ON (t.id) t.name, s.source, s.created_at FROM (
              SELECT pt.tag_id, 0 AS source, pt.created_at FROM party_tags pt WHERE pt.party_id = p.id
@@ -93,6 +97,7 @@ export class PrismaExportReader implements ExportReader {
          ) tag_names) AS tags
       FROM guests g
       JOIN parties p ON p.id = g.party_id AND p.deleted_at IS NULL
+      LEFT JOIN seating_tables st ON st.id = g.seating_table_id AND st.deleted_at IS NULL
       WHERE g.wedding_id = ${weddingId}::uuid AND g.deleted_at IS NULL AND g.name IS NOT NULL
         ${filter}
       ORDER BY lower(f_unaccent(p.name)), p.id, g.is_plus_one, g.joined_party_at, g.id`;
@@ -105,6 +110,19 @@ export class PrismaExportReader implements ExportReader {
       rsvpStatus: row.rsvp_status,
       phone: row.phone,
       tags: row.tags ?? [],
+      table: row.table_name,
+      checkedInAt: row.checked_in_at,
     }));
+  }
+
+  async doorListGuests({ weddingId }: { weddingId: string }): Promise<DoorListGuest[]> {
+    return this.tenant.client().$queryRaw<DoorListGuest[]>`
+      SELECT g.name, p.id AS "partyId", p.name AS party, st.name AS "table"
+      FROM guests g
+      JOIN parties p ON p.id = g.party_id AND p.deleted_at IS NULL
+      LEFT JOIN seating_tables st ON st.id = g.seating_table_id AND st.deleted_at IS NULL
+      WHERE g.wedding_id = ${weddingId}::uuid AND g.deleted_at IS NULL
+        AND g.rsvp_status IN ('confirmed', 'pending')
+      ORDER BY lower(f_unaccent(p.name)), p.id, g.is_plus_one, g.joined_party_at, g.id`;
   }
 }

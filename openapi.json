@@ -5856,19 +5856,21 @@
             "name": "format",
             "required": true,
             "in": "query",
-            "description": "xlsx ou pdf (RN01).",
+            "description": "xlsx, pdf (RN01) ou door_list, o PDF \"Lista da portaria\" (RN13).",
             "schema": {
               "type": "string",
               "enum": [
                 "xlsx",
-                "pdf"
+                "pdf",
+                "door_list"
               ]
             }
           },
           {
             "name": "who",
-            "required": true,
+            "required": false,
             "in": "query",
+            "description": "Obrigatório em xlsx e pdf; a Lista da portaria não tem filtro.",
             "schema": {
               "type": "string",
               "enum": [
@@ -5890,12 +5892,12 @@
           },
           {
             "name": "columns",
-            "required": true,
+            "required": false,
             "in": "query",
-            "description": "Uma ou mais, separadas por vírgula: name, party, ageGroup, dietaryRestriction, rsvp, phone, tags.",
+            "description": "Obrigatório em xlsx e pdf. Uma ou mais, separadas por vírgula: name, party, ageGroup, dietaryRestriction, rsvp, phone, tags, table, checkedIn. table e checkedIn só saem no xlsx.",
             "schema": {
               "type": "string",
-              "pattern": "^(name|party|ageGroup|dietaryRestriction|rsvp|phone|tags)(,(name|party|ageGroup|dietaryRestriction|rsvp|phone|tags))*$",
+              "pattern": "^(name|party|ageGroup|dietaryRestriction|rsvp|phone|tags|table|checkedIn)(,(name|party|ageGroup|dietaryRestriction|rsvp|phone|tags|table|checkedIn))*$",
               "example": "name,party,ageGroup,dietaryRestriction,rsvp"
             }
           }

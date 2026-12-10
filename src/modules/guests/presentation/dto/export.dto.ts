@@ -1,10 +1,11 @@
-import { ApiHideProperty, ApiProperty } from '@nestjs/swagger';
+import { ApiHideProperty, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsIn, IsOptional, IsUUID } from 'class-validator';
+import { ArrayMinSize, IsArray, IsIn, IsOptional, IsUUID, ValidateIf } from 'class-validator';
 import {
   EXPORT_COLUMNS,
   EXPORT_FORMATS,
   EXPORT_WHO,
+  XLSX_ONLY_COLUMNS,
   type ExportColumn,
   type ExportFormat,
   type ExportWho,
@@ -19,11 +20,18 @@ const splitList = ({ value }: { value: unknown }): unknown =>
         .filter(Boolean)
     : value;
 
+/** A Lista da portaria não recebe filtro nem colunas (RN13). */
+const isFiltered = (query: { format?: string }) => query.format !== 'door_list';
+
 export class ExportGuestsQuery {
-  /** xlsx ou pdf (RN01). */
+  /** xlsx, pdf (RN01) ou door_list, o PDF "Lista da portaria" (RN13). */
   @ApiProperty({ enum: EXPORT_FORMATS }) @IsIn(EXPORT_FORMATS) format: ExportFormat;
 
-  @ApiProperty({ enum: EXPORT_WHO }) @IsIn(EXPORT_WHO) who: ExportWho;
+  /** Obrigatório em xlsx e pdf; a Lista da portaria não tem filtro. */
+  @ApiPropertyOptional({ enum: EXPORT_WHO })
+  @ValidateIf(isFiltered)
+  @IsIn(EXPORT_WHO)
+  who?: ExportWho;
 
   /** Id de uma tag ativa; obrigatório com who=tag. */
   @IsOptional() @IsUUID() tag?: string;
@@ -35,17 +43,18 @@ export class ExportGuestsQuery {
    */
   @ApiHideProperty()
   @Transform(splitList)
+  @ValidateIf(isFiltered)
   @IsArray()
   @ArrayMinSize(1)
   @IsIn(EXPORT_COLUMNS, { each: true })
-  columns: ExportColumn[];
+  columns?: ExportColumn[];
 }
 
 /** O `columns` no OpenAPI: uma string, com as colunas separadas por vírgula. */
 export const EXPORT_COLUMNS_QUERY = {
   name: 'columns',
-  required: true,
-  description: `Uma ou mais, separadas por vírgula: ${EXPORT_COLUMNS.join(', ')}.`,
+  required: false,
+  description: `Obrigatório em xlsx e pdf. Uma ou mais, separadas por vírgula: ${EXPORT_COLUMNS.join(', ')}. ${XLSX_ONLY_COLUMNS.join(' e ')} só saem no xlsx.`,
   schema: {
     type: 'string' as const,
     pattern: `^(${EXPORT_COLUMNS.join('|')})(,(${EXPORT_COLUMNS.join('|')}))*$`,

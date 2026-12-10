@@ -16,10 +16,12 @@ import {
   generatedLine,
   summaryLine,
   orderedColumns,
+  XLSX_ONLY_COLUMNS,
   type ExportColumn,
   type ExportFormat,
   type ExportWho,
 } from '@/modules/guests/domain/exports/export';
+import { doorList } from '@/modules/guests/domain/exports/door-list';
 import { WeddingNotFoundError } from '@/modules/access/domain/access.errors';
 import {
   GuestFieldsInvalidError,
@@ -30,6 +32,7 @@ import {
   EXPORT_RENDERER,
   type ExportReader,
   type ExportRenderer,
+  type ExportWedding,
 } from '@/modules/guests/application/ports/export-reader.port';
 
 export interface ExportedFile {
@@ -41,6 +44,7 @@ export interface ExportedFile {
 const CONTENT_TYPES: Record<ExportFormat, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pdf: 'application/pdf',
+  door_list: 'application/pdf',
 };
 
 /**
@@ -48,7 +52,8 @@ const CONTENT_TYPES: Record<ExportFormat, string> = {
  * colunas escolhidos. É leitura: qualquer vínculo (export_guests) e vale no
  * casamento bloqueado (RN07). Grava guests.exported no log, sem a lista nem
  * dado pessoal (RN08), e, com a coluna Restrição alimentar, o evento
- * exportacao_buffet depois do commit.
+ * exportacao_buffet depois do commit. A Lista da portaria (RN13) tem regra
+ * própria de quem entra, sem filtro nem colunas, com o mesmo log.
  */
 @Injectable()
 export class ExportGuests {
@@ -74,13 +79,24 @@ export class ExportGuests {
     userId: string;
     weddingId: string;
     format: ExportFormat;
-    who: ExportWho;
+    /** Sem valor na Lista da portaria. */
+    who?: ExportWho;
     tagId?: string;
-    columns: readonly ExportColumn[];
+    columns?: readonly ExportColumn[];
     ip: string | null;
     now: Date;
   }): Promise<ExportedFile> {
     const role = await this.authorization.require({ userId, weddingId, action: 'export_guests' });
+    if (format === 'door_list') return this.doorListFile({ userId, weddingId, ip, now });
+    // O DTO exige os dois nos outros formatos.
+    if (!who || !requested) throw new Error('Exportação sem filtro ou sem colunas');
+    const columns = orderedColumns({ columns: requested }).filter(
+      (column) => format === 'xlsx' || !XLSX_ONLY_COLUMNS.includes(column),
+    );
+    if (columns.length === 0)
+      throw new GuestFieldsInvalidError({
+        issues: [{ path: 'columns', code: 'IS_NOT_EMPTY', params: {} }],
+      });
     // A tag só vale com who=tag (sugestão do Crivo na 67-exportacao).
     const filterTagId = who === 'tag' ? tagId : undefined;
     const tagName =
@@ -89,13 +105,10 @@ export class ExportGuests {
       throw new GuestFieldsInvalidError({
         issues: [{ path: 'tag', code: tagId ? 'TAG_NOT_FOUND' : 'IS_NOT_EMPTY', params: {} }],
       });
-    const wedding = await this.reader.wedding({ weddingId });
-    // Sem endereço só a lápide do expurgo, que não tem lista.
-    if (!wedding) throw new WeddingNotFoundError();
+    const wedding = await this.weddingOf({ weddingId });
 
     const guests = await this.reader.guests({ weddingId, who, tagId: filterTagId });
     if (guests.length === 0) throw new NothingToExportError();
-    const columns = orderedColumns({ columns: requested });
     const content =
       format === 'pdf'
         ? await this.renderer.pdf({
@@ -109,25 +122,19 @@ export class ExportGuests {
               generated: generatedLine({ now, timezone: wedding.timezone }),
             },
           })
-        : await this.renderer.xlsx({ guests, columns });
+        : await this.renderer.xlsx({ guests, columns, timezone: wedding.timezone });
 
-    await this.log.record({
-      entry: {
-        action: 'guests.exported',
-        actorKind: 'user',
-        actorUserId: userId,
-        weddingId,
-        entityType: 'wedding',
-        entityId: weddingId,
-        // O filtro por tag vai pelo id (186(6)); nada da lista.
-        data: {
-          format,
-          who,
-          ...(filterTagId ? { tagId: filterTagId } : {}),
-          columns,
-          guests: guests.length,
-        },
-        ...(ip ? { ip } : {}),
+    // O filtro por tag vai pelo id (186(6)); nada da lista.
+    await this.record({
+      userId,
+      weddingId,
+      ip,
+      data: {
+        format,
+        who,
+        ...(filterTagId ? { tagId: filterTagId } : {}),
+        columns,
+        guests: guests.length,
       },
     });
     if (columns.includes('dietaryRestriction'))
@@ -147,5 +154,78 @@ export class ExportGuests {
       contentType: CONTENT_TYPES[format],
       content,
     };
+  }
+
+  private async doorListFile({
+    userId,
+    weddingId,
+    ip,
+    now,
+  }: {
+    userId: string;
+    weddingId: string;
+    ip: string | null;
+    now: Date;
+  }): Promise<ExportedFile> {
+    const wedding = await this.weddingOf({ weddingId });
+    const guests = await this.reader.doorListGuests({ weddingId });
+    if (guests.length === 0) throw new NothingToExportError();
+    const content = await this.renderer.doorList({
+      list: doorList({ guests }),
+      heading: {
+        title: wedding.coupleNames,
+        eventLine: eventLine(wedding),
+        generated: generatedLine({ now, timezone: wedding.timezone }),
+      },
+    });
+    await this.record({
+      userId,
+      weddingId,
+      ip,
+      data: { format: 'door_list', guests: guests.length },
+    });
+    return {
+      fileName: exportFileName({
+        slug: wedding.slug,
+        timezone: wedding.timezone,
+        now,
+        format: 'door_list',
+      }),
+      contentType: CONTENT_TYPES.door_list,
+      content,
+    };
+  }
+
+  private async weddingOf({ weddingId }: { weddingId: string }): Promise<ExportWedding> {
+    const wedding = await this.reader.wedding({ weddingId });
+    // Sem endereço só a lápide do expurgo, que não tem lista.
+    if (!wedding) throw new WeddingNotFoundError();
+    return wedding;
+  }
+
+  /** guests.exported (RN08): quem e o quê, sem a lista nem dado pessoal. */
+  private record({
+    userId,
+    weddingId,
+    ip,
+    data,
+  }: {
+    userId: string;
+    weddingId: string;
+    ip: string | null;
+    data: Record<string, string | number | string[]>;
+  }): Promise<void> {
+    return this.log.record({
+      entry: {
+        action: 'guests.exported',
+        actorKind: 'user',
+        actorUserId: userId,
+        weddingId,
+        entityType: 'wedding',
+        entityId: weddingId,
+        data,
+        ...(ip ? { ip } : {}),
+      },
+    });
   }
 }

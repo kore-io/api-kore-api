@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import ExcelJS from 'exceljs';
+import type { DoorList } from '@/modules/guests/domain/exports/door-list';
+import { renderDoorListPdf } from './pdfkit-door-list-renderer';
 import type {
+  DoorListHeading,
   ExportRenderer,
   PdfHeading,
 } from '@/modules/guests/application/ports/export-reader.port';
@@ -34,12 +37,18 @@ export class FileExportRenderer implements ExportRenderer {
     return renderExportPdf({ guests, columns, heading });
   }
 
+  doorList({ list, heading }: { list: DoorList; heading: DoorListHeading }): Promise<Buffer> {
+    return renderDoorListPdf({ list, heading });
+  }
+
   async xlsx({
     guests,
     columns,
+    timezone,
   }: {
     guests: readonly ExportGuest[];
     columns: readonly ExportColumn[];
+    timezone: string | null;
   }): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Convidados');
@@ -50,7 +59,7 @@ export class FileExportRenderer implements ExportRenderer {
         const cell = row.getCell(index + 1);
         // Atribuição direta de string: o exceljs grava como texto (t="s" ou
         // inlineStr), nunca como fórmula.
-        cell.value = cellText({ guest, column });
+        cell.value = cellText({ guest, column, timezone });
         cell.numFmt = '@';
       });
     }
