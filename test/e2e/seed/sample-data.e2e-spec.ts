@@ -40,6 +40,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     seedSampleData({
       db,
       termsVersion: '2026-09',
+      confidentialityVersion: '2026-12',
       appEnv: 'test',
       appUrl,
       crypto,
@@ -211,6 +212,64 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         'Rodrigo Alves',
       ]),
     );
+  });
+
+  it('Equipe do evento (F9; decisão 480(6)) - Carla com o acesso aceito em Ana e Marcos, convidada pela Juliana; o casal a vê na lista, e rodar de novo não duplica', async () => {
+    await run();
+    await run();
+    const { id: weddingId } = await db.wedding.findUniqueOrThrow({
+      where: { slug: 'ana-e-marcos' },
+    });
+    const userOf = (local: string) =>
+      db.user.findUniqueOrThrow({ where: { email: `${local}@${SAMPLE_EMAIL_DOMAIN}` } });
+    const [carla, juliana, ana] = [
+      await userOf('carla'),
+      await userOf('juliana.prado'),
+      await userOf('ana.moreira'),
+    ];
+    const active = () => db.eventStaffAccess.findMany({ where: { weddingId, revokedAt: null } });
+
+    expect(await active()).toEqual([
+      expect.objectContaining({
+        userId: carla.id,
+        email: carla.email,
+        status: 'accepted',
+        grantedByUserId: juliana.id,
+      }),
+    ]);
+    expect(carla).toMatchObject({ termsVersion: '2026-09', eventStaffTermsVersion: '2026-12' });
+    expect(await db.membership.count({ where: { userId: carla.id } })).toBe(0);
+    const get = async (userId: string, url: string) =>
+      (
+        await request(app.getHttpServer())
+          .get(url)
+          .set('Cookie', await openSession({ app, userId }))
+          .expect(200)
+      ).body as { data?: unknown[]; eventStaffAccesses?: unknown[] };
+    const julianaMembership = await db.membership.findFirstOrThrow({
+      where: { weddingId, userId: juliana.id, removedAt: null },
+    });
+    expect((await get(ana.id, `/v1/weddings/${weddingId}/event-staff`)).data).toEqual([
+      expect.objectContaining({
+        name: 'Carla Mendes',
+        status: 'accepted',
+        invitedByMembershipId: julianaMembership.id,
+      }),
+    ]);
+
+    // A data do exemplo é fixa (14/11/2026) e a janela acaba; com a festa por vir, o acesso vale.
+    await db.wedding.update({
+      where: { id: weddingId },
+      data: { eventDate: new Date(Date.now() + 60 * 86_400_000) },
+    });
+    expect((await get(carla.id, '/v1/me')).eventStaffAccesses).toEqual([
+      expect.objectContaining({ weddingId, state: 'upcoming' }),
+    ]);
+
+    // Removida no ambiente, o seed devolve o acesso.
+    await db.eventStaffAccess.updateMany({ where: { weddingId }, data: { revokedAt: new Date() } });
+    await run();
+    expect(await active()).toEqual([expect.objectContaining({ userId: carla.id })]);
   });
 
   it('Lixeira (F1) - Ana vê a lixeira de exemplo: o grupo com 4 convidados, o convidado sozinho e a tag, dentro do prazo', async () => {
@@ -401,6 +460,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       await seedSampleData({
         db,
         termsVersion: '2026-09',
+        confidentialityVersion: '2026-12',
         appEnv: 'test',
         appUrl,
         crypto: null,
@@ -603,6 +663,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       seedSampleData({
         db,
         termsVersion: '2026-09',
+        confidentialityVersion: '2026-12',
         appEnv: 'homolog',
         appUrl,
         crypto,
@@ -665,6 +726,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
           seedSampleData({
             db,
             termsVersion: '2026-09',
+            confidentialityVersion: '2026-12',
             appEnv: 'homolog',
             appUrl,
             crypto,
@@ -760,6 +822,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         await seedSampleData({
           db,
           termsVersion: '2026-09',
+          confidentialityVersion: '2026-12',
           appEnv: 'test',
           appUrl,
           crypto,
@@ -952,6 +1015,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         await seedSampleData({
           db,
           termsVersion: '2026-09',
+          confidentialityVersion: '2026-12',
           appEnv: 'test',
           appUrl,
           crypto,
@@ -1130,6 +1194,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       await seedSampleData({
         db,
         termsVersion: '2026-09',
+        confidentialityVersion: '2026-12',
         appEnv: 'test',
         appUrl,
         crypto: null,
@@ -1148,6 +1213,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       seedSampleData({
         db,
         termsVersion: '2026-09',
+        confidentialityVersion: '2026-12',
         appEnv: 'production',
         appUrl,
         crypto,

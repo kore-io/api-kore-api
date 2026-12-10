@@ -79,6 +79,25 @@ export class PrismaEventStaffStore implements EventStaffStore {
     return new Map(rows.map(({ id, ...names }) => [id, names]));
   }
 
+  async inviterMemberships({ weddingId }: { weddingId: string }): Promise<Map<string, string>> {
+    const db = this.tenant.client();
+    const members = await db.membership.findMany({
+      where: { weddingId, removedAt: null },
+      select: { id: true, userId: true },
+    });
+    const byUser = new Map(members.map(({ id, userId }) => [userId, id]));
+    const accesses = await db.eventStaffAccess.findMany({
+      where: { weddingId, revokedAt: null },
+      select: { id: true, grantedByUserId: true },
+    });
+    return new Map(
+      accesses.flatMap(({ id, grantedByUserId }) => {
+        const membershipId = grantedByUserId ? byUser.get(grantedByUserId) : undefined;
+        return membershipId ? [[id, membershipId] as const] : [];
+      }),
+    );
+  }
+
   async suggestions(): Promise<string[]> {
     const rows = await this.tenant.client().$queryRaw<{ email: string }[]>`
       SELECT email FROM event_staff_suggestions() AS email`;

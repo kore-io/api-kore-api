@@ -74,6 +74,7 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
         name: string | null;
         status: string;
         invitedBy: string | null;
+        invitedByMembershipId: string | null;
         expiresAt: string | null;
       }[];
       window: { start: string; end: string } | null;
@@ -431,6 +432,49 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
         );
     });
 
+    it('decisão 480(5) - a lista diz o vínculo de quem convidou, mesmo com o nome repetido; nulo quando o vínculo acabou', async () => {
+      const { weddingId, ana, juliana } = await wedding();
+      // Uma dona com o mesmo nome da cerimonialista: só o id separa as duas.
+      const namesake = await signedInUser({ app, name: 'Juliana Prado' });
+      await db.membership.create({ data: { weddingId, userId: namesake.userId, role: 'owner' } });
+      // Juliana colabora em outro casamento: o vínculo de lá não vale aqui.
+      await seedWedding({
+        db,
+        ownerId: (await signedInUser({ app, name: 'Bia' })).userId,
+        collaboratorIds: [juliana.userId],
+      });
+      const membershipOf = async (userId: string) =>
+        (await db.membership.findFirstOrThrow({ where: { weddingId, userId } })).id;
+      const hers = await seedStaff({ weddingId, grantedByUserId: juliana.userId });
+      const theirs = await seedStaff({ weddingId, grantedByUserId: namesake.userId });
+      const inviters = async (cookie: string) =>
+        Object.fromEntries(
+          (await list(cookie, weddingId)).data.map((person) => [
+            person.id,
+            person.invitedByMembershipId,
+          ]),
+        );
+      const both = {
+        [hers.id]: await membershipOf(juliana.userId),
+        [theirs.id]: await membershipOf(namesake.userId),
+      };
+
+      expect(await inviters(ana.cookie)).toEqual(both);
+      expect(await inviters(juliana.cookie)).toEqual(both);
+
+      await send(
+        'delete',
+        `/v1/weddings/${weddingId}/memberships/${both[theirs.id]}`,
+        namesake.cookie,
+      ).expect(204);
+
+      expect(await inviters(ana.cookie)).toEqual({ ...both, [theirs.id]: null });
+      expect((await list(ana.cookie, weddingId)).data.map(({ invitedBy }) => invitedBy)).toEqual([
+        'Juliana Prado',
+        'Juliana Prado',
+      ]);
+    });
+
     it('459(3) - os caminhos da equipe são slugs reservados', () => {
       expect(isReservedSlug({ slug: 'convite-equipe' })).toBe(true);
       expect(isReservedSlug({ slug: 'equipe' })).toBe(true);
@@ -524,6 +568,9 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
           name: 'Carla Souza',
           status: 'accepted',
           invitedBy: 'Ana Beatriz',
+          invitedByMembershipId: (
+            await db.membership.findFirstOrThrow({ where: { weddingId, userId: ana.userId } })
+          ).id,
           expiresAt: null,
         }),
       ]);
@@ -903,36 +950,46 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
       expect((await list(ana.cookie, weddingId)).data).toHaveLength(1);
     });
 
-    it('RN04 - quem aceita ser colaboradora do mesmo casamento deixa de ser equipe', async () => {
-      const ana = await signedInUser({ app, name: 'Ana Beatriz' });
-      const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
-      const elsewhere = await wedding();
-      const { person, staff } = await accepted(weddingId, ana.userId);
-      const other = await seedStaff({
-        weddingId: elsewhere.weddingId,
-        grantedByUserId: elsewhere.ana.userId,
-        to: person.email,
-        userId: person.userId,
-      });
-      const invitation = await seedInvitation({
-        db,
-        weddingId,
-        kind: 'planner',
-        email: person.email,
-        invitedByUserId: ana.userId,
-      });
+    it.each([
+      ['colaboradora', 'planner'],
+      ['pessoa dona', 'partner'],
+    ] as const)(
+      'RN04 - quem aceita ser %s do mesmo casamento deixa de ser equipe',
+      async (_, kind) => {
+        const ana = await signedInUser({ app, name: 'Ana Beatriz' });
+        const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+        const elsewhere = await wedding();
+        const { person, staff } = await accepted(weddingId, ana.userId);
+        const other = await seedStaff({
+          weddingId: elsewhere.weddingId,
+          grantedByUserId: elsewhere.ana.userId,
+          to: person.email,
+          userId: person.userId,
+        });
+        const invitation = await seedInvitation({
+          db,
+          weddingId,
+          kind,
+          email: person.email,
+          invitedByUserId: ana.userId,
+        });
 
-      await send('post', `/v1/access-invitations/${invitation.token}/accept`, person.cookie, {
-        name: 'Carla Souza',
-      }).expect(200);
+        await send('post', `/v1/access-invitations/${invitation.token}/accept`, person.cookie, {
+          name: 'Carla Souza',
+          ...(kind === 'partner' ? { myTitle: 'bride' } : {}),
+        }).expect(200);
 
-      expect(await row(staff.id)).toMatchObject({ revokedReason: 'became_member' });
-      // Nos outros casamentos ela continua na equipe.
-      expect((await row(other.id)).revokedAt).toBeNull();
-      expect((await logs(weddingId)).map(({ data }) => data)).toEqual([
-        { reason: 'became_member' },
-      ]);
-    });
+        expect(await row(staff.id)).toMatchObject({ revokedReason: 'became_member' });
+        // Nos outros casamentos ela continua na equipe.
+        expect((await row(other.id)).revokedAt).toBeNull();
+        expect((await logs(weddingId)).map(({ data }) => data)).toEqual([
+          { reason: 'became_member' },
+        ]);
+        expect(
+          await db.membership.findFirstOrThrow({ where: { weddingId, userId: person.userId } }),
+        ).toMatchObject({ role: kind === 'partner' ? 'owner' : 'collaborator' });
+      },
+    );
   });
 
   it('o e-mail de convite não sai quando o pedido é recusado', async () => {

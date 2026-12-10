@@ -58,6 +58,27 @@ describe('AllowListSpanProcessor', () => {
     expect(exported.name).toBe('GET /v1/public/parties/:linkToken');
   });
 
+  it('Check-in RN06 - dado o span do lookup com o token do QR no corpo, no SQL e na exceção, quando exporta, então o token não sai', async () => {
+    const TOKEN = 'Zm9vYmFyYmF6cXV4cXV1eA';
+    const exported = await exportSpan({
+      build: (span) => {
+        span.setAttributes({
+          'http.request.method': 'POST',
+          'http.route': '/v1/weddings/:weddingId/check-in/lookup',
+          'http.response.status_code': 404,
+          'http.request.body': JSON.stringify({ token: TOKEN }),
+          'db.query.text': `SELECT event_staff_party_by_token('w', '${TOKEN}')`,
+        });
+        span.addEvent('check_in.lookup', { token: TOKEN });
+        span.recordException(new Error(`QR ${TOKEN} inválido`));
+        span.setStatus({ code: SpanStatusCode.ERROR, message: `QR ${TOKEN} inválido` });
+      },
+    });
+
+    expect(exportedData({ span: exported })).not.toContain(TOKEN);
+    expect(exported.attributes['http.route']).toBe('/v1/weddings/:weddingId/check-in/lookup');
+  });
+
   it('Publicar e pagar RN02 (B2-13) - dado o span do pagamento com o CPF de quem paga no SQL, na URL, no corpo e na exceção, quando exporta, então o CPF não sai', async () => {
     const CPF = '529.982.247-25';
     const CPF_DIGITS = '52998224725';

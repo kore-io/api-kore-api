@@ -59,6 +59,13 @@ export class EventStaffPersonResponse {
   @ApiProperty({ enum: SITUATIONS }) status: EventStaffSituation;
   /** O nome de quem convidou. */
   @ApiProperty({ type: String, nullable: true }) invitedBy: string | null;
+  /**
+   * O vínculo ativo de quem convidou, o mesmo `id` de GET .../memberships; nulo
+   * quando quem convidou não tem mais vínculo no casamento. Para a frase de
+   * queda ao remover a cerimonialista (decisão 480(5)).
+   */
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  invitedByMembershipId: string | null;
   /** Até quando o convite vale; nulo no aceito, que segue a janela. */
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) expiresAt: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) acceptedAt: string | null;
@@ -82,6 +89,7 @@ export class EventStaffListResponse {
         name: person.name,
         status: person.situation,
         invitedBy: person.invitedBy,
+        invitedByMembershipId: person.invitedByMembershipId,
         expiresAt: person.expiresAt?.toISOString() ?? null,
         acceptedAt: person.acceptedAt?.toISOString() ?? null,
       })),
