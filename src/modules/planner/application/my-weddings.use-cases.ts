@@ -8,6 +8,11 @@ import {
 import { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
 import { coupleLinkCipherContext } from '@/modules/access/domain/invitations/access-invitation';
 import { WeddingNotFoundError } from '@/modules/access/domain/access.errors';
+import {
+  eventWindow,
+  windowEnded,
+  type EventWindow,
+} from '@/modules/access/domain/event-staff/event-staff';
 import { INVITATION_PATH } from '@/modules/access/infrastructure/mail/outbox-invitation-mailer';
 import {
   compareWeddings,
@@ -46,6 +51,8 @@ export interface MyWeddingItem {
   createdByMe: boolean;
   /** Rascunho com a publicação aguardando pagamento (Comissões RN08): o filtro e o selo. */
   awaitingPayment: boolean;
+  /** A janela do evento, só enquanto ela está aberta: o botão "Dia do evento" (RN15). */
+  eventDayWindow: EventWindow | null;
 }
 
 export interface MyWeddingsView {
@@ -88,17 +95,25 @@ export interface MyWeddingDetail extends MyWeddingItem {
   timezone: string;
   /** Só quando ela criou o casamento (revisão C2-8): o convite do parceiro não é dela. */
   coupleInvitations: CoupleInvitationView[];
+  /** Há gente da equipe do evento que ela convidou e cairia se ela saísse (decisão 459(6)). */
+  hasInvitedEventStaff: boolean;
 }
 
 function itemOf({
   row,
   userId,
+  now,
   awaitingPayment = false,
 }: {
   row: CollaborationRow;
   userId: string;
+  now: Date;
   awaitingPayment?: boolean;
 }): MyWeddingItem {
+  const window = eventWindow({
+    eventDate: row.eventDate ? new Date(`${row.eventDate}T00:00:00Z`) : null,
+    timezone: row.timezone,
+  });
   return {
     weddingId: row.weddingId,
     partnerNames: row.partnerNames,
@@ -111,6 +126,7 @@ function itemOf({
     origin: originOf({ row, userId }),
     createdByMe: row.createdByUserId === userId,
     awaitingPayment,
+    eventDayWindow: window && window.start <= now && now < window.end ? window : null,
   };
 }
 
@@ -188,7 +204,7 @@ export class ListMyWeddings {
                 // filtro próprio (decisões 316(15) e 338(11)).
                 row.status === status && !(status === 'draft' && awaiting.has(row.weddingId)),
         )
-        .map((row) => itemOf({ row, userId, awaitingPayment: awaiting.has(row.weddingId) })),
+        .map((row) => itemOf({ row, userId, now, awaitingPayment: awaiting.has(row.weddingId) })),
     };
   }
 }
@@ -223,7 +239,17 @@ export class GetMyWedding {
     // que ela é dona): 404, sem revelar que o casamento existe (RN01).
     if (!detail) throw new WeddingNotFoundError();
     const awaiting = await this.reader.awaitingPayment({ weddingIds: [detail.weddingId] });
-    const item = itemOf({ row: detail, userId, awaitingPayment: awaiting.has(detail.weddingId) });
+    const item = itemOf({
+      row: detail,
+      userId,
+      now,
+      awaitingPayment: awaiting.has(detail.weddingId),
+    });
+    const invited = await this.reader.invitedEventStaff({ userId, weddingId });
+    const window = eventWindow({
+      eventDate: detail.eventDate ? new Date(`${detail.eventDate}T00:00:00Z`) : null,
+      timezone: detail.timezone,
+    });
     const coupleInvitations = item.createdByMe
       ? await Promise.all(
           detail.pendingCoupleInvitations.map((invitation) =>
@@ -246,6 +272,10 @@ export class GetMyWedding {
       timezone: detail.timezone,
       canEditIdentity: await this.authorization.canManageSiteIdentity({ userId, weddingId }),
       coupleInvitations,
+      // Aceitos, ou convites ainda de pé, enquanto a janela não acabou.
+      hasInvitedEventStaff:
+        !windowEnded({ window, now }) &&
+        invited.some(({ status, expiresAt }) => status === 'accepted' || expiresAt > now),
     };
   }
 

@@ -54,6 +54,7 @@ function setup({
       deliveryCounts: jest.fn(),
       collaboration: jest.fn().mockResolvedValue(found),
       awaitingPayment: jest.fn().mockResolvedValue(new Set()),
+      invitedEventStaff: jest.fn().mockResolvedValue([]),
     } satisfies PlannerWeddingsReader,
     { encrypt: jest.fn(), decrypt } satisfies FieldCipher,
   );
