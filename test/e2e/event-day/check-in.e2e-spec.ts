@@ -308,7 +308,7 @@ describe('Check-in (banco real)', () => {
       await search(p, p.carla.cookie, 'a').expect(400);
     });
 
-    it('o grupo aberto pela busca vem no mesmo formato; o da lixeira e o de outro casamento não existem', async () => {
+    it('o grupo aberto pela busca vem no mesmo formato; o de outro casamento não existe', async () => {
       const p = await party();
       const other = await party();
       const read = (await lookup(p, p.carla.cookie).expect(200)).body as PartyView;
@@ -319,9 +319,38 @@ describe('Check-in (banco real)', () => {
         expect((await openParty(p, p.carla.cookie, id).expect(404)).body.error).toBe(
           'PARTY_NOT_FOUND',
         );
-      await db.party.update({ where: { id: p.partyId }, data: { deletedAt: new Date() } });
-      await openParty(p, p.carla.cookie).expect(404);
     });
+
+    // Na equipe quem esconde a lixeira é a policy; no casal e na cerimonialista,
+    // só o filtro da consulta.
+    it.each(['carla', 'ana', 'juliana'] as const)(
+      'RN06 e RN08 - para %s, a pessoa e o grupo na lixeira somem da busca, do grupo e do QR',
+      async (who) => {
+        const p = await party();
+        const { cookie } = p[who];
+        const found = async () =>
+          (
+            (await search(p, cookie, 'moreira').expect(200)).body as {
+              data: { guestId: string }[];
+            }
+          ).data.map(({ guestId }) => guestId);
+        const alive = [p.luiz.id, p.celia.id, p.slot.id];
+
+        await db.guest.update({ where: { id: p.pedro.id }, data: { deletedAt: new Date() } });
+        expect(await found()).toEqual(alive);
+        for (const response of [
+          await openParty(p, cookie).expect(200),
+          await lookup(p, cookie).expect(200),
+        ])
+          expect((response.body as PartyView).guests.map(({ guestId }) => guestId)).toEqual(alive);
+
+        // Só o grupo marcado: as pessoas dele não podem aparecer por fora.
+        await db.party.update({ where: { id: p.partyId }, data: { deletedAt: new Date() } });
+        expect(await found()).toEqual([]);
+        expect((await openParty(p, cookie).expect(404)).body.error).toBe('PARTY_NOT_FOUND');
+        expect((await lookup(p, cookie).expect(404)).body.error).toBe('CHECK_IN_QR_INVALID');
+      },
+    );
 
     it('RN11 - as mesas com os lugares ocupados, e a equipe muda de mesa', async () => {
       const p = await party();
