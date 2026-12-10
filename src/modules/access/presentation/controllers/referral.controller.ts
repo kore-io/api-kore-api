@@ -1,3 +1,4 @@
+import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 import { Controller, Get, Param, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags } from '@nestjs/swagger';
@@ -21,7 +22,7 @@ export class ReferralController {
     // 20 códigos que não existem por minuto por IP; acima, 429 (decisão 306(1)).
     try {
       return ReferralResponse.from({
-        referral: await this.getReferral.execute({ code, ip: request.ip ?? 'unknown' }),
+        referral: await this.getReferral.execute({ code, ip: rateLimitIp(request) }),
       });
     } catch (error) {
       throw toHttpError(error);

@@ -238,6 +238,15 @@ describe('Confirmar presença (banco real)', () => {
     expect(ipLogs).toEqual([expect.objectContaining({ actorKind: 'party', ip: moreira.from })]);
   });
 
+  it('RN12 e decisão 452 - sem IP válido no X-Forwarded-For, a resposta é gravada, sem linha no log de IP', async () => {
+    const { slug, moreira } = await scenario();
+    const { body } = await answer(slug, moreira);
+
+    await put(slug, { ...moreira, from: 'not-an-ip' }, body).expect(200);
+
+    expect(await db.accessIpLog.count({ where: { partyId: moreira.party.id } })).toBe(0);
+  });
+
   it('RN07 e decisão 217(5) - a primeira resposta do casamento grava o evento uma vez só', async () => {
     const { weddingId, slug, moreira, createParty } = await scenario();
     const duarte = await createParty({

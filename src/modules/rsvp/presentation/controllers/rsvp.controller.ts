@@ -1,3 +1,4 @@
+import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 import { Body, Controller, Get, Param, Put, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -103,7 +104,8 @@ export class RsvpController {
         version: body.version,
         signedByGuestId: body.signedByGuestId,
         answers: body.guests,
-        ip: request.ip ?? 'unknown',
+        ip: request.ip ?? null,
+        limitIp: rateLimitIp(request),
         now: new Date(),
       });
     } catch (error) {

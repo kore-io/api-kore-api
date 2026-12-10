@@ -1,3 +1,4 @@
+import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 import {
   Body,
   Controller,
@@ -102,7 +103,7 @@ export class PublicSiteController {
       const session = await this.startPreviewSession.execute({
         slug: slug.toLowerCase(),
         token: body.token,
-        ip: request.ip ?? 'unknown',
+        ip: rateLimitIp(request),
         now: new Date(),
       });
       setPreviewCookie({ response, ...session.cookie });
@@ -187,7 +188,7 @@ export class PublicSiteController {
       const { view, staleCookie } = await this.getSite.execute({
         slug: slug.toLowerCase(),
         cookies: cookiesOf(request),
-        ip: request.ip ?? 'unknown',
+        ip: rateLimitIp(request),
       });
       if (staleCookie) clearPartyCookie({ response, name: staleCookie });
       return view;
@@ -223,7 +224,7 @@ export class PublicSiteController {
       const session = await this.startPartySession.execute({
         slug: slug.toLowerCase(),
         token: body.token,
-        ip: request.ip ?? 'unknown',
+        ip: rateLimitIp(request),
       });
       setPartyCookie({ response, ...session.cookie });
       return { slug: session.slug, party: session.party };
