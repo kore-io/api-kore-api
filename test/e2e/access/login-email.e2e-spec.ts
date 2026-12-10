@@ -65,6 +65,22 @@ describe('Login sem senha por e-mail (Login sem senha e sessão)', () => {
     });
   };
 
+  it('decisão 450(1) - dado um IPv6 com zona no X-Forwarded-For, então pede o código e entra, e o IP é gravado sem a zona', async () => {
+    const ip = 'fe80::1%eth0';
+    const email = newEmail();
+
+    await requestCode({ email, ip }).expect(202);
+    const { token } = await latestLoginEmail({ to: email });
+    await verify({ ip, body: { token } }).expect(200);
+
+    const challenge = await prisma.loginChallenge.findFirstOrThrow({ where: { email } });
+    expect(challenge.requestIp).toBe('fe80::1');
+    const user = await backoffice.user.findUniqueOrThrow({ where: { email } });
+    const accesses = await backoffice.accessIpLog.findMany({ where: { actorUserId: user.id } });
+    expect(accesses.length).toBeGreaterThan(0);
+    expect(accesses.map((access) => access.ip)).toEqual(accesses.map(() => 'fe80::1'));
+  });
+
   describe('Funcionalidade: Entrar sem senha', () => {
     it('Cenário: Entrar com o código do e-mail (RN01)', async () => {
       const ip = uniqueIp();
