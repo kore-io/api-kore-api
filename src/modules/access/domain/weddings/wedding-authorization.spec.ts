@@ -1,4 +1,6 @@
 import {
+  eventDayAllows,
+  eventStaffAllows,
   roleAllows,
   WEDDING_ACTIONS,
   type MembershipRole,
@@ -78,17 +80,60 @@ describe('Matriz de papéis (Papéis e permissões)', () => {
     },
   );
 
-  it('decisão 408(5) - lista de permissão por papel: o dono faz exatamente todas as ações; o colaborador, exatamente as 5 da lista', () => {
+  it('decisão 408(5) - lista de permissão por papel: o dono faz exatamente todas as ações; o colaborador, exatamente as 12 da lista', () => {
     const allowed = (role: MembershipRole) =>
       WEDDING_ACTIONS.filter((action) => roleAllows({ role, action })).sort();
     expect(allowed('owner')).toEqual([...WEDDING_ACTIONS].sort());
     expect(allowed('collaborator')).toEqual([
+      'check_in',
       'export_guests',
+      'manage_event_day_settings',
+      'manage_event_staff',
       'manage_gifts',
       'manage_guests',
+      'manage_seating',
       'manage_site',
+      'move_seat',
       'view',
+      'view_event_day',
+      'view_seating',
     ]);
+  });
+
+  const EVENT_DAY: WeddingAction[] = [
+    'check_in',
+    'manage_event_day_settings',
+    'manage_event_staff',
+    'manage_seating',
+    'move_seat',
+    'view_event_day',
+    'view_seating',
+  ];
+
+  it('Equipe do evento RN06 e RN07 - a equipe faz exatamente ver o Check-in, marcar chegada e mudar de mesa', () => {
+    expect(WEDDING_ACTIONS.filter((action) => eventStaffAllows({ action })).sort()).toEqual([
+      'check_in',
+      'move_seat',
+      'view_event_day',
+    ]);
+  });
+
+  it.each(EVENT_DAY)(
+    'Mapa de mesas RN01 e Equipe do evento RN03 (407(3)) - o dono e a cerimonialista fazem %s; o vendedor, não',
+    (action) => {
+      expect(eventDayAllows({ role: 'owner', referrerKind: null, action })).toBe(true);
+      expect(eventDayAllows({ role: 'collaborator', referrerKind: 'planner', action })).toBe(true);
+      expect(eventDayAllows({ role: 'collaborator', referrerKind: 'seller', action })).toBe(false);
+    },
+  );
+
+  it('Mapa de mesas RN01 - a pessoa dona que também é vendedora continua podendo; fora do Dia do evento o vendedor não muda', () => {
+    expect(
+      eventDayAllows({ role: 'owner', referrerKind: 'seller', action: 'manage_seating' }),
+    ).toBe(true);
+    expect(
+      eventDayAllows({ role: 'collaborator', referrerKind: 'seller', action: 'manage_guests' }),
+    ).toBe(true);
   });
 
   it('decisão 408(5) - recusa por padrão: um papel desconhecido não faz nada e nenhum papel faz uma ação desconhecida (nem o dono)', () => {

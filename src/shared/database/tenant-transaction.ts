@@ -45,6 +45,27 @@ export class PartySiteNotLiveError extends Error {
   }
 }
 
+/** O casamento no dia do evento, lido na primeira consulta da transação da equipe. */
+export interface EventStaffTransactionContext {
+  status: string;
+  /** AAAA-MM-DD. */
+  eventDate: string;
+  timezone: string | null;
+  publishedAt: string | null;
+}
+
+/**
+ * A pessoa não tem (mais) acesso de equipe válido: fora da janela, removida,
+ * casamento bloqueado ou com exclusão agendada (Equipe do evento RN07). A rota
+ * responde como a quem não tem vínculo.
+ */
+export class EventStaffTransactionRevokedError extends Error {
+  constructor() {
+    super('O acesso de equipe não vale.');
+    this.name = 'EventStaffTransactionRevokedError';
+  }
+}
+
 interface RequestTransaction {
   tx: Prisma.TransactionClient;
   afterCommit: (() => Promise<void>)[];
@@ -163,6 +184,40 @@ export class TenantTransaction implements AfterCommit {
           throw new PartySiteNotLiveError(siteState);
         if (siteState !== 'live') throw new PartyTransactionRevokedError();
         return work(context);
+      },
+    });
+  }
+
+  /**
+   * Transação da equipe do evento (Equipe do evento RN08; ADR-40): a pessoa e o
+   * casamento, no papel kore_event_staff, com os GRANTs por coluna e as policies
+   * *_event_staff_*. O app.now leva o relógio da aplicação à janela que o banco
+   * confere; só esta transação o escreve, e nunca com dado do cliente. A
+   * primeira consulta reconfere o acesso; se não vale, nada roda.
+   */
+  async runAsEventStaff<T>({
+    userId,
+    weddingId,
+    now,
+    work,
+  }: {
+    userId: string;
+    weddingId: string;
+    now: Date;
+    work: (context: EventStaffTransactionContext) => Promise<T>;
+  }): Promise<T> {
+    return this.transaction({
+      settings: {
+        'app.user_id': userId,
+        'app.wedding_id': weddingId,
+        'app.now': now.toISOString(),
+      },
+      work: async (tx) => {
+        await tx.$executeRaw`SET LOCAL ROLE kore_event_staff`;
+        const [row] = await tx.$queryRaw<[{ context: EventStaffTransactionContext | null }]>`
+          SELECT event_staff_context() AS context`;
+        if (!row?.context) throw new EventStaffTransactionRevokedError();
+        return work(row.context);
       },
     });
   }

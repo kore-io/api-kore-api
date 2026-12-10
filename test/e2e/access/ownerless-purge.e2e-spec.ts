@@ -199,6 +199,8 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
   // Tabela nova do casamento faz o primeiro caso falhar até entrar numa das listas
   // (e, se for apagada, no cenário do segundo caso).
   const PURGED_TABLES = [
+    'event_staff_accesses',
+    'seating_tables',
     'access_invitations',
     'billing_notice_logs',
     'declared_gifts',
@@ -393,6 +395,20 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
           message: 'Aproveitem muito!',
           idempotencyKey: randomUUID(),
           requestHash: 'corpo',
+        },
+      });
+      // F9: uma mesa com alguém nela e um convite da equipe do evento.
+      const table = await db.seatingTable.create({
+        data: { weddingId, name: 'Mesa 1', seats: 8 },
+      });
+      await db.guest.update({ where: { id: luiz.id }, data: { seatingTableId: table.id } });
+      await db.eventStaffAccess.create({
+        data: {
+          weddingId,
+          email: 'carla@exemplo.kore.local',
+          grantedByUserId: owner.userId,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(),
         },
       });
       await db.wedding.update({

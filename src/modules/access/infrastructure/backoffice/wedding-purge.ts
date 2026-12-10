@@ -20,6 +20,9 @@ export async function purgeWeddingData({
   now: Date;
 }): Promise<string[]> {
   await tx.accessInvitation.deleteMany({ where: { weddingId } });
+  // F9 (Equipe do evento RN13): os acessos da equipe, e com eles as sugestões
+  // de e-mail deste casamento. O aceite dos termos é da pessoa e fica.
+  await tx.eventStaffAccess.deleteMany({ where: { weddingId } });
   await tx.membership.deleteMany({ where: { weddingId } });
   await tx.partner.deleteMany({ where: { weddingId } });
   // A lápide fica, então o cascade do Wedding não dispara: as filhas da F1 saem
@@ -43,6 +46,8 @@ export async function purgeWeddingData({
   await tx.guestTag.deleteMany({ where: { weddingId } });
   await tx.partyTag.deleteMany({ where: { weddingId } });
   await tx.guest.deleteMany({ where: { weddingId } });
+  // As mesas depois de quem estava nelas (Mapa de mesas RN14).
+  await tx.seatingTable.deleteMany({ where: { weddingId } });
   await tx.party.deleteMany({ where: { weddingId } });
   await tx.tag.deleteMany({ where: { weddingId } });
   await tx.weddingStats.deleteMany({ where: { weddingId } });
@@ -102,6 +107,8 @@ export async function purgeWeddingData({
       rsvpDeadline: null,
       songQuestionEnabled: false,
       songQuestionText: null,
+      showTableOnSite: false,
+      showQrOnSite: false,
       endDate: null,
       publicationSource: null,
       publishedByUserId: null,

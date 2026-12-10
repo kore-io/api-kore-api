@@ -50,7 +50,25 @@ export type WeddingAction =
   /** Exportar os presentes informados (Presentes informados RN09; F7): só o dono. */
   | 'export_declared_gifts'
   /** Ocultar e reexibir um presente informado (Presentes informados RN07; F7): só o dono. */
-  | 'hide_declared_gifts';
+  | 'hide_declared_gifts'
+  /*
+   * Dia do evento (F9): o dono e a colaboradora cerimonialista. O vendedor, que
+   * também é `collaborator`, é recusado pelo `eventDayAllows`.
+   */
+  /** Convidar, reenviar e remover a equipe (Equipe do evento RN03 e RN09). */
+  | 'manage_event_staff'
+  /** Ver o mapa de mesas (Mapa de mesas RN01). */
+  | 'view_seating'
+  /** Criar, editar e remover mesas; sentar em lote (Mapa de mesas RN01). */
+  | 'manage_seating'
+  /** Mudar uma pessoa de mesa (Mapa de mesas RN01); também da equipe. */
+  | 'move_seat'
+  /** As chaves "Mostrar a mesa" e "Mostrar o QR" no site (Mapa de mesas RN09). */
+  | 'manage_event_day_settings'
+  /** Ver o Check-in (Equipe do evento RN06); também da equipe. */
+  | 'view_event_day'
+  /** Marcar e desfazer a chegada (Equipe do evento RN06); também da equipe. */
+  | 'check_in';
 
 /**
  * Toda ação que existe. O `satisfies Record<WeddingAction, true>` faz o
@@ -76,9 +94,37 @@ const ALL_ACTIONS = {
   view_declared_gift_details: true,
   export_declared_gifts: true,
   hide_declared_gifts: true,
+  manage_event_staff: true,
+  view_seating: true,
+  manage_seating: true,
+  move_seat: true,
+  manage_event_day_settings: true,
+  view_event_day: true,
+  check_in: true,
 } satisfies Record<WeddingAction, true>;
 
 export const WEDDING_ACTIONS = Object.keys(ALL_ACTIONS) as readonly WeddingAction[];
+
+/** As ações do Dia do evento: o vendedor não faz nenhuma (decisão 407(3)). */
+const EVENT_DAY_ACTIONS: ReadonlySet<WeddingAction> = new Set<WeddingAction>([
+  'manage_event_staff',
+  'view_seating',
+  'manage_seating',
+  'move_seat',
+  'manage_event_day_settings',
+  'view_event_day',
+  'check_in',
+]);
+
+/**
+ * A lista da equipe do evento (Equipe do evento RN06 e RN07), fora do
+ * `MembershipRole`: ação nova não vale para ela até ser posta aqui.
+ */
+const EVENT_STAFF_ALLOWED: ReadonlySet<WeddingAction> = new Set<WeddingAction>([
+  'view_event_day',
+  'check_in',
+  'move_seat',
+]);
 
 /**
  * O que cada papel pode (decisão 408(5)): uma lista de permissão por papel.
@@ -93,6 +139,7 @@ const ROLE_ALLOWED: Readonly<Record<MembershipRole, ReadonlySet<WeddingAction>>>
     'export_guests',
     'manage_site',
     'manage_gifts',
+    ...EVENT_DAY_ACTIONS,
   ]),
 };
 
@@ -138,4 +185,27 @@ export function canManageSiteIdentity({
   // Novo casamento RN08 (decisão 223, D10): a cerimonialista que criou o
   // casamento, até o aceite do casal.
   return referrerKind === 'planner' && createdByMe && referralSource === 'created_by_planner';
+}
+
+export function eventStaffAllows({ action }: { action: WeddingAction }): boolean {
+  return EVENT_STAFF_ALLOWED.has(action);
+}
+
+/**
+ * Quem tem vínculo, nas rotas do Dia do evento (Mapa de mesas RN01; Equipe do
+ * evento RN03; decisão 407(3)): a matriz de papéis, menos o vendedor. Como o
+ * `canManageSiteIdentity`, olha o perfil de indicador, porque o vendedor e a
+ * cerimonialista são os dois `collaborator`.
+ */
+export function eventDayAllows({
+  role,
+  referrerKind,
+  action,
+}: {
+  role: MembershipRole;
+  referrerKind: 'planner' | 'seller' | null;
+  action: WeddingAction;
+}): boolean {
+  if (role !== 'owner' && referrerKind === 'seller' && EVENT_DAY_ACTIONS.has(action)) return false;
+  return roleAllows({ role, action });
 }
