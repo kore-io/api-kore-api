@@ -61,6 +61,40 @@ describe('serializeRequest', () => {
   });
 });
 
+describe('Check-in RN06 - o token do QR fora do log', () => {
+  const TOKEN = 'Zm9vYmFyYmF6cXV4cXV1eA';
+
+  it('do lookup sai só o método e o molde da rota, sem o corpo', () => {
+    const request = {
+      method: 'POST',
+      url: '/v1/weddings/w/check-in/lookup',
+      body: { token: TOKEN },
+      baseUrl: '',
+      route: { path: '/v1/weddings/:weddingId/check-in/lookup' },
+    } as unknown as IncomingMessage;
+
+    expect(serializeRequest(request)).toEqual({
+      method: 'POST',
+      route: '/v1/weddings/:weddingId/check-in/lookup',
+    });
+  });
+
+  it('se o corpo do lookup for logado, o token sai como [Redacted]', () => {
+    const lines: string[] = [];
+    const stream = new Writable({
+      write(chunk: Buffer, _encoding, callback) {
+        lines.push(chunk.toString());
+        callback();
+      },
+    });
+
+    pino({ redact: { paths: REDACTED_PATHS } }, stream).info({ body: { token: TOKEN } }, 'x');
+
+    expect(lines.join('')).not.toContain(TOKEN);
+    expect(lines.join('')).toContain('[Redacted]');
+  });
+});
+
 describe('traceMixin', () => {
   const contextManager = new AsyncLocalStorageContextManager().enable();
 

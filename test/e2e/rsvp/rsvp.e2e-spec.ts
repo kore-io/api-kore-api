@@ -153,6 +153,37 @@ describe('Confirmar presença (banco real)', () => {
     };
   }
 
+  it('Mapa de mesas RN07 - quem recusa pelo RSVP continua na mesa e aparece em "Precisa de atenção"', async () => {
+    const { ana, weddingId, slug, moreira } = await scenario();
+    const asAna = (url: string, body: object) =>
+      http().post(url).set('Cookie', ana.cookie).set('Origin', APP_ORIGIN).send(body);
+    const table = (
+      await asAna(`/v1/weddings/${weddingId}/seating-tables`, { name: 'Mesa 4', seats: 8 }).expect(
+        201,
+      )
+    ).body as { id: string };
+    const { current, body } = await answer(slug, moreira);
+    const pedro = byName(current.guests, 'Pedro Moreira');
+    await asAna(`/v1/weddings/${weddingId}/seating/assignments`, {
+      guestIds: [pedro.id],
+      tableId: table.id,
+    }).expect(200);
+
+    await put(slug, moreira, body).expect(200);
+
+    expect(await db.guest.findUniqueOrThrow({ where: { id: pedro.id } })).toMatchObject({
+      rsvpStatus: 'declined',
+      seatingTableId: table.id,
+    });
+    const map = await http()
+      .get(`/v1/weddings/${weddingId}/seating`)
+      .set('Cookie', ana.cookie)
+      .expect(200);
+    expect(map.body.attention).toEqual([
+      expect.objectContaining({ guestId: pedro.id, reason: 'declined', tableId: table.id }),
+    ]);
+  });
+
   it('RN03 - o grupo identificado lê o formulário com a versão, o prazo, a música e o contato', async () => {
     const { slug, moreira } = await scenario();
 

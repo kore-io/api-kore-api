@@ -481,6 +481,53 @@ describe('Mapa de mesas (banco real)', () => {
   });
 
   describe('Precisa de atenção (RN07)', () => {
+    it('RN07 - mudar de grupo mantém a mesa', async () => {
+      const { weddingId, ana, solo, luiz } = await seeded();
+      const four = await table(ana.cookie, weddingId);
+      await seat(ana.cookie, weddingId, luiz.id, four.id).expect(200);
+
+      await send('post', `${base(weddingId)}/guests/${luiz.id}/move`, ana.cookie, {
+        partyId: solo.id,
+      }).expect(200);
+
+      const map = await getMap(ana.cookie, weddingId);
+      expect(map.guests.find(({ guestId }) => guestId === luiz.id)).toMatchObject({
+        partyId: solo.id,
+        tableId: four.id,
+      });
+      expect(map.tables[0]?.occupied).toBe(1);
+    });
+
+    it('RN06 - a vaga apagada sai da mesa', async () => {
+      const { weddingId, ana, moreira, luiz, slot } = await seeded();
+      const four = await table(ana.cookie, weddingId);
+      await assign(ana.cookie, weddingId, [luiz.id, slot.id], four.id).expect(200);
+
+      await send('patch', `${base(weddingId)}/parties/${moreira.id}`, ana.cookie, {
+        plusOneSlots: 0,
+      }).expect(200);
+
+      const map = await getMap(ana.cookie, weddingId);
+      expect(map.guests.map(({ guestId }) => guestId)).not.toContain(slot.id);
+      expect(map.tables[0]?.occupied).toBe(1);
+      expect(map.totals.seated).toBe(1);
+      expect(map.attention).toEqual([]);
+    });
+
+    it('RN06 - diminuir os lugares abaixo dos ocupados grava e só avisa', async () => {
+      const { weddingId, ana, luiz, celia } = await seeded();
+      const four = await table(ana.cookie, weddingId);
+      await assign(ana.cookie, weddingId, [luiz.id, celia.id], four.id).expect(200);
+
+      await editTable(ana.cookie, weddingId, four.id, { seats: 1, version: four.version }).expect(
+        200,
+      );
+
+      const map = await getMap(ana.cookie, weddingId);
+      expect(map.tables[0]).toMatchObject({ seats: 1, occupied: 2 });
+      expect(map.totals).toMatchObject({ seated: 2, freeSeats: 0 });
+    });
+
     it('RN07 - o recusado e o da lixeira aparecem com o motivo e não contam nos lugares', async () => {
       const { weddingId, ana, luiz, celia, gabriel } = await seeded();
       const four = await table(ana.cookie, weddingId);

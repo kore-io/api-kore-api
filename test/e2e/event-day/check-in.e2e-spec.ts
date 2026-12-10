@@ -215,6 +215,17 @@ describe('Check-in (banco real)', () => {
         });
     });
 
+    it('Equipe do evento RN04 (407(4)) - com os textos de uma versão antiga, a equipe usa o Check-in e nada é pedido', async () => {
+      const p = await party();
+      await db.user.update({
+        where: { id: p.carla.userId },
+        data: { termsVersion: '2025-01', eventStaffTermsVersion: '2025-01' },
+      });
+
+      await lookup(p, p.carla.cookie).expect(200);
+      await arrive(p, p.carla.cookie, p.celia.id, { via: 'qr' }).expect(200);
+    });
+
     it('RN06 - o token não vai ao log da aplicação', async () => {
       const p = await party();
       await lookup(p, p.carla.cookie).expect(200);

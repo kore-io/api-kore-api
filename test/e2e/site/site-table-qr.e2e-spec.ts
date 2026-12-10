@@ -329,6 +329,29 @@ describe('Mesa e QR do grupo no site (banco real)', () => {
     );
   });
 
+  it('RN06 - regenerado pela rota, o cookie antigo não recebe mais QR e o link novo traz o QR novo', async () => {
+    const scene = await wedding();
+    const old = scene.moreira.linkToken;
+    const cookie = cookieOf(await exchange(scene.slug, old).expect(200));
+    await site(scene.slug, cookie).expect(200);
+
+    await http()
+      .post(`/v1/weddings/${scene.weddingId}/parties/${scene.moreira.id}/regenerate-link`)
+      .set('Cookie', scene.ana.cookie)
+      .set('Origin', APP_ORIGIN)
+      .expect(200);
+
+    const stale = await site(scene.slug, cookie).expect(200);
+    expect(stale.body.viewer).toMatchObject({ kind: 'visitor', party: null });
+    expect(JSON.stringify(stale.body)).not.toContain('<svg');
+    const { linkToken } = await db.party.findUniqueOrThrow({ where: { id: scene.moreira.id } });
+    expect(linkToken).not.toBe(old);
+    const next = await asParty({ slug: scene.slug, moreira: { linkToken } });
+    expect(await read(next.body.viewer.party.entryQr.svg)).toBe(
+      `${SITE_ORIGIN}/${scene.slug}/grupo/${linkToken}`,
+    );
+  });
+
   it('RN05 - grupo sem ninguém confirmado não vê o QR', async () => {
     const scene = await wedding();
     await db.guest.updateMany({
