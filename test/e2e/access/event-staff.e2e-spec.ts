@@ -662,7 +662,11 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
         action: 'event_staff.accepted',
         actorUserId: person.userId,
         entityId: staff.id,
-        data: { termsVersion: TERMS, confidentialityVersion: CONFIDENTIALITY },
+        data: {
+          termsVersion: TERMS,
+          confidentialityVersion: CONFIDENTIALITY,
+          actorRole: 'event_staff',
+        },
       });
       await accept(staff.token, person.cookie, both).expect(410);
     });
@@ -696,7 +700,7 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
           action: 'event_staff.revoked',
           actorUserId: person.userId,
           entityId: old.id,
-          data: { reason: 'replaced_by_new_invite' },
+          data: { reason: 'replaced_by_new_invite', actorRole: 'event_staff' },
         }),
       );
       expect(await logs(elsewhere.weddingId)).toEqual([]);

@@ -153,6 +153,7 @@ export class AcceptEventStaffInvitation {
         data: {
           termsVersion: this.currentTerms,
           confidentialityVersion: this.currentConfidentiality,
+          actorRole: 'event_staff',
         },
         ...(ip ? { ip } : {}),
       },

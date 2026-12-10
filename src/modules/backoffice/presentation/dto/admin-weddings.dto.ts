@@ -212,6 +212,20 @@ export class AdminReassignmentResponse {
 }
 
 /** A aba Geral (RN06), ou a lápide do casamento expurgado. */
+class AdminEventStaffResponse {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  /** Nulo no convite pendente. */
+  @ApiProperty({ type: String, nullable: true }) name: string | null;
+  @ApiProperty({ example: 'car***@gmail.com' }) emailMasked: string;
+  @ApiProperty({ enum: ['accepted', 'pending'] }) situation: 'accepted' | 'pending';
+  /** Nulos no casamento sem data. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) windowStart: string | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) windowEnd: string | null;
+  /** O fuso do casamento, em que a janela é mostrada. */
+  @ApiProperty({ example: 'America/Sao_Paulo' }) timezone: string;
+  @ApiProperty({ type: String, nullable: true }) invitedBy: string | null;
+}
+
 export class AdminWeddingGeneralResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({
@@ -233,6 +247,9 @@ export class AdminWeddingGeneralResponse {
   @ApiProperty({ type: Number, nullable: true, required: false }) rsvpPercent?: number | null;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
   @ApiProperty({ type: [AdminPersonResponse], required: false }) people?: AdminPersonResponse[];
+  /** Os aceitos e os convites pendentes da equipe do evento. */
+  @ApiProperty({ type: [AdminEventStaffResponse], required: false })
+  eventStaff?: AdminEventStaffResponse[];
   @ApiProperty({ type: AdminAccessEmailChangeResponse, required: false })
   accessEmailChange?: AdminAccessEmailChangeResponse;
   /** Publicação · Saída do ar · Carência até · Expurgo previsto. */
@@ -297,6 +314,11 @@ export class AdminWeddingGeneralResponse {
         accessChangeLockedUntil: person.accessChangeLockedUntil?.toISOString() ?? null,
         since: person.since.toISOString(),
         accessEmailAdminOnlyUntil: person.accessEmailAdminOnlyUntil?.toISOString() ?? null,
+      })),
+      eventStaff: wedding.eventStaff.map(({ window, ...person }) => ({
+        ...person,
+        windowStart: window?.start.toISOString() ?? null,
+        windowEnd: window?.end.toISOString() ?? null,
       })),
       accessEmailChange: {
         payerCheck: wedding.accessEmailChange.payerCheck,

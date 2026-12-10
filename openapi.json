@@ -36994,6 +36994,61 @@
           "email"
         ]
       },
+      "AdminEventStaffResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo no convite pendente."
+          },
+          "emailMasked": {
+            "type": "string",
+            "example": "car***@gmail.com"
+          },
+          "situation": {
+            "enum": [
+              "accepted",
+              "pending"
+            ],
+            "type": "string"
+          },
+          "windowStart": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulos no casamento sem data.",
+            "format": "date-time"
+          },
+          "windowEnd": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "O fuso do casamento, em que a janela é mostrada.",
+            "example": "America/Sao_Paulo"
+          },
+          "invitedBy": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "emailMasked",
+          "situation",
+          "windowStart",
+          "windowEnd",
+          "timezone",
+          "invitedBy"
+        ]
+      },
       "AdminAccessEmailChangeResponse": {
         "type": "object",
         "properties": {
@@ -37197,6 +37252,13 @@
               "$ref": "#/components/schemas/AdminPersonResponse"
             }
           },
+          "eventStaff": {
+            "description": "Os aceitos e os convites pendentes da equipe do evento.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEventStaffResponse"
+            }
+          },
           "accessEmailChange": {
             "$ref": "#/components/schemas/AdminAccessEmailChangeResponse"
           },
@@ -37398,7 +37460,8 @@
               "owner",
               "collaborator",
               "planner",
-              "seller"
+              "seller",
+              "event_staff"
             ],
             "type": "string"
           }

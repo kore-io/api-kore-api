@@ -81,6 +81,21 @@ export interface AdminWeddingGeneral extends AdminWeddingRow {
     accessEmailAdminOnlyUntil: Date | null;
   }[];
   /**
+   * A equipe do evento (Equipe do evento RN15): os aceitos e os convites
+   * pendentes não vencidos, do mais antigo ao mais novo.
+   */
+  eventStaff: {
+    id: string;
+    /** Nulo no convite pendente. */
+    name: string | null;
+    emailMasked: string;
+    situation: 'accepted' | 'pending';
+    /** Nula no casamento sem data. */
+    window: { start: Date; end: Date } | null;
+    timezone: string;
+    invitedBy: string | null;
+  }[];
+  /**
    * O Dialog da troca do e-mail de acesso (RN09; decisão 316(11)(b)): se pede
    * os 4 últimos do CPF de quem pagou e até quando as 3 conferências erradas
    * travam a troca.
