@@ -9,6 +9,7 @@ import {
   ACCESS_IP_LOG_WRITER,
   type AccessIpLogWriter,
 } from '@/modules/logs/application/ports/access-ip-log-writer.port';
+import { warnAccessIpNotRecorded } from '@/modules/logs/application/warn-access-ip-not-recorded';
 import {
   PRODUCT_EVENT_RECORDER,
   type ProductEventRecorder,
@@ -130,6 +131,7 @@ export class SubmitRsvp {
     signedByGuestId,
     answers,
     ip,
+    limitIp,
     now,
   }: {
     slug: string;
@@ -137,7 +139,10 @@ export class SubmitRsvp {
     version: number;
     signedByGuestId: string;
     answers: readonly RsvpAnswer[];
-    ip: string;
+    /** O IP do cliente para o log de acesso; nulo sem um IP válido (decisão 452). */
+    ip: string | null;
+    /** O endereço que o limite por IP e grupo conta (RN10). */
+    limitIp: string;
     now: Date;
   }): Promise<RsvpView> {
     const weddingId = await this.sessions.liveWeddingToAnswer({ slug });
@@ -149,7 +154,7 @@ export class SubmitRsvp {
     });
     if (preview) throw new PreviewReadOnlyError();
     const session = this.sessions.party({ weddingId, cookies });
-    if ((await this.rateLimit.hit({ ip, partyId: session.partyId })).blocked)
+    if ((await this.rateLimit.hit({ ip: limitIp, partyId: session.partyId })).blocked)
       throw new RsvpRateLimitedError();
 
     return this.sessions.asParty({
@@ -187,17 +192,21 @@ export class SubmitRsvp {
         )
           throw new RsvpLimitError();
 
-        this.afterCommit.schedule(() =>
-          this.ipLog.record({
-            entry: {
-              action: 'rsvp.answered',
-              ip,
-              occurredAt: now,
-              actorKind: 'party',
-              partyId: party.id,
-            },
-          }),
-        );
+        if (ip) {
+          this.afterCommit.schedule(() =>
+            this.ipLog.record({
+              entry: {
+                action: 'rsvp.answered',
+                ip,
+                occurredAt: now,
+                actorKind: 'party',
+                partyId: party.id,
+              },
+            }),
+          );
+        } else {
+          warnAccessIpNotRecorded({ route: 'PUT /v1/sites/{slug}/rsvp' });
+        }
         const counts = partyCounts({ guests: plan.guests });
         const submissionId = uuidV7({ now: now.getTime() });
         await this.store.saveSubmission({

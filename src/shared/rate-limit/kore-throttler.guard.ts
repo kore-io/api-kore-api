@@ -1,5 +1,7 @@
 import { ExecutionContext, HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
+import type { Request } from 'express';
+import { rateLimitIp } from './rate-limit-ip';
 import { rateLimitTracker } from './rate-limit-tracker';
 
 /**
@@ -9,9 +11,7 @@ import { rateLimitTracker } from './rate-limit-tracker';
 @Injectable()
 export class KoreThrottlerGuard extends ThrottlerGuard {
   protected override getTracker(request: Record<string, unknown>): Promise<string> {
-    return Promise.resolve(
-      rateLimitTracker({ ip: typeof request.ip === 'string' ? request.ip : '' }),
-    );
+    return Promise.resolve(rateLimitTracker({ ip: rateLimitIp(request as unknown as Request) }));
   }
 
   protected override generateKey(_: ExecutionContext, tracker: string, name: string): string {

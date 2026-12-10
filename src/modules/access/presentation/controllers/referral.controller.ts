@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { ApiTags } from '@nestjs/swagger';
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
 import { Public } from '@/shared/http/public.decorator';
+import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 import { GetReferral } from '@/modules/access/application/profiles/get-referral.use-case';
 import { ReferralNotFoundErrorBody } from '@/modules/access/presentation/dto/access-error.dto';
 import { toHttpError } from '@/modules/access/presentation/errors/access-http-errors';
@@ -21,7 +22,7 @@ export class ReferralController {
     // 20 códigos que não existem por minuto por IP; acima, 429 (decisão 306(1)).
     try {
       return ReferralResponse.from({
-        referral: await this.getReferral.execute({ code, ip: request.ip ?? 'unknown' }),
+        referral: await this.getReferral.execute({ code, ip: rateLimitIp(request) }),
       });
     } catch (error) {
       throw toHttpError(error);
