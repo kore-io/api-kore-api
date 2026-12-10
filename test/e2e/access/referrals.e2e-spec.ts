@@ -122,6 +122,21 @@ describe('GET /v1/referrals/{code} (Cadastro, RN08 e RN09; banco real)', () => {
     await get(referralCode, ip()).expect(200);
   });
 
+  it('decisão 450(1) - dado um IPv6 com zona no X-Forwarded-For, então responde 404, e não 500', async () => {
+    const response = await get('zcheck', 'fe80::1%eth0').expect(404);
+
+    expect(response.body.error).toBe('REFERRAL_NOT_FOUND');
+  });
+
+  it('decisão 450(1) - referral_lookup: trocar a zona do IPv6 não zera o limite', async () => {
+    const group = () => Math.floor(Math.random() * 0xffff).toString(16);
+    const address = `2001:db8:${group()}:${group()}::1`;
+
+    for (let i = 0; i < 20; i++) await get('nao-existe', `${address}%eth${i}`).expect(404);
+
+    await get('nao-existe', address).expect(429);
+  });
+
   it('decisão 306(1) - referral_lookup: a janela é de um minuto pelo relógio; no minuto seguinte o IP volta', async () => {
     const { referralCode } = await seedReferrer({ db, kind: 'planner', name: 'Sara Nunes' });
     const crowded = ip();

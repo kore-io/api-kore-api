@@ -3,11 +3,21 @@ import { isIPv6 } from 'node:net';
 /**
  * Quem o rate limit conta. IPv4 conta por endereço. IPv6 conta pela rede /64:
  * um cliente costuma ter a /64 inteira e trocaria de endereço para fugir do
- * limite. IPv4 mapeado em IPv6 (::ffff:1.2.3.4) conta como o IPv4.
+ * limite. IPv4 mapeado em IPv6 (::ffff:1.2.3.4) conta como o IPv4. A zona
+ * (fe80::1%eth0) sai da chave. Nunca lança: roda antes de toda rota com limite
+ * (decisão 450(1)).
  */
 export function rateLimitTracker({ ip }: { ip: string }): string {
-  if (!ip) return 'unknown';
-  if (!isIPv6(ip)) return ip;
+  const [address] = ip.split('%');
+  if (!address) return 'unknown';
+  try {
+    return isIPv6(address) ? ipv6Tracker({ ip: address }) : address;
+  } catch {
+    return address;
+  }
+}
+
+function ipv6Tracker({ ip }: { ip: string }): string {
   const canonical = new URL(`http://[${ip}]`).hostname.slice(1, -1);
   const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(canonical);
   if (mapped) {
