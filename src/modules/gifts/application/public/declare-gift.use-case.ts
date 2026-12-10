@@ -5,6 +5,7 @@ import {
   ACCESS_IP_LOG_WRITER,
   type AccessIpLogWriter,
 } from '@/modules/logs/application/ports/access-ip-log-writer.port';
+import { warnAccessIpNotRecorded } from '@/modules/logs/application/warn-access-ip-not-recorded';
 import {
   PRODUCT_EVENT_RECORDER,
   type ProductEventRecorder,
@@ -82,7 +83,8 @@ export class DeclareGift {
     signedByGuestId: string;
     amountCents: number;
     message: string | null | undefined;
-    ip: string;
+    /** O IP do cliente para o log de acesso; nulo sem um IP válido (decisões 452 e 453). */
+    ip: string | null;
     now: Date;
   }): Promise<PartyDeclaration> {
     const preview = await this.sessions.preview({
@@ -155,17 +157,21 @@ export class DeclareGift {
               occurredAt: now,
             }),
           );
-        this.afterCommit.schedule(() =>
-          this.ipLog.record({
-            entry: {
-              action: 'gift.declared',
-              ip,
-              occurredAt: now,
-              actorKind: 'party',
-              partyId,
-            },
-          }),
-        );
+        if (ip) {
+          this.afterCommit.schedule(() =>
+            this.ipLog.record({
+              entry: {
+                action: 'gift.declared',
+                ip,
+                occurredAt: now,
+                actorKind: 'party',
+                partyId,
+              },
+            }),
+          );
+        } else {
+          warnAccessIpNotRecorded({ route: 'POST /v1/sites/{slug}/gifts/{giftId}/declarations' });
+        }
         return declaration;
       },
     });

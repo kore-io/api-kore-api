@@ -59,6 +59,7 @@ import { toHttpError } from '@/modules/gifts/presentation/errors/gifts-http-erro
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
 import { Public } from '@/shared/http/public.decorator';
 import { SiteRoute } from '@/shared/http/site-route.decorator';
+import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 
 /** Conferido depois dos cabeçalhos, para o 404 sair com eles como os outros. */
 function requireGiftId({ giftId }: { giftId: string }): void {
@@ -100,7 +101,7 @@ export class PublicGiftsController {
       const gifts = await this.getPublicGifts.execute({
         slug: slug.toLowerCase(),
         cookies: (request.cookies ?? {}) as Record<string, string | undefined>,
-        ip: request.ip ?? 'unknown',
+        ip: rateLimitIp(request),
         now: this.clock.now(),
       });
       if (gifts.staleCookie) clearPartyCookie({ response, name: gifts.staleCookie });
@@ -184,7 +185,7 @@ export class PublicGiftsController {
         signedByGuestId: body.signedByGuestId.toLowerCase(),
         amountCents: body.amountCents,
         message: body.message,
-        ip: request.ip ?? 'unknown',
+        ip: request.ip ?? null,
         now: this.clock.now(),
       });
       return GiftDeclarationResponse.from({ declaration });

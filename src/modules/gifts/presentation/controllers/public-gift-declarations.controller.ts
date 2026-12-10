@@ -23,6 +23,7 @@ import {
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
 import { Public } from '@/shared/http/public.decorator';
 import { SiteRoute } from '@/shared/http/site-route.decorator';
+import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 
 /** O Desfazer de um presente informado, no site do casal (F7). */
 @ApiTags('sites')
@@ -62,7 +63,7 @@ export class PublicGiftDeclarationsController {
         slug: slug.toLowerCase(),
         cookies: (request.cookies ?? {}) as Record<string, string | undefined>,
         declarationId: declarationId.toLowerCase(),
-        ip: request.ip ?? 'unknown',
+        ip: rateLimitIp(request),
         now: this.clock.now(),
       });
     } catch (error) {
