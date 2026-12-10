@@ -3,6 +3,7 @@ import { WeddingAuthorization } from '@/modules/access/application/services/wedd
 import {
   CHECK_IN_STORE,
   type CheckInPartyRow,
+  type CheckInScore,
   type CheckInSearchRow,
   type CheckInStore,
 } from '@/modules/event-day/application/ports/check-in-store.port';
@@ -11,12 +12,17 @@ import {
   type SeatingStore,
 } from '@/modules/event-day/application/ports/seating-store.port';
 import {
+  CHECK_IN_LIST_PAGE,
   CHECK_IN_SEARCH_LIMIT,
   checkInState,
+  decodeListCursor,
+  encodeListCursor,
   searchPattern,
+  type CheckInListKind,
   type CheckInState,
 } from '@/modules/event-day/domain/check-in';
 import {
+  CheckInCursorInvalidError,
   CheckInPartyNotFoundError,
   CheckInQrInvalidError,
   CheckInRateLimitedError,
@@ -166,5 +172,65 @@ export class ListCheckInTables {
     return (await this.seating.tables({ weddingId }))
       .map(({ id, name, seats }) => ({ id, name, seats, occupied: occupancy.get(id) ?? 0 }))
       .sort((a, b) => compareNames(a.name, b.name));
+  }
+}
+
+export interface CheckInBoard extends CheckInState, CheckInScore {
+  slug: string | null;
+}
+
+/** O estado e o placar, que o app consulta de tempos em tempos (RN10). */
+@Injectable()
+export class GetCheckInBoard {
+  constructor(
+    private readonly authorization: WeddingAuthorization,
+    @Inject(CHECK_IN_STORE) private readonly store: CheckInStore,
+    private readonly support: SupportContext,
+  ) {}
+
+  async execute({ userId, weddingId, now }: Reader & { now: Date }): Promise<CheckInBoard> {
+    await this.authorization.requireEventDay({ userId, weddingId, action: 'view_event_day' });
+    const { slug, ...wedding } = await this.store.wedding({ weddingId });
+    const state = checkInState({
+      wedding,
+      support: this.support.forWedding(weddingId) !== undefined,
+      now,
+    });
+    return { slug, ...state, ...(await this.store.score({ weddingId })) };
+  }
+}
+
+/** "Chegaram" e "faltam", com cursor (RN10). */
+@Injectable()
+export class ListCheckInGuests {
+  constructor(
+    private readonly authorization: WeddingAuthorization,
+    @Inject(CHECK_IN_STORE) private readonly store: CheckInStore,
+  ) {}
+
+  async execute({
+    userId,
+    weddingId,
+    kind,
+    cursor,
+  }: Reader & { kind: CheckInListKind; cursor?: string }): Promise<{
+    rows: CheckInSearchRow[];
+    nextCursor: string | null;
+  }> {
+    await this.authorization.requireEventDay({ userId, weddingId, action: 'view_event_day' });
+    const after = cursor === undefined ? null : decodeListCursor({ cursor, kind });
+    if (cursor !== undefined && !after) throw new CheckInCursorInvalidError();
+    const found = await this.store.list({
+      weddingId,
+      kind,
+      after,
+      limit: CHECK_IN_LIST_PAGE + 1,
+    });
+    const page = found.slice(0, CHECK_IN_LIST_PAGE);
+    const last = page.at(-1);
+    return {
+      rows: page.map(({ person }) => person),
+      nextCursor: found.length > page.length && last ? encodeListCursor(last.key) : null,
+    };
   }
 }

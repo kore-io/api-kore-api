@@ -12,9 +12,12 @@ import {
   Post,
   Put,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { createHash } from 'node:crypto';
 import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
 import {
   ActionNotAllowedErrorBody,
@@ -29,7 +32,9 @@ import {
   UndoCheckIn,
 } from '@/modules/event-day/application/check-in/arrivals.use-cases';
 import {
+  GetCheckInBoard,
   GetCheckInParty,
+  ListCheckInGuests,
   ListCheckInTables,
   LookupCheckInQr,
   SearchCheckIn,
@@ -42,6 +47,9 @@ import {
   CheckInArrivalResponse,
   CheckInArrivalsBody,
   CheckInArrivalsResponse,
+  CheckInBoardResponse,
+  CheckInListQuery,
+  CheckInListResponse,
   CheckInLookupBody,
   CheckInLookupResponse,
   CheckInPartyResponse,
@@ -95,7 +103,56 @@ export class CheckInController {
     private readonly checkInGuest: CheckInGuest,
     private readonly undoCheckIn: UndoCheckIn,
     private readonly checkInGuests: CheckInGuests,
+    private readonly getBoard: GetCheckInBoard,
+    private readonly listGuests: ListCheckInGuests,
   ) {}
+
+  /**
+   * O estado e o placar (RN10), consultado de tempos em tempos: com o
+   * `If-None-Match` da resposta anterior, 304 quando nada mudou. O `ETag` cobre
+   * a revisão e o estado, para a janela que abre ou fecha não virar 304.
+   */
+  @Get('check-in')
+  @EventStaffRoute('allowed')
+  @Header('Cache-Control', 'private, no-cache')
+  @ApiResponse({ status: 304, description: 'Nada mudou desde o ETag enviado.' })
+  @ApiErrorResponses(...commonErrors({ session: true }), ...READ_ERRORS)
+  board(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('weddingId') weddingId: string,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<CheckInBoardResponse> {
+    return answer(async () => {
+      const board = CheckInBoardResponse.from({
+        board: await this.getBoard.execute({ userId: session.userId, weddingId, now: new Date() }),
+      });
+      // O Express compara com o If-None-Match e responde o 304.
+      const digest = createHash('sha256').update(JSON.stringify(board)).digest('base64url');
+      response.setHeader('ETag', `W/"${digest}"`);
+      return board;
+    });
+  }
+
+  /** Quem chegou e quem falta, de 50 em 50 (RN10). */
+  @Get('check-in/lists')
+  @EventStaffRoute('allowed')
+  @Header('Cache-Control', 'no-store')
+  @ApiErrorResponses(...commonErrors({ validated: true, session: true }), ...READ_ERRORS)
+  lists(
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('weddingId') weddingId: string,
+    @Query() query: CheckInListQuery,
+  ): Promise<CheckInListResponse> {
+    return answer(async () => {
+      const { rows, nextCursor } = await this.listGuests.execute({
+        userId: session.userId,
+        weddingId,
+        kind: query.kind,
+        cursor: query.cursor,
+      });
+      return { ...CheckInSearchResponse.from({ rows }), nextCursor };
+    });
+  }
 
   /** Resolve o QR do convite; não grava (RN06). 60 por minuto, com a busca. */
   @Post('check-in/lookup')

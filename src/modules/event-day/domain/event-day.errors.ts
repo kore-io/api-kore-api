@@ -52,3 +52,10 @@ export class CheckInRateLimitedError extends Error {
     this.name = 'CheckInRateLimitedError';
   }
 }
+
+export class CheckInCursorInvalidError extends Error {
+  constructor() {
+    super('O cursor não vale.');
+    this.name = 'CheckInCursorInvalidError';
+  }
+}

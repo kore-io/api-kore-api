@@ -12,7 +12,9 @@ import {
 } from './application/check-in/arrivals.use-cases';
 import {
   CheckInParties,
+  GetCheckInBoard,
   GetCheckInParty,
+  ListCheckInGuests,
   ListCheckInTables,
   LookupCheckInQr,
   SearchCheckIn,
@@ -57,6 +59,8 @@ import { SeatingController } from './presentation/controllers/seating.controller
     GetCheckInParty,
     SearchCheckIn,
     ListCheckInTables,
+    GetCheckInBoard,
+    ListCheckInGuests,
     ArrivalWrites,
     CheckInGuest,
     UndoCheckIn,

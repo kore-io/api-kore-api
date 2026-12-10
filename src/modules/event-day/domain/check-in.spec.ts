@@ -1,4 +1,11 @@
-import { checkInState, searchPattern, type CheckInWedding } from './check-in';
+import {
+  checkInState,
+  decodeListCursor,
+  encodeListCursor,
+  searchPattern,
+  type CheckInListKey,
+  type CheckInWedding,
+} from './check-in';
 
 // Casamento em 14/11/2026 em São Paulo: janela de 13/11 00:00 a 15/11 12:00.
 const published: CheckInWedding = {
@@ -67,5 +74,32 @@ describe('checkInState', () => {
 describe('searchPattern (RN08)', () => {
   it('trata %, _ e \\ digitados como texto', () => {
     expect(searchPattern('a%b_c\\')).toBe('%a\\%b\\_c\\\\%');
+  });
+});
+
+describe('o cursor das listas (RN10)', () => {
+  const guestId = '01890000-0000-7000-8000-000000000001';
+  const partyId = '01890000-0000-7000-8000-000000000002';
+  const at = new Date('2026-11-14T20:10:00.123Z');
+  const keys: CheckInListKey[] = [
+    { kind: 'arrived', checkedInAt: at, guestId },
+    { kind: 'missing', partyKey: 'familia "moreira" | 1', partyId, joinedAt: at, guestId },
+  ];
+
+  it.each(keys)('vai e volta ($kind)', (key) => {
+    expect(decodeListCursor({ cursor: encodeListCursor(key), kind: key.kind })).toEqual(key);
+  });
+
+  const raw = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  it.each([
+    ['lixo', 'abc'],
+    ['da outra lista', encodeListCursor(keys[1])],
+    ['sem os campos', raw(['arrived'])],
+    ['com data torta', raw(['arrived', 'ontem', guestId])],
+    ['com id torto', raw(['arrived', at.toISOString(), '1'])],
+    ['com número', raw(['arrived', 1, 2])],
+    ['que não é lista', raw({ kind: 'arrived' })],
+  ])('recusa o cursor %s', (_, cursor) => {
+    expect(decodeListCursor({ cursor, kind: 'arrived' })).toBeNull();
   });
 });
