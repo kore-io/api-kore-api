@@ -35,3 +35,17 @@ export class GuestDeclinedErrorBody {
   @ApiProperty({ enum: ['GUEST_DECLINED'] }) error: 'GUEST_DECLINED';
   @ApiProperty() message: string;
 }
+
+export class CheckInQrInvalidErrorBody {
+  static readonly status = 404;
+  @ApiProperty({ enum: [404] }) statusCode: 404;
+  @ApiProperty({ enum: ['CHECK_IN_QR_INVALID'] }) error: 'CHECK_IN_QR_INVALID';
+  @ApiProperty() message: string;
+}
+
+export class CheckInClosedErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['CHECK_IN_CLOSED'] }) error: 'CHECK_IN_CLOSED';
+  @ApiProperty() message: string;
+}

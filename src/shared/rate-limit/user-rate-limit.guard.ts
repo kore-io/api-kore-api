@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { InjectThrottlerStorage, type ThrottlerStorage } from '@nestjs/throttler';
 import {
+  CHECK_IN_READ_THROTTLER,
+  CHECK_IN_READS_PER_MINUTE,
   GUEST_IMPORT_PER_MINUTE,
   GUEST_IMPORT_THROTTLER,
   PLANNER_WEDDING_THROTTLER,
@@ -123,6 +125,17 @@ export class PixPreviewRateLimitGuard extends UserRateLimitGuard {
   protected readonly throttler = PIX_PREVIEW_THROTTLER;
   protected readonly perMinute = PIX_PREVIEWS_PER_HOUR;
   protected override readonly windowMs = 60 * 60_000;
+
+  constructor(@InjectThrottlerStorage() storage: ThrottlerStorage) {
+    super(storage);
+  }
+}
+
+/** O QR e a busca do Check-in (RN06), somados. */
+@Injectable()
+export class CheckInReadRateLimitGuard extends UserRateLimitGuard {
+  protected readonly throttler = CHECK_IN_READ_THROTTLER;
+  protected readonly perMinute = CHECK_IN_READS_PER_MINUTE;
 
   constructor(@InjectThrottlerStorage() storage: ThrottlerStorage) {
     super(storage);

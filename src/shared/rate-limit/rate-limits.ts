@@ -132,3 +132,13 @@ export const GIFT_WITHDRAWALS_PER_MINUTE = 20;
  */
 export const EVENT_STAFF_INVITATION_THROTTLER = 'event_staff_invitation';
 export const EVENT_STAFF_INVITATION_FAILURES_PER_MINUTE = 20;
+
+/**
+ * Check-in (RN06; decisões 406(5) e 407(4)): 60 por minuto por usuário, somados
+ * entre o QR e a busca, e 20 QR que não valem por minuto por IP. O placar fica
+ * no limite geral.
+ */
+export const CHECK_IN_READ_THROTTLER = 'check_in_read';
+export const CHECK_IN_READS_PER_MINUTE = 60;
+export const CHECK_IN_QR_THROTTLER = 'check_in_qr';
+export const CHECK_IN_QR_FAILURES_PER_MINUTE = 20;

@@ -12,6 +12,7 @@ import {
   type WeddingWriteState,
 } from '@/modules/access/application/ports/wedding-write-state.port';
 import { ALLOW_WHEN_BLOCKED } from '@/modules/access/presentation/http/decorators/allow-when-blocked.decorator';
+import { READ_ONLY_ROUTE } from '@/modules/access/presentation/http/decorators/read-only-route.decorator';
 import type { AuthenticatedRequest } from '@/modules/access/presentation/http/authenticated-request';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -22,7 +23,7 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * com a exclusão agendada, `409 WEDDING_DELETION_SCHEDULED` (Retenção RN05).
  * Roda depois do SessionGuard e **antes da validação do corpo**, então nenhuma
  * rota com `weddingId` escapa. A leitura, o Exportar e as exceções marcadas
- * com `@AllowWhenBlocked()` passam (RN03).
+ * com `@AllowWhenBlocked()` ou `@ReadOnlyRoute()` passam (RN03).
  */
 @Injectable()
 export class WeddingWriteGuard implements CanActivate {
@@ -37,13 +38,9 @@ export class WeddingWriteGuard implements CanActivate {
     if (READ_METHODS.has(request.method)) return true;
     const weddingId = (request.params as Record<string, string | undefined>).weddingId;
     if (!weddingId || !request.auth) return true;
-    if (
-      this.reflector.getAllAndOverride<boolean>(ALLOW_WHEN_BLOCKED, [
-        context.getHandler(),
-        context.getClass(),
-      ])
-    )
-      return true;
+    const marked = (key: string) =>
+      this.reflector.getAllAndOverride<boolean>(key, [context.getHandler(), context.getClass()]);
+    if (marked(ALLOW_WHEN_BLOCKED) || marked(READ_ONLY_ROUTE)) return true;
     const block = await this.state.blockOf({ userId: request.auth.userId, weddingId });
     if (block === 'blocked')
       throw new ForbiddenException({
