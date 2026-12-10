@@ -1,9 +1,13 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { SAMPLE_PAYMENTS } from '@/cli/seed/sample-commerce';
 import { SAMPLE_EMAIL_DOMAIN } from '@/cli/seed/sample-data';
-import { seedSampleData, type SeedPixKeyTools } from '@/cli/seed/seed-sample-data';
-import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
-import { PIX_KEY_HASHER, type PixKeyHasher } from '@/shared/crypto/application/pix-key-hasher.port';
+import { SAMPLE_SUPPORT_ALERT } from '@/cli/seed/sample-situations';
+import { seedSampleData } from '@/cli/seed/seed-sample-data';
+import type { SeedCrypto } from '@/cli/seed/seed-crypto';
+import { FIELD_CIPHER } from '@/shared/crypto/application/field-cipher.port';
+import { PIX_KEY_HASHER } from '@/shared/crypto/application/pix-key-hasher.port';
+import { TAX_ID_HASHER } from '@/shared/crypto/application/tax-id-hasher.port';
 import { parseBrCode } from '@/shared/kernel/pix/br-code';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
@@ -15,36 +19,64 @@ const SAMPLE_SLUGS = ['ana-e-marcos', 'juliana-e-tiago', 'bianca-e-henrique', 'f
 describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
   let app: INestApplication;
   let db: BackofficePrismaService;
+  let crypto: SeedCrypto;
   const appUrl = 'http://localhost:5173';
 
   beforeAll(async () => {
     app = await createTestApp();
     db = app.get(BackofficePrismaService);
+    crypto = {
+      cipher: app.get(FIELD_CIPHER),
+      taxIdHasher: app.get(TAX_ID_HASHER),
+      pixKeyHasher: app.get(PIX_KEY_HASHER),
+    };
   });
 
   afterAll(async () => {
     await app?.close();
   });
 
-  // A mesma cifra e o mesmo hash da API, para a chave de exemplo abrir como a de verdade.
-  const pixKeyTools = (): SeedPixKeyTools => ({
-    encrypt: ({ plaintext, weddingId }) =>
-      app.get<FieldCipher>(FIELD_CIPHER).encrypt({
-        plaintext,
-        context: { table: 'pix_keys', column: 'key_encrypted', weddingId },
-      }),
-    hash: ({ type, key }) => app.get<PixKeyHasher>(PIX_KEY_HASHER).digest({ type, key }),
-  });
   const run = () =>
     seedSampleData({
       db,
       termsVersion: '2026-09',
       appEnv: 'test',
       appUrl,
+      crypto,
       now: new Date(),
-      pixKeyTools: pixKeyTools(),
     });
+  const sampleReferrers = { user: { email: { endsWith: `@${SAMPLE_EMAIL_DOMAIN}` } } };
+  /** Os alertas de exemplo apontam para o indicador (sem FK) e para o ajuste do Admin. */
+  const sampleAlertEntityIds = async () => [
+    ...(await db.referrer.findMany({ where: sampleReferrers, select: { id: true } })).map(
+      ({ id }) => id,
+    ),
+    ...(
+      await db.commissionAdjustment.findMany({
+        where: { referrer: sampleReferrers },
+        select: { id: true },
+      })
+    ).map(({ id }) => id),
+  ];
   const sampleWeddings = { createdBy: { email: { endsWith: `@${SAMPLE_EMAIL_DOMAIN}` } } };
+  /**
+   * A cortesia em vigor de Ana e Marcos: parte do fim do pagamento e leva à data de saída do ar
+   * de hoje. Não é a de criação mais nova: os casos que rodam o seed dias depois gravam outras,
+   * no futuro, e elas ficam (courtesy_extensions só recebe INSERT).
+   */
+  const currentCourtesy = async () => {
+    const ana = await db.wedding.findUniqueOrThrow({
+      where: { slug: 'ana-e-marcos' },
+      include: { payments: { where: { kind: 'publication' } } },
+    });
+    return db.courtesyExtension.findFirstOrThrow({
+      where: {
+        weddingId: ana.id,
+        previousEndDate: ana.payments[0].periodEnd,
+        newEndDate: ana.endDate!,
+      },
+    });
+  };
 
   it('decisão 181 - rodar duas vezes deixa o mesmo estado (idempotente), com os mesmos links em local e test', async () => {
     const first = await run();
@@ -62,6 +94,12 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
           planner: { referrer: { user: { email: { endsWith: `@${SAMPLE_EMAIL_DOMAIN}` } } } },
         },
       }),
+      payments: await db.payment.count({ where: { wedding: sampleWeddings } }),
+      commissions: await db.commission.count({ where: { wedding: sampleWeddings } }),
+      payouts: await db.payout.count({ where: { referrer: sampleReferrers } }),
+      adjustments: await db.commissionAdjustment.count({ where: { referrer: sampleReferrers } }),
+      pixKeys: await db.referrerPixKey.count({ where: { referrer: sampleReferrers } }),
+      alerts: await db.alert.count({ where: { entityId: { in: await sampleAlertEntityIds() } } }),
       pendingInvitations: await db.accessInvitation.count({
         where: {
           wedding: sampleWeddings,
@@ -81,6 +119,15 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     expect(before.weddings).toBe(14);
     expect(before.pendingInvitations).toBe(5);
     expect(before.plannerTemplates).toBe(4);
+    expect(before).toMatchObject({
+      payments: 11,
+      commissions: 8,
+      payouts: 4,
+      pixKeys: 5,
+      alerts: 2,
+    });
+    // O ajuste do repasse pedido e, conforme o prazo do casamento no dia, o que completa o retido.
+    expect(before.adjustments).toBeGreaterThanOrEqual(1);
     expect(first.every(({ url }) => url.startsWith(`${appUrl}/convite/seed-`))).toBe(true);
   });
 
@@ -291,8 +338,8 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         termsVersion: '2026-09',
         appEnv: 'test',
         appUrl,
+        crypto: null,
         now: new Date(),
-        pixKeyTools: null,
       });
       expect(await counts(wedding.id)).toEqual({ sections: 1, keys: 1, gifts: 4, declared: 23 });
     });
@@ -488,7 +535,14 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
 
   it('decisão 181 - em homologação, tokens aleatórios a cada execução, e o anterior deixa de valer', async () => {
     const homolog = () =>
-      seedSampleData({ db, termsVersion: '2026-09', appEnv: 'homolog', appUrl, now: new Date() });
+      seedSampleData({
+        db,
+        termsVersion: '2026-09',
+        appEnv: 'homolog',
+        appUrl,
+        crypto,
+        now: new Date(),
+      });
     const tokenOf = (url: string) => new URL(url).pathname.split('/').pop() ?? '';
 
     const first = await homolog();
@@ -548,6 +602,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
             termsVersion: '2026-09',
             appEnv: 'homolog',
             appUrl,
+            crypto,
             now: new Date(),
           }),
         ).rejects.toThrow(/lucas-andrade.*não é de exemplo/);
@@ -560,6 +615,469 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     });
   });
 
+  describe('DoD da F3 (decisão 440(2)) - cobrança e repasse de exemplo', () => {
+    const referrerOf = (email: string) =>
+      db.referrer.findFirstOrThrow({
+        where: { user: { email: `${email}@${SAMPLE_EMAIL_DOMAIN}` } },
+      });
+    const commissionOf = (slug: string) =>
+      db.commission.findFirstOrThrow({
+        where: { wedding: { slug } },
+        include: { payment: true, payout: true },
+      });
+
+    it('Comissões RN01 a RN04 - cada pagamento aplicado tem a comissão do jeito do exemplo: paga, no repasse pedido, bloqueada pelo casamento, a liberar e bloqueada por autoindicação', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+
+      const paid = await commissionOf('ana-e-marcos');
+      expect(paid).toMatchObject({
+        status: 'paid',
+        baseAmountCents: paid.payment.amountCents,
+        amountCents: Math.floor((paid.payment.amountCents * juliana.ratePercent + 50) / 100),
+        ratePercent: juliana.ratePercent,
+        paidAt: expect.any(Date),
+        payment: { status: 'paid', installments: 2, cardLast4: '4821' },
+        payout: { status: 'paid', paidByUserId: expect.any(String) },
+      });
+      expect(paid.payout?.amountCents).toBe(paid.amountCents);
+      expect(await commissionOf('sofia-e-matheus')).toMatchObject({
+        status: 'available',
+        payout: { status: 'requested' },
+      });
+      // O casamento de Paula e Diego é o bloqueado de exemplo (decisão 444).
+      expect(await commissionOf('paula-e-diego')).toMatchObject({
+        status: 'blocked',
+        blockReason: 'wedding_blocked',
+        payoutId: null,
+      });
+      const pending = await commissionOf('bianca-e-henrique');
+      expect(pending).toMatchObject({ status: 'pending', payoutId: null });
+      expect(pending.availableAt.getTime()).toBeGreaterThan(Date.now());
+      expect(await commissionOf('natalia-e-vinicius')).toMatchObject({
+        status: 'blocked',
+        blockReason: 'self_referral',
+      });
+    });
+
+    it('Publicar e pagar - o pagamento de exemplo é a publicação: pago no dia em que o site subiu e com o período até a data de saída do ar do casamento', async () => {
+      await run();
+
+      const payments = await db.payment.findMany({
+        where: {
+          wedding: sampleWeddings,
+          idempotencyKey: { in: SAMPLE_PAYMENTS.map(({ idempotencyKey }) => idempotencyKey) },
+        },
+        include: { wedding: true },
+      });
+      expect(payments).toHaveLength(5);
+      // A cortesia de Ana e Marcos estende a data depois do pagamento (decisão 444).
+      const courtesy = await currentCourtesy();
+      for (const payment of payments) {
+        const end =
+          payment.wedding.slug === 'ana-e-marcos'
+            ? courtesy.previousEndDate
+            : payment.wedding.endDate;
+        expect(payment.periodEnd).toEqual(end);
+        expect(payment.periodEnd).toEqual(
+          payment.wedding.slug === 'ana-e-marcos' ? end : payment.wedding.paidThrough,
+        );
+        expect(payment.paidAt?.getTime()).toBe(payment.wedding.publishedAt?.getTime());
+        expect(payment.periodEnd.getTime()).toBeGreaterThan(payment.periodStart.getTime());
+      }
+    });
+
+    it('decisões 290 e 442 - rodar o seed 30 dias depois renova o pagamento e o ciclo de vida juntos: Sofia e Matheus segue em carência e a data do pagamento segue a do casamento', async () => {
+      await run();
+      const later = new Date(Date.now() + 30 * 24 * 3_600_000);
+
+      try {
+        await seedSampleData({
+          db,
+          termsVersion: '2026-09',
+          appEnv: 'test',
+          appUrl,
+          crypto,
+          now: later,
+        });
+
+        const sofia = await db.wedding.findUniqueOrThrow({
+          where: { slug: 'sofia-e-matheus' },
+          include: { payments: true },
+        });
+        expect(sofia.status).toBe('grace');
+        expect(sofia.graceUntil!.getTime()).toBeGreaterThan(later.getTime());
+        expect(sofia.payments).toHaveLength(1);
+        expect(sofia.payments[0]).toMatchObject({ periodEnd: sofia.endDate, status: 'paid' });
+        expect(sofia.payments[0]?.paidAt?.getTime()).toBe(sofia.publishedAt?.getTime());
+        expect(await db.payment.count({ where: { wedding: sampleWeddings } })).toBe(11);
+        expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(8);
+      } finally {
+        await run();
+      }
+    });
+
+    it('decisão 442 - Juliana trocou a chave Pix de exemplo: o seed volta, apaga a chave nova e regrava as de exemplo', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+      await db.referrerPixKey.updateMany({
+        where: { referrerId: juliana.id, status: 'active' },
+        data: { status: 'canceled', canceledAt: new Date() },
+      });
+      await db.referrerPixKey.create({
+        data: {
+          referrerId: juliana.id,
+          keyType: 'random',
+          keyEncrypted: 'x',
+          keyHash: 'trocada-por-alguem',
+          keyMasked: 'x***',
+          status: 'active',
+          confirmedAt: new Date(),
+          activeFrom: new Date(),
+        },
+      });
+
+      await run();
+
+      expect(await db.referrerPixKey.count({ where: { referrerId: juliana.id } })).toBe(1);
+      expect(
+        await db.referrerPixKey.count({ where: { referrerId: juliana.id, status: 'active' } }),
+      ).toBe(1);
+      expect(await db.payout.count({ where: { referrerId: juliana.id } })).toBe(3);
+    });
+
+    it('decisão 442 - Juliana pediu outro repasse com a chave de exemplo: o seed volta e deixa só os repasses de exemplo', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+      const key = await db.referrerPixKey.findFirstOrThrow({
+        where: { referrerId: juliana.id, status: 'active' },
+      });
+      await db.payout.create({
+        data: {
+          referrerId: juliana.id,
+          amountCents: 5_000,
+          status: 'paid',
+          pixKeyId: key.id,
+          pixKeyMasked: key.keyMasked,
+          externalRef: 'usado-por-alguem',
+          idempotencyKey: '0197c8a0-5eed-7000-8000-0000000000f1',
+          requestedAt: new Date(Date.now() - 3_600_000),
+          paidAt: new Date(),
+        },
+      });
+
+      await run();
+
+      expect(await db.payout.count({ where: { referrerId: juliana.id } })).toBe(3);
+      expect(await db.payout.count({ where: { externalRef: 'usado-por-alguem' } })).toBe(0);
+    });
+
+    it('decisão 442 - um ajuste de estorno numa comissão de exemplo: o seed volta e apaga o ajuste antes da comissão', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+      const commission = await db.commission.findFirstOrThrow({
+        where: { referrerId: juliana.id, status: 'paid' },
+      });
+      await db.commissionAdjustment.create({
+        data: {
+          referrerId: juliana.id,
+          commissionId: commission.id,
+          amountCents: -1_000,
+          reason: 'chargeback',
+          note: 'estorno lançado por alguém',
+        },
+      });
+
+      await run();
+
+      expect(
+        await db.commissionAdjustment.count({ where: { note: 'estorno lançado por alguém' } }),
+      ).toBe(0);
+      expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(8);
+    });
+
+    it('decisão 444 - as situações da cobrança: pagamento no prazo de desistir, extensão, reembolso pedido e concluído, contestação, casamento bloqueado, cortesia, repasse retido e recusado, suporte e o alerta dele', async () => {
+      await run();
+      const day = 24 * 3_600_000;
+      const payment = (slug: string, kind: 'publication' | 'extension' = 'publication') =>
+        db.payment.findFirstOrThrow({
+          where: { wedding: { slug }, kind },
+          include: { wedding: true, commission: true },
+        });
+
+      const window = await payment('mariana-e-lucas');
+      expect(window.status).toBe('paid');
+      expect(Date.now() - window.paidAt!.getTime()).toBeLessThan(7 * day);
+
+      const extension = await payment('bruna-e-thiago', 'extension');
+      expect(extension).toMatchObject({ status: 'paid', monthsCovered: 3 });
+      expect(extension.previousEndDate).not.toBeNull();
+      expect(extension.periodStart).toEqual(extension.previousEndDate);
+      expect(extension.wedding.endDate).toEqual(extension.periodEnd);
+      expect(extension.wedding.paidThrough).toEqual(extension.periodEnd);
+
+      const disputed = await payment('larissa-e-pedro');
+      expect(disputed).toMatchObject({
+        status: 'disputed',
+        disputedAt: expect.any(Date),
+        disputeDeadline: expect.any(Date),
+        commission: { status: 'held' },
+      });
+      expect(disputed.disputeDeadline!.getTime()).toBeGreaterThan(Date.now());
+      expect(
+        await db.alert.count({
+          where: { type: 'payment_disputed', entityId: disputed.id, status: 'open' },
+        }),
+      ).toBe(1);
+
+      expect(await payment('beatriz-e-henrique')).toMatchObject({
+        status: 'refunded',
+        refundOrigin: 'couple',
+        refundedAt: expect.any(Date),
+        commission: { status: 'reversed', reversedAt: expect.any(Date) },
+      });
+      expect(await payment('gabriela-e-rafael')).toMatchObject({
+        status: 'refund_requested',
+        refundRequestedAt: expect.any(Date),
+        refundedAt: null,
+        commission: { status: 'held' },
+      });
+
+      const blocked = await db.wedding.findUniqueOrThrow({ where: { slug: 'paula-e-diego' } });
+      expect(blocked.blockedAt).not.toBeNull();
+      expect(blocked.blockedByUserId).not.toBeNull();
+
+      const courtesy = await currentCourtesy();
+      expect(courtesy.periodStart).toEqual(courtesy.previousEndDate);
+
+      const lucas = await referrerOf('lucas.andrade');
+      const juliana = await referrerOf('juliana.prado');
+      expect(
+        await db.payout.findFirstOrThrow({
+          where: { referrerId: lucas.id },
+          include: { commissions: true },
+        }),
+      ).toMatchObject({
+        status: 'held',
+        holdReason: 'dispute',
+        commissions: [expect.objectContaining({ id: disputed.commission!.id })],
+      });
+      expect(
+        await db.payout.findFirstOrThrow({ where: { referrerId: juliana.id, status: 'rejected' } }),
+      ).toMatchObject({ rejectedAt: expect.any(Date), rejectReason: expect.any(String) });
+
+      const support = await db.user.findUniqueOrThrow({
+        where: { email: `sergio.matos@${SAMPLE_EMAIL_DOMAIN}` },
+      });
+      expect(support.platformRole).toBe('support');
+      const abuse = await db.alert.findFirstOrThrow({
+        where: { type: 'login_abuse', entityId: SAMPLE_SUPPORT_ALERT.entityId },
+      });
+      expect(
+        await db.applicationLog.count({
+          where: { action: 'login.code_failed', entityId: abuse.entityId },
+        }),
+      ).toBeGreaterThan(10);
+    });
+
+    it('decisão 442 - as situações seguem o dia: 60 dias depois o site sobe no dia do pagamento, a cortesia parte da data do pagamento e o recusado leva o saldo de então', async () => {
+      await run();
+      const later = new Date(Date.now() + 60 * 24 * 3_600_000);
+      try {
+        await seedSampleData({
+          db,
+          termsVersion: '2026-09',
+          appEnv: 'test',
+          appUrl,
+          crypto,
+          now: later,
+        });
+        for (const slug of ['mariana-e-lucas', 'bruna-e-thiago', 'larissa-e-pedro']) {
+          const wedding = await db.wedding.findUniqueOrThrow({
+            where: { slug },
+            include: { payments: { where: { kind: 'publication' } } },
+          });
+          expect(wedding.publishedAt?.getTime()).toBe(wedding.payments[0]?.paidAt?.getTime());
+        }
+        const ana = await db.wedding.findUniqueOrThrow({
+          where: { slug: 'ana-e-marcos' },
+          include: { payments: true, courtesyExtensions: { orderBy: { createdAt: 'desc' } } },
+        });
+        expect(ana.courtesyExtensions[0]?.previousEndDate).toEqual(ana.payments[0]?.periodEnd);
+        expect(ana.endDate).toEqual(ana.courtesyExtensions[0]?.newEndDate);
+
+        const juliana = await referrerOf('juliana.prado');
+        const rejected = await db.payout.findFirstOrThrow({
+          where: { referrerId: juliana.id, status: 'rejected' },
+        });
+        const balance = await db.commission.findMany({
+          where: { wedding: { slug: { in: ['sofia-e-matheus', 'paula-e-diego'] } } },
+        });
+        expect(rejected.amountCents).toBe(balance.reduce((sum, row) => sum + row.amountCents, 0));
+        for (const row of balance)
+          expect(row.availableAt.getTime()).toBeLessThan(rejected.requestedAt.getTime());
+      } finally {
+        await run();
+      }
+    });
+
+    it('Repasse RN04 - os dois pedidos de Juliana ficam a 30 dias ou mais um do outro, e o aberto vem depois de a comissão do pago liberar', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+
+      const [paid, open] = await Promise.all([
+        db.payout.findFirstOrThrow({
+          where: { referrerId: juliana.id, status: 'paid' },
+          include: { commissions: true },
+        }),
+        db.payout.findFirstOrThrow({ where: { referrerId: juliana.id, status: 'requested' } }),
+      ]);
+      expect(open.requestedAt.getTime() - paid.requestedAt.getTime()).toBeGreaterThanOrEqual(
+        30 * 24 * 3_600_000,
+      );
+      for (const commission of paid.commissions)
+        expect(commission.availableAt.getTime()).toBeLessThanOrEqual(paid.requestedAt.getTime());
+    });
+
+    it('decisão 244(5) - o alerta de trocas de Lucas bate com as chaves: 3 trocas confirmadas em 24 h, cada uma valendo 48 h depois, com a chave antiga ainda ativa', async () => {
+      await run();
+      const lucas = await referrerOf('lucas.andrade');
+
+      const keys = await db.referrerPixKey.findMany({ where: { referrerId: lucas.id } });
+      const changes = keys.filter(
+        ({ confirmedAt, activeFrom }) =>
+          confirmedAt && activeFrom && activeFrom.getTime() > confirmedAt.getTime(),
+      );
+      const confirmedTimes = changes.map(({ confirmedAt }) => confirmedAt?.getTime() ?? 0);
+      expect(changes).toHaveLength(3);
+      expect(Math.max(...confirmedTimes) - Math.min(...confirmedTimes)).toBeLessThan(
+        24 * 3_600_000,
+      );
+      expect(keys.filter(({ status }) => status === 'active')).toHaveLength(1);
+      expect(keys.filter(({ status }) => status === 'pending_activation')).toHaveLength(1);
+      const alert = await db.alert.findFirstOrThrow({
+        where: { type: 'pix_key_churn', entityId: lucas.id },
+      });
+      expect(alert.data).toEqual({ changes: changes.length });
+    });
+
+    it('B10-7 - o ajuste manual de exemplo passa de R$ 500, que é quando a API abre o alerta', async () => {
+      await run();
+
+      const adjustment = await db.commissionAdjustment.findFirstOrThrow({
+        where: { referrer: sampleReferrers, reason: 'manual' },
+      });
+      expect(adjustment.amountCents).toBeGreaterThan(50_000);
+    });
+
+    it('Repasse RN02 e RN03 - o CPF e a chave Pix de exemplo voltam ao decifrar, e só a máscara é de leitura', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+
+      expect(juliana).toMatchObject({ taxIdType: 'cpf', taxIdHashVersion: 1 });
+      expect(
+        await crypto.cipher.decrypt({
+          ciphertext: juliana.taxIdEncrypted ?? '',
+          context: { table: 'referrers', column: 'tax_id_encrypted' },
+        }),
+      ).toBe('73194620525');
+      expect(juliana.taxIdHash).toBe(crypto.taxIdHasher.digest({ taxId: '73194620525' }).hash);
+      const key = await db.referrerPixKey.findFirstOrThrow({
+        where: { referrerId: juliana.id, status: 'active' },
+      });
+      expect(key.keyMasked).toBe('jul***@exemplo.kore.local');
+      expect(
+        await crypto.cipher.decrypt({
+          ciphertext: key.keyEncrypted,
+          context: { table: 'referrer_pix_keys', column: 'key_encrypted' },
+        }),
+      ).toBe('juliana.prado@exemplo.kore.local');
+    });
+
+    it('Repasse RN04 - o repasse pedido soma a comissão e o ajuste do Admin, e os dois alertas de exemplo estão abertos', async () => {
+      await run();
+      const juliana = await referrerOf('juliana.prado');
+      const lucas = await referrerOf('lucas.andrade');
+
+      const open = await db.payout.findFirstOrThrow({
+        where: { referrerId: juliana.id, status: 'requested' },
+        include: { commissions: true, adjustments: true },
+      });
+      expect(open.amountCents).toBe(
+        open.commissions.reduce((sum, { amountCents }) => sum + amountCents, 0) +
+          open.adjustments.reduce((sum, { amountCents }) => sum + amountCents, 0),
+      );
+      expect(open.amountCents).toBeGreaterThanOrEqual(5_000);
+      expect(open.pixKeyMasked).toBe('jul***@exemplo.kore.local');
+      const alerts = await db.alert.findMany({
+        where: { entityId: { in: [lucas.id, open.adjustments[0]?.id ?? ''] } },
+      });
+      expect(alerts.map(({ type, status }) => `${type}:${status}`).sort()).toEqual([
+        'manual_adjustment:open',
+        'pix_key_churn:open',
+      ]);
+    });
+
+    it('RLS - Juliana lê pela API o repasse pago e o pedido, e as comissões dela, e nunca a chave inteira', async () => {
+      await run();
+      const juliana = await db.user.findUniqueOrThrow({
+        where: { email: `juliana.prado@${SAMPLE_EMAIL_DOMAIN}` },
+      });
+      const cookie = await openSession({ app, userId: juliana.id });
+
+      const payouts = await request(app.getHttpServer())
+        .get('/v1/me/referrer/payouts')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(JSON.stringify(payouts.body)).not.toContain('juliana.prado@');
+      expect(JSON.stringify(payouts.body)).toContain('jul***@exemplo.kore.local');
+      const commissions = await request(app.getHttpServer())
+        .get('/v1/me/referrer/commissions')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(JSON.stringify(commissions.body)).toContain('Ana & Marcos');
+    });
+  });
+
+  it('sem KMS no ambiente (crypto nulo), o seed grava o resto e pula a cobrança e o repasse de exemplo, sem tocar no que já existe', async () => {
+    await run();
+    // Só o que é do exemplo: outro arquivo grava no mesmo banco enquanto este roda.
+    const weddingIds = (
+      await db.wedding.findMany({ where: sampleWeddings, select: { id: true } })
+    ).map(({ id }) => id);
+    const alerts = {
+      OR: [
+        { weddingId: { in: weddingIds } },
+        { entityId: { in: [...(await sampleAlertEntityIds()), SAMPLE_SUPPORT_ALERT.entityId] } },
+      ],
+    };
+    const counts = () =>
+      Promise.all([
+        db.payment.count({ where: { wedding: sampleWeddings } }),
+        db.commission.count({ where: { wedding: sampleWeddings } }),
+        db.payout.count({ where: { referrer: sampleReferrers } }),
+        db.alert.count({ where: alerts }),
+      ]);
+    const before = await counts();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    try {
+      await seedSampleData({
+        db,
+        termsVersion: '2026-09',
+        appEnv: 'test',
+        appUrl,
+        crypto: null,
+        now: new Date(),
+      });
+
+      expect(await counts()).toEqual(before);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Sem KMS neste ambiente'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('decisão 181 - recusa produção', async () => {
     await expect(
       seedSampleData({
@@ -567,6 +1085,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         termsVersion: '2026-09',
         appEnv: 'production',
         appUrl,
+        crypto,
         now: new Date(),
       }),
     ).rejects.toThrow(/production/);

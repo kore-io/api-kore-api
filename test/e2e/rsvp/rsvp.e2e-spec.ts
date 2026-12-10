@@ -1,9 +1,13 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/providers/wedding-pseudonymizer';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
+import {
+  ACCESS_IP_LOG_WRITER,
+  type AccessIpLogWriter,
+} from '@/modules/logs/application/ports/access-ip-log-writer.port';
 import { NOTIFICATION_DISPATCHER } from '@/modules/notifications/application/ports/notification-dispatcher.port';
 import { createTestApp } from '../support/harness/create-test-app';
 import { RsvpSessions } from '@/modules/rsvp/application/responses/rsvp-sessions.service';
@@ -236,6 +240,45 @@ describe('Confirmar presença (banco real)', () => {
       where: { partyId: party.id, action: 'rsvp.answered' },
     });
     expect(ipLogs).toEqual([expect.objectContaining({ actorKind: 'party', ip: moreira.from })]);
+  });
+
+  // Pelo espião, e não contando as linhas: uma gravação que falha depois do
+  // commit é engolida, e a contagem daria zero do mesmo jeito.
+  it('RN12 e decisões 452 e 453 - o log de IP é gravado com IP válido; sem ele, a resposta é salva, o gravador nem é chamado e sai um aviso', async () => {
+    const record = jest.spyOn(
+      app.get<AccessIpLogWriter>(ACCESS_IP_LOG_WRITER, { strict: false }),
+      'record',
+    );
+    const warn = jest.spyOn(Logger.prototype, 'warn');
+    const notRecorded = () =>
+      warn.mock.calls.filter(([message]) => String(message).startsWith('access_ip_log'));
+    try {
+      const { slug, moreira, createParty } = await scenario();
+      const { body } = await answer(slug, moreira);
+
+      await put(slug, { ...moreira, from: 'not-an-ip' }, body).expect(200);
+
+      expect(record).not.toHaveBeenCalled();
+      // Só a rota e o motivo: nem o valor recebido, nem o grupo.
+      expect(notRecorded()).toEqual([
+        ['access_ip_log não gravado em PUT /v1/sites/{slug}/rsvp: sem IP válido.'],
+      ]);
+      const duarte = await createParty({
+        name: 'Família Duarte',
+        guests: [{ name: 'Rita Duarte', ageGroup: 'adult' }],
+      });
+      const [rita] = (await form(slug, duarte.cookie)).guests;
+      await put(slug, duarte, {
+        version: 1,
+        signedByGuestId: rita.id,
+        guests: [{ id: rita.id, status: 'confirmed' }],
+      }).expect(200);
+      expect(record).toHaveBeenCalledTimes(1);
+      expect(notRecorded()).toHaveLength(1);
+    } finally {
+      record.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   it('RN07 e decisão 217(5) - a primeira resposta do casamento grava o evento uma vez só', async () => {

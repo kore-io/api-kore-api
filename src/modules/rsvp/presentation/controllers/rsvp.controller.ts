@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
 import { Public } from '@/shared/http/public.decorator';
 import { SiteRoute } from '@/shared/http/site-route.decorator';
+import { rateLimitIp } from '@/shared/rate-limit/rate-limit-ip';
 import {
   SiteDraftErrorBody,
   SiteExpiredErrorBody,
@@ -103,7 +104,8 @@ export class RsvpController {
         version: body.version,
         signedByGuestId: body.signedByGuestId,
         answers: body.guests,
-        ip: request.ip ?? 'unknown',
+        ip: request.ip ?? null,
+        limitIp: rateLimitIp(request),
         now: new Date(),
       });
     } catch (error) {

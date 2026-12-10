@@ -82,11 +82,21 @@ export class PrismaBillingViewReader implements BillingViewReader {
           pixCopyPaste: true,
         },
       }),
-      // Os não aplicados (appliedAt nulo) não vêm (Pagamentos e arrependimento).
+      // O histórico (Pagamentos e arrependimento RN01; decisão 444(1)): os
+      // aplicados, o Pendente e o Não aprovado (só o cartão recusado). O
+      // canceled (Pix substituído ou vencido) e o recebido e não aplicado
+      // (appliedAt nulo, só o Admin vê) não vêm.
       db.payment.findMany({
-        where: { weddingId, appliedAt: { not: null } },
-        orderBy: { paidAt: 'desc' },
+        where: {
+          weddingId,
+          OR: [
+            { appliedAt: { not: null } },
+            { status: 'pending' },
+            { status: 'failed', method: 'card' },
+          ],
+        },
         select: {
+          createdAt: true,
           id: true,
           kind: true,
           periodStart: true,
@@ -119,14 +129,18 @@ export class PrismaBillingViewReader implements BillingViewReader {
             pixCopyPaste: pending.pixCopyPaste,
           }
         : null,
-      payments: applied.map((payment) => ({
-        ...payment,
-        refundableUntil: refundable.get(payment.id) ?? null,
-        disputeDeadline: payment.status === 'disputed' ? day(payment.disputeDeadline) : null,
-        periodStart: day(payment.periodStart) ?? '',
-        periodEnd: day(payment.periodEnd) ?? '',
-        previousEndDate: day(payment.previousEndDate),
-      })),
+      // Do mais novo ao mais antigo, pela data do pagamento ou, na tentativa que
+      // não foi paga, pela da criação.
+      payments: applied
+        .sort((a, b) => (b.paidAt ?? b.createdAt).getTime() - (a.paidAt ?? a.createdAt).getTime())
+        .map((payment) => ({
+          ...payment,
+          refundableUntil: refundable.get(payment.id) ?? null,
+          disputeDeadline: payment.status === 'disputed' ? day(payment.disputeDeadline) : null,
+          periodStart: day(payment.periodStart) ?? '',
+          periodEnd: day(payment.periodEnd) ?? '',
+          previousEndDate: day(payment.previousEndDate),
+        })),
       lastPayer: last
         ? { name: last.payerName, taxIdLast4: last.payerTaxIdLast4, taxIdHash: last.payerTaxIdHash }
         : null,

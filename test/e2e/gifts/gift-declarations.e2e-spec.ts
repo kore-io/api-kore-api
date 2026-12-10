@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { GIFT_CLOCK } from '@/modules/gifts/application/ports/gift-clock.port';
@@ -197,6 +197,26 @@ describe('Presentes informados pelo grupo (banco real)', () => {
 
   afterAll(async () => {
     await app?.close();
+  });
+
+  it('decisões 452 e 453 - sem IP válido no X-Forwarded-For, o presente é informado, o gravador do log de IP não é chamado e sai um aviso', async () => {
+    const record = jest.spyOn(
+      app.get<AccessIpLogWriter>(ACCESS_IP_LOG_WRITER, { strict: false }),
+      'record',
+    );
+    const warn = jest.spyOn(Logger.prototype, 'warn');
+    const scenario = await scenarioOf();
+
+    await declare(scenario, scenario.rocha, { from: 'not-an-ip' }).expect(201);
+
+    expect(record).not.toHaveBeenCalled();
+    expect(
+      warn.mock.calls.filter(([message]) => String(message).startsWith('access_ip_log')),
+    ).toEqual([
+      [
+        'access_ip_log não gravado em POST /v1/sites/{slug}/gifts/{giftId}/declarations: sem IP válido.',
+      ],
+    ]);
   });
 
   it('RN03, RN04 e RN14 - informar grava o aviso com o título; o acesso é registrado e o primeiro do casamento é medido uma vez, sem valor', async () => {

@@ -33,6 +33,8 @@ export interface BillingPaymentRow {
   method: 'pix' | 'card';
   installments: number;
   status: string;
+  /** Quando a tentativa foi criada: a data da linha que não foi paga (Pendente, Não aprovado). */
+  createdAt: Date;
   paidAt: Date | null;
   /**
    * O último instante para desistir (Pagamentos e arrependimento RN02), no fuso
