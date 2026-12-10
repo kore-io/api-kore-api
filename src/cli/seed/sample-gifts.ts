@@ -63,3 +63,22 @@ export const SAMPLE_DECLARATION_CYCLE = [
   { gift: 'lua-de-mel', amountCents: 50_000 },
   { gift: 'panelas', amountCents: 45_000 },
 ] as const;
+
+/**
+ * Além dos 23 ativos (decisão 455(8)): um oculto, para o filtro Ocultos, e um
+ * desfeito, que não aparece em lugar nenhum. Mais antigos que os ativos, sem
+ * mudar o total do Dashboard.
+ */
+export const SAMPLE_HIDDEN_DECLARATION = {
+  gift: 'panelas',
+  amountCents: 45_000,
+  daysAgo: 23,
+} as const;
+export const SAMPLE_WITHDRAWN_DECLARATION = {
+  gift: 'lua-de-mel',
+  amountCents: 10_000,
+  daysAgo: 24,
+} as const;
+
+/** O aviso agrupado e não lido na central das pessoas donas: os informados mais novos. */
+export const SAMPLE_NOTIFIED_DECLARATIONS = 3;

@@ -209,6 +209,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       const wedding = await db.wedding.findUnique({ where: { slug: 'ana-e-marcos' } });
       if (!wedding) return;
       await db.declaredGift.deleteMany({ where: { weddingId: wedding.id } });
+      await db.notification.deleteMany({ where: { weddingId: wedding.id, type: 'gift' } });
       await db.gift.deleteMany({ where: { weddingId: wedding.id } });
       await db.pixKey.deleteMany({ where: { weddingId: wedding.id } });
       await db.sectionContent.deleteMany({
@@ -227,7 +228,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       declared: await db.declaredGift.count({ where: { weddingId } }),
     });
 
-    it('Ana e Marcos ganham a seção ligada, a chave ativa, os 3 presentes (a Cafeteira encerrada), o fondue na lixeira e os 23 informados; rodar de novo deixa o mesmo estado', async () => {
+    it('Ana e Marcos ganham a seção ligada, a chave ativa, os 3 presentes (a Cafeteira encerrada), o fondue na lixeira e os 23 informados ativos, um oculto e um desfeito; rodar de novo deixa o mesmo estado', async () => {
       // A seção já existe, desligada (o Editor, ou o seed de antes): o seed a liga.
       const wedding = await anaWedding();
       await db.section.create({
@@ -245,7 +246,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       await run();
 
       expect(await counts(wedding.id)).toEqual(before);
-      expect(before).toEqual({ sections: 1, keys: 1, gifts: 4, declared: 23 });
+      expect(before).toEqual({ sections: 1, keys: 1, gifts: 4, declared: 25 });
       expect(
         await db.section.findFirstOrThrow({ where: { weddingId: wedding.id, type: 'gifts' } }),
       ).toMatchObject({ enabled: true, position: 8 });
@@ -284,8 +285,17 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         name: 'Família Rocha',
       });
       expect(await db.declaredGift.count({ where: { weddingId: wedding.id, message: null } })).toBe(
-        22,
+        24,
       );
+      const weddingId = wedding.id;
+      const active = { weddingId, hiddenAt: null, withdrawnAt: null };
+      expect(await db.declaredGift.count({ where: active })).toBe(23);
+      expect(await db.declaredGift.count({ where: { weddingId, hiddenAt: { not: null } } })).toBe(
+        1,
+      );
+      expect(
+        await db.declaredGift.count({ where: { weddingId, withdrawnAt: { not: null } } }),
+      ).toBe(1);
       expect(
         (await db.weddingStats.findUniqueOrThrow({ where: { weddingId: wedding.id } }))
           .firstGiftDeclaredAt,
@@ -309,6 +319,21 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         partyName: 'Família Rocha',
         amountCents: 50_000,
       });
+      const hidden = await api(`/v1/weddings/${wedding.id}/declared-gifts?hidden=true`).expect(200);
+      expect(hidden.body.data).toHaveLength(1);
+      // O aviso agrupado e não lido, e o e-mail já em dia (nada de exemplo sai).
+      const central = await api(`/v1/me/notifications?weddingId=${wedding.id}`).expect(200);
+      const notice = (
+        central.body.items as { type: string; count: number; payload: { name: string }[] }[]
+      ).find((item) => item.type === 'gift')!;
+      expect(notice.count).toBe(3);
+      expect(notice.payload.map((item) => item.name)).toContain('Família Rocha');
+      const state = await db.notificationEmailState.findUniqueOrThrow({
+        where: { userId_weddingId: { userId: ana.id, weddingId: wedding.id } },
+      });
+      expect(state.giftEmailedThrough!.toISOString()).toBe(
+        (declared.body.data[0] as { createdAt: string }).createdAt,
+      );
       const trash = await api(`/v1/weddings/${wedding.id}/trash`).expect(200);
       expect(JSON.stringify(trash.body)).toContain('Aparelho de fondue');
 
@@ -341,7 +366,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         crypto: null,
         now: new Date(),
       });
-      expect(await counts(wedding.id)).toEqual({ sections: 1, keys: 1, gifts: 4, declared: 23 });
+      expect(await counts(wedding.id)).toEqual({ sections: 1, keys: 1, gifts: 4, declared: 25 });
     });
   });
 

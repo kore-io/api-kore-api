@@ -30,7 +30,10 @@ import {
   SAMPLE_DECLARATIONS_BEFORE,
   SAMPLE_GIFTS,
   SAMPLE_GIFTS_WEDDING,
+  SAMPLE_HIDDEN_DECLARATION,
   SAMPLE_LAST_DECLARATION,
+  SAMPLE_NOTIFIED_DECLARATIONS,
+  SAMPLE_WITHDRAWN_DECLARATION,
   SAMPLE_PIX_KEY,
   SAMPLE_TRASHED_GIFT,
 } from './sample-gifts';
@@ -829,6 +832,24 @@ async function upsertGifts({
       message: SAMPLE_LAST_DECLARATION.message as string | null,
       createdAt: ago(SAMPLE_LAST_DECLARATION.hoursAgo * 60 * 60 * 1000),
     },
+    {
+      key: 'declared-hidden',
+      party: withSigner[0],
+      gift: gifts.get(SAMPLE_HIDDEN_DECLARATION.gift),
+      amountCents: SAMPLE_HIDDEN_DECLARATION.amountCents,
+      message: null,
+      createdAt: ago(SAMPLE_HIDDEN_DECLARATION.daysAgo * DAY),
+      hiddenAt: ago((SAMPLE_HIDDEN_DECLARATION.daysAgo - 1) * DAY),
+    },
+    {
+      key: 'declared-withdrawn',
+      party: withSigner[1 % withSigner.length],
+      gift: gifts.get(SAMPLE_WITHDRAWN_DECLARATION.gift),
+      amountCents: SAMPLE_WITHDRAWN_DECLARATION.amountCents,
+      message: null,
+      createdAt: ago(SAMPLE_WITHDRAWN_DECLARATION.daysAgo * DAY),
+      withdrawnAt: ago((SAMPLE_WITHDRAWN_DECLARATION.daysAgo - 1) * DAY),
+    },
   ];
   for (const item of declarations) {
     if (!item.party || !item.gift) continue;
@@ -845,15 +866,85 @@ async function upsertGifts({
         signedByGuestId: signers.get(item.party.id) ?? null,
         amountCents: item.amountCents,
         message: item.message,
+        hiddenAt: 'hiddenAt' in item ? item.hiddenAt : null,
+        withdrawnAt: 'withdrawnAt' in item ? item.withdrawnAt : null,
         idempotencyKey,
         requestHash: 'seed',
       },
     });
   }
-  const first = declarations[0]?.createdAt;
+  const first = declarations
+    .map((item) => item.createdAt)
+    .sort((a, b) => a.getTime() - b.getTime())[0];
   if (first)
     await tx.weddingStats.updateMany({
       where: { weddingId, firstGiftDeclaredAt: null },
       data: { firstGiftDeclaredAt: first },
     });
+  await upsertGiftNotification({ tx, weddingId });
+}
+
+/**
+ * O aviso dos presentes na central de cada pessoa dona, como o `notify_gift` o
+ * grava (Presentes informados RN10). O cursor do e-mail já passa por eles, para
+ * o worker não mandar e-mail de dado de exemplo.
+ */
+async function upsertGiftNotification({
+  tx,
+  weddingId,
+}: {
+  tx: Prisma.TransactionClient;
+  weddingId: string;
+}): Promise<void> {
+  const newest = await tx.declaredGift.findMany({
+    where: { weddingId, requestHash: 'seed', withdrawnAt: null, hiddenAt: null },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: SAMPLE_NOTIFIED_DECLARATIONS,
+    select: {
+      id: true,
+      partyId: true,
+      amountCents: true,
+      giftTitle: true,
+      createdAt: true,
+    },
+  });
+  if (newest.length === 0) return;
+  const names = new Map(
+    (await tx.party.findMany({ where: { weddingId }, select: { id: true, name: true } })).map(
+      (party) => [party.id, party.name],
+    ),
+  );
+  const oldestFirst = [...newest].reverse();
+  const since = oldestFirst[0].createdAt;
+  const until = newest[0].createdAt;
+  const owners = await tx.membership.findMany({
+    where: { weddingId, role: 'owner', removedAt: null },
+    select: { userId: true },
+  });
+  for (const { userId } of owners) {
+    const where = { userId, weddingId, type: 'gift' as const };
+    if (await tx.notification.findFirst({ where, select: { id: true } })) continue;
+    await tx.notification.create({
+      data: {
+        ...where,
+        groupKey: `gift:${weddingId}`,
+        count: oldestFirst.length,
+        payload: oldestFirst.map((item) => ({
+          declaredGiftId: item.id,
+          partyId: item.partyId,
+          name: (item.partyId && names.get(item.partyId)) || null,
+          amountCents: item.amountCents,
+          giftTitle: item.giftTitle,
+          at: item.createdAt.toISOString(),
+        })),
+        createdAt: since,
+        updatedAt: until,
+      },
+    });
+    await tx.notificationEmailState.upsert({
+      where: { userId_weddingId: { userId, weddingId } },
+      create: { userId, weddingId, giftEmailedThrough: until },
+      update: { giftEmailedThrough: until },
+    });
+  }
 }
