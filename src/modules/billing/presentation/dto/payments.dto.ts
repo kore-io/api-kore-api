@@ -221,7 +221,14 @@ export class BillingPaymentDto {
   @ApiProperty() amountCents: number;
   @ApiProperty({ enum: ['pix', 'card'] }) method: 'pix' | 'card';
   @ApiProperty() installments: number;
+  /**
+   * `paid`, `refund_requested`, `refunded` e `disputed` (os aplicados), mais
+   * `pending` (o Pendente) e `failed` (o Não aprovado, só do cartão): a RN01 de
+   * Pagamentos e arrependimento (decisão 444(1)).
+   */
   @ApiProperty({ enum: PAYMENT_STATUSES }) status: string;
+  /** A criação da tentativa: a data da linha Pendente ou Não aprovado, que não tem `paidAt`. */
+  @ApiProperty({ type: String, format: 'date-time' }) createdAt: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) paidAt: string | null;
   /**
    * O último instante para desistir, no fuso do casamento (Pagamentos e
@@ -299,6 +306,7 @@ export class BillingResponse {
         : null,
       payments: payments.map((payment) => ({
         ...payment,
+        createdAt: payment.createdAt.toISOString(),
         paidAt: payment.paidAt?.toISOString() ?? null,
         refundableUntil: payment.refundableUntil?.toISOString() ?? null,
         disputeDeadline: payment.disputeDeadline,

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectThrottlerStorage, type ThrottlerStorage } from '@nestjs/throttler';
 import type { Request } from 'express';
+import { rateLimitIp } from './rate-limit-ip';
 import { rateLimitTracker } from './rate-limit-tracker';
 import {
   PAYMENT_WEBHOOK_PER_MINUTE,
@@ -23,7 +24,7 @@ export class PaymentWebhookRateLimitGuard implements CanActivate {
   constructor(@InjectThrottlerStorage() private readonly storage: ThrottlerStorage) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const ip = context.switchToHttp().getRequest<Request>().ip ?? '';
+    const ip = rateLimitIp(context.switchToHttp().getRequest<Request>());
     const { isBlocked } = await this.storage.increment(
       `${PAYMENT_WEBHOOK_THROTTLER}:${rateLimitTracker({ ip })}`,
       RATE_LIMIT_WINDOW_MS,

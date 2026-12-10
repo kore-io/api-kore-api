@@ -4,6 +4,8 @@ import { randomInt, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { PrismaService } from '@/shared/database/prisma.service';
+import { REDIS_CLIENT } from '@/shared/redis/redis.module';
+import type Redis from 'ioredis';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { latestLoginEmail, loginEmailCodes, waitForInbox } from '../support/harness/mailpit';
@@ -64,6 +66,61 @@ describe('Login sem senha por e-mail (Login sem senha e sessão)', () => {
       data: { createdAt: new Date(latest.createdAt.getTime() - seconds * 1000) },
     });
   };
+
+  it('decisão 450(1) - dado um IPv6 com zona no X-Forwarded-For, então pede o código e entra, e o IP é gravado sem a zona', async () => {
+    const ip = 'fe80::1%eth0';
+    const email = newEmail();
+
+    await requestCode({ email, ip }).expect(202);
+    const { token } = await latestLoginEmail({ to: email });
+    await verify({ ip, body: { token } }).expect(200);
+
+    const challenge = await prisma.loginChallenge.findFirstOrThrow({ where: { email } });
+    expect(challenge.requestIp).toBe('fe80::1');
+    const user = await backoffice.user.findUniqueOrThrow({ where: { email } });
+    const accesses = await backoffice.accessIpLog.findMany({ where: { actorUserId: user.id } });
+    expect(accesses.length).toBeGreaterThan(0);
+    expect(accesses.map((access) => access.ip)).toEqual(accesses.map(() => 'fe80::1'));
+  });
+
+  describe('decisão 452 - o X-Forwarded-For que não é IP', () => {
+    // Sem IP válido, o limite conta pelo endereço do socket, o mesmo em todo
+    // teste: as chaves dele saem antes e depois, para não somar com outros casos.
+    const clearSocketLimits = async () => {
+      const redis = app.get<Redis>(REDIS_CLIENT);
+      for (const throttler of ['auth', 'general']) {
+        const keys = await redis.keys(`kore:test:rl:${throttler}:127.0.0.1*`);
+        if (keys.length > 0) await redis.del(...keys);
+      }
+    };
+    beforeAll(clearSocketLimits);
+    afterAll(clearSocketLimits);
+
+    it.each(['not-an-ip', 'unknown', '999.1.1.1', '1.2.3.4:5678', '[2001:db8::1]', '%eth0'])(
+      'dado "%s", então o pedido do código é aceito, sem IP gravado',
+      async (ip) => {
+        const email = newEmail();
+
+        await requestCode({ email, ip }).expect(202);
+
+        const challenge = await prisma.loginChallenge.findFirstOrThrow({ where: { email } });
+        expect(challenge.requestIp).toBeNull();
+      },
+    );
+
+    it('dado um valor que não é IP, então a pessoa entra, sem linha no log de IP', async () => {
+      await clearSocketLimits();
+      const ip = 'not-an-ip';
+      const email = newEmail();
+      await requestCode({ email, ip }).expect(202);
+      const { token } = await latestLoginEmail({ to: email });
+
+      await verify({ ip, body: { token } }).expect(200);
+
+      const user = await backoffice.user.findUniqueOrThrow({ where: { email } });
+      expect(await backoffice.accessIpLog.count({ where: { actorUserId: user.id } })).toBe(0);
+    });
+  });
 
   describe('Funcionalidade: Entrar sem senha', () => {
     it('Cenário: Entrar com o código do e-mail (RN01)', async () => {

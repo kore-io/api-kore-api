@@ -14,7 +14,7 @@ export interface SampleAccount {
   key: string;
   name: string;
   email: string;
-  platformRole?: 'admin';
+  platformRole?: 'admin' | 'support';
 }
 
 export interface SamplePartner {
@@ -84,6 +84,8 @@ export const SAMPLE_ACCOUNTS: SampleAccount[] = [
   { key: 'renata', name: 'Renata Lima', email: email('renata.lima'), platformRole: 'admin' },
   { key: 'bianca', name: 'Bianca Lopes', email: email('bianca.lopes') },
   { key: 'henrique', name: 'Henrique Matos', email: email('henrique.matos') },
+  // O suporte (Backoffice - acesso): o papel que não vê o dinheiro (decisão 444).
+  { key: 'sergio', name: 'Sérgio Matos', email: email('sergio.matos'), platformRole: 'support' },
 ];
 
 /**
@@ -335,11 +337,14 @@ export function sampleLifecycle({
   eventDate,
   today,
   now,
+  publishedDaysAgo = 60,
 }: {
   status: SampleWedding['status'];
   eventDate: string;
   today: string;
   now: Date;
+  /** Há quantos dias o site foi publicado (o pagamento do exemplo, quando há; senão 60). */
+  publishedDaysAgo?: number;
 }): SampleLifecycle {
   const none = {
     publishedAt: null,
@@ -349,7 +354,7 @@ export function sampleLifecycle({
     expiredAt: null,
     purgeAt: null,
   };
-  const publishedAt = new Date(now.getTime() - 60 * 86_400_000);
+  const publishedAt = new Date(now.getTime() - publishedDaysAgo * 86_400_000);
   if (status === 'published' || status === 'post_event') {
     const afterEvent = addMonths({ day: eventDate, months: 3 });
     const soonest = addDays({ day: today, days: 20 });

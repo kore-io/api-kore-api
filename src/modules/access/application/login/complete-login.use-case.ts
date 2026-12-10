@@ -3,6 +3,7 @@ import {
   ACCESS_IP_LOG_WRITER,
   type AccessIpLogWriter,
 } from '@/modules/logs/application/ports/access-ip-log-writer.port';
+import { warnAccessIpNotRecorded } from '@/modules/logs/application/warn-access-ip-not-recorded';
 import {
   PRODUCT_EVENT_RECORDER,
   type ProductEventRecorder,
@@ -23,6 +24,12 @@ import {
   type UserAccounts,
 } from '@/modules/access/application/ports/user-accounts.port';
 import { StartSession } from '@/modules/access/application/sessions/start-session.use-case';
+
+/** A rota que completa cada login, para o aviso do log de IP. */
+const LOGIN_ROUTES: Record<AuthMethod, string> = {
+  email: 'POST /v1/auth/login-challenges/verify',
+  google: 'GET /v1/auth/google/callback',
+};
 
 export interface CompletedLogin {
   user: { id: string; email: string; isNew: boolean };
@@ -87,6 +94,8 @@ export class CompleteLogin {
       await this.ipLog.record({
         entry: { action: 'login', ip, occurredAt: now, actorKind: 'user', actorUserId: account.id },
       });
+    } else {
+      warnAccessIpNotRecorded({ route: LOGIN_ROUTES[method] });
     }
 
     const profiles = await this.profiles.listProfiles({ userId: account.id });

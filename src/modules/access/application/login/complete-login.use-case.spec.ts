@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { AccessIpLogWriter } from '@/modules/logs/application/ports/access-ip-log-writer.port';
 import type { ProductEventRecorder } from '@/modules/product-events/application/ports/product-event-recorder.port';
 import { UserBlockedError } from '@/modules/access/domain/access.errors';
@@ -103,6 +104,26 @@ describe('CompleteLogin', () => {
       },
     });
   });
+
+  it.each([
+    ['email' as const, 'POST /v1/auth/login-challenges/verify'],
+    ['google' as const, 'GET /v1/auth/google/callback'],
+  ])(
+    'decisão 453 - dado o login por %s sem IP válido, então não grava o log de IP e avisa a rota e o motivo, sem dado pessoal',
+    async (method, route) => {
+      const { useCase, ipLog } = build({
+        account: { id: 'u1', email: 'ana@kore.local', status: 'active' },
+        created: false,
+      });
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+      await useCase.execute({ ...input, method, ip: null });
+
+      expect(ipLog.record).not.toHaveBeenCalled();
+      expect(warn.mock.calls).toEqual([[`access_ip_log não gravado em ${route}: sem IP válido.`]]);
+      warn.mockRestore();
+    },
+  );
 
   it('RN11 - dado um usuário bloqueado, quando confirma o código, então não entra e nenhuma sessão é aberta', async () => {
     const { useCase, startSession } = build({

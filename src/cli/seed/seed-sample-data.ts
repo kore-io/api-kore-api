@@ -20,6 +20,10 @@ import {
   sampleLifecycle,
   type SampleWedding,
 } from './sample-data';
+import { SAMPLE_PAYMENTS } from './sample-commerce';
+import { SAMPLE_SITUATION_PAYMENTS } from './sample-situations';
+import { upsertCommerce } from './seed-commerce';
+import type { SeedCrypto } from './seed-crypto';
 import { SAMPLE_GUESTS_WEDDING, SAMPLE_PARTIES, SAMPLE_TAGS, SAMPLE_TRASH } from './sample-guests';
 import {
   SAMPLE_DECLARATION_CYCLE,
@@ -42,16 +46,6 @@ export function assertSeedAllowed({ appEnv }: { appEnv: string }): void {
   }
 }
 
-/**
- * O que a chave Pix do casal precisa para ser gravada: cifrar e tirar o hash,
- * como a API (Chave Pix do casal RN16). Sem isto (onde não há o KMS local), o
- * seed grava tudo da F7 menos a chave.
- */
-export interface SeedPixKeyTools {
-  encrypt(input: { plaintext: string; weddingId: string }): Promise<string>;
-  hash(input: { type: string; key: string }): string;
-}
-
 export interface SeededInvitation {
   key: string;
   url: string;
@@ -61,7 +55,7 @@ type Tx = Prisma.TransactionClient;
 const tokens = new OpaqueSessionTokens();
 
 /**
- * Grava os Dados de exemplo do Kore da Fase 0 (decisão 181), idempotente por
+ * Grava os Dados de exemplo do Kore (decisão 181; a cobrança e o repasse, da F3), idempotente por
  * chaves naturais (e-mail, endereço, código de indicação): rodar de novo deixa
  * o mesmo estado. Uma transação só. Devolve os links dos convites; em
  * homologação os tokens são novos a cada execução (o anterior é substituído).
@@ -71,16 +65,20 @@ export async function seedSampleData({
   appEnv,
   appUrl,
   termsVersion,
+  crypto,
   now,
-  pixKeyTools = null,
 }: {
   db: PrismaClient;
   appEnv: string;
   appUrl: string;
-  /** A chave Pix de exemplo (F7); nulo, sem a chave. */
-  pixKeyTools?: SeedPixKeyTools | null;
   /** Os Termos vigentes (TERMS_VERSION): a cerimonialista do seed já os aceitou. */
   termsVersion: string;
+  /**
+   * O cifrador e os HMACs do CPF e da chave Pix de exemplo (Repasse RN02 e RN03).
+   * Nulo onde não há KMS (fora de local e test, por enquanto): a cobrança, o
+   * repasse e a chave Pix do casal de exemplo não são gravados.
+   */
+  crypto: SeedCrypto | null;
   now: Date;
 }): Promise<SeededInvitation[]> {
   assertSeedAllowed({ appEnv });
@@ -106,9 +104,14 @@ export async function seedSampleData({
         tx,
         weddingId: giftsWeddingId,
         ownerId: accountOf(users, 'ana'),
-        pixKeyTools,
+        crypto,
         now,
       });
+      if (crypto) await upsertCommerce({ tx, users, weddings, crypto, now });
+      else
+        console.warn(
+          'Sem KMS neste ambiente: a cobrança, o repasse e a chave Pix de exemplo não foram gravados.',
+        );
       return upsertInvitations({ tx, users, weddings, appEnv, appUrl, now });
     },
     { timeout: 60_000 },
@@ -124,7 +127,7 @@ async function upsertUser({
   tx: Tx;
   email: string;
   name: string;
-  platformRole?: 'none' | 'admin';
+  platformRole?: 'none' | 'admin' | 'support';
 }): Promise<string> {
   const user = await tx.user.upsert({
     where: { email },
@@ -349,11 +352,24 @@ async function upsertWedding({
   const createdByUserId =
     wedding.createdBy === 'planner' ? julianaId : (partnerUser(0) ?? julianaId);
   const timezone = timezoneForState({ state: wedding.state });
+  // O pagamento do exemplo é a publicação: o site nasce no dia em que foi pago. O seed
+  // regrava o pagamento junto com o ciclo de vida a cada execução (decisão 442).
   const lifecycle = sampleLifecycle({
     status: wedding.status,
     eventDate: wedding.eventDate,
     today: localDate({ at: now, timezone }),
     now,
+    // A publicação mais antiga paga do casamento, nos pagamentos de exemplo e nas situações.
+    publishedDaysAgo: [...SAMPLE_PAYMENTS, ...SAMPLE_SITUATION_PAYMENTS]
+      .filter(
+        (payment) =>
+          payment.weddingSlug === wedding.slug &&
+          ('kind' in payment ? payment.kind === 'publication' : true),
+      )
+      .reduce<number | undefined>(
+        (oldest, { paidDaysAgo }) => Math.max(oldest ?? 0, paidDaysAgo),
+        undefined,
+      ),
   });
   const asDay = (value: string | null) => (value ? new Date(`${value}T00:00:00Z`) : null);
   const fields = {
@@ -690,13 +706,13 @@ async function upsertGifts({
   tx,
   weddingId,
   ownerId,
-  pixKeyTools,
+  crypto,
   now,
 }: {
   tx: Tx;
   weddingId: string;
   ownerId: string;
-  pixKeyTools: SeedPixKeyTools | null;
+  crypto: SeedCrypto | null;
   now: Date;
 }): Promise<void> {
   const ago = (ms: number) => new Date(now.getTime() - ms);
@@ -714,7 +730,7 @@ async function upsertGifts({
       data: { weddingId, sectionId: section.id, locale: 'pt-BR', content: {} },
     });
 
-  if (pixKeyTools && !(await tx.pixKey.findFirst({ where: { weddingId }, select: { id: true } }))) {
+  if (crypto && !(await tx.pixKey.findFirst({ where: { weddingId }, select: { id: true } }))) {
     const key = normalizePixKey({ type: SAMPLE_PIX_KEY.type, value: SAMPLE_PIX_KEY.value });
     if (!key) throw new Error('A chave Pix de exemplo não é válida.');
     const since = ago(SAMPLE_PIX_KEY.activeDaysAgo * DAY);
@@ -723,8 +739,11 @@ async function upsertGifts({
         weddingId,
         keyType: SAMPLE_PIX_KEY.type,
         kind: 'first',
-        keyEncrypted: await pixKeyTools.encrypt({ plaintext: key, weddingId }),
-        keyHash: pixKeyTools.hash({ type: SAMPLE_PIX_KEY.type, key }),
+        keyEncrypted: await crypto.cipher.encrypt({
+          plaintext: key,
+          context: { table: 'pix_keys', column: 'key_encrypted', weddingId },
+        }),
+        keyHash: crypto.pixKeyHasher.digest({ type: SAMPLE_PIX_KEY.type, key }),
         keyMasked: maskPixKey({ type: SAMPLE_PIX_KEY.type, value: key }),
         holderName: SAMPLE_PIX_KEY.holderName,
         city: SAMPLE_PIX_KEY.city,

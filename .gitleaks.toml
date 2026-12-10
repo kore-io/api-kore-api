@@ -9,4 +9,7 @@ description = "Chaves de exemplo e de teste"
 paths = [
   '''(^|/)\.env\.(example|test)$''',
   '''\.(spec|test|e2e-spec)\.tsx?$''',
+  # Dado de exemplo do seed (decisão 265): CPFs de teste e chaves Pix aleatórias inventadas,
+  # públicas de propósito, sem valor fora de local e test.
+  '''(^|/)src/cli/seed/sample-[a-z-]+\.ts$''',
 ]

@@ -78,6 +78,8 @@ export async function loadAlertDetails({
   const referrerIdOf = (row: AlertRow): string | null => {
     if (row.type === 'payout_failed') return payoutOf.get(row.entityId)?.referrerId ?? null;
     if (row.type === 'manual_adjustment') return uuid(record(row.data).referrerId);
+    // Decisão 441(1): o alerta de trocas de chave é do indicador (entityType `referrer`).
+    if (row.type === 'pix_key_churn' && row.entityType === 'referrer') return uuid(row.entityId);
     return null;
   };
   const staffIdOf = (row: AlertRow): string | null => {
@@ -123,6 +125,12 @@ export async function loadAlertDetails({
             ...record(row.data),
             referrerName: nameOfReferrer(row),
             adminName: nameOfStaff(row),
+          };
+        case 'pix_key_churn':
+          return {
+            ...record(row.data),
+            referrerId: referrerIdOf(row),
+            referrerName: nameOfReferrer(row),
           };
         case 'access_email_changed':
         case 'access_email_unlocked':

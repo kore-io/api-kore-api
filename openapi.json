@@ -29171,6 +29171,14 @@
             ],
             "nullable": true
           },
+          "holdReason": {
+            "type": "string",
+            "enum": [
+              "refund",
+              "dispute"
+            ],
+            "nullable": true
+          },
           "availableAt": {
             "type": "string",
             "format": "date-time"
@@ -29198,6 +29206,7 @@
           "ratePercent",
           "status",
           "blockReason",
+          "holdReason",
           "availableAt",
           "paidAt",
           "createdAt"
@@ -30578,6 +30587,7 @@
           },
           "status": {
             "type": "string",
+            "description": "`paid`, `refund_requested`, `refunded` e `disputed` (os aplicados), mais\n`pending` (o Pendente) e `failed` (o Não aprovado, só do cartão): a RN01 de\nPagamentos e arrependimento (decisão 444(1)).",
             "enum": [
               "pending",
               "paid",
@@ -30587,6 +30597,11 @@
               "refunded",
               "disputed"
             ]
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "A criação da tentativa: a data da linha Pendente ou Não aprovado, que não tem `paidAt`.",
+            "format": "date-time"
           },
           "paidAt": {
             "type": "string",
@@ -30622,6 +30637,7 @@
           "method",
           "installments",
           "status",
+          "createdAt",
           "paidAt",
           "refundableUntil",
           "disputeDeadline",
@@ -34528,7 +34544,7 @@
           },
           "data": {
             "type": "object",
-            "description": "O detalhe do tipo; o app monta o texto (RN12). Resolvidos na leitura\n(decisão 415(8)), nulos quando não há de onde ler: `payout_failed`\n`amountCents` e `referrerName`; `manual_adjustment` `referrerName` e\n`adminName`; `access_email_changed` e `access_email_unlocked` `byName`;\n`webhook_failure` `shortCode` (número); `pix_key_shared` com `source`\n`wedding` `otherCoupleNames`, o outro casal (decisão 437(4); nulo no\ncasamento expurgado ou que não existe; com `source` `referrer`, sem o campo).",
+            "description": "O detalhe do tipo; o app monta o texto (RN12). Resolvidos na leitura\n(decisão 415(8)), nulos quando não há de onde ler: `payout_failed`\n`amountCents` e `referrerName`; `manual_adjustment` `referrerName` e\n`adminName`; `pix_key_churn` `referrerId` e `referrerName` (o indicador que\ntrocou a chave; decisão 441(1)); `access_email_changed` e `access_email_unlocked` `byName`;\n`webhook_failure` `shortCode` (número); `pix_key_shared` com `source`\n`wedding` `otherCoupleNames`, o outro casal (decisão 437(4); nulo no\ncasamento expurgado ou que não existe; com `source` `referrer`, sem o campo).",
             "nullable": true
           },
           "resolvedAt": {
