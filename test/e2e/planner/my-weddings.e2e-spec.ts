@@ -136,6 +136,8 @@ describe('Meus casamentos e alertas (banco real; decisões 223 e 224)', () => {
           createdByMe: false,
           // Comissões RN08: sem Pix pendente.
           awaitingPayment: false,
+          // RN15: fora da janela do evento.
+          eventDayWindow: null,
         },
         expect.objectContaining({
           weddingId: created.weddingId,

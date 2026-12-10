@@ -120,6 +120,13 @@ export class PrismaPlannerWeddingsReader implements PlannerWeddingsReader {
     );
   }
 
+  invitedEventStaff({ userId, weddingId }: { userId: string; weddingId: string }) {
+    return this.tenant.client().eventStaffAccess.findMany({
+      where: { weddingId, grantedByUserId: userId, revokedAt: null },
+      select: { status: true, expiresAt: true },
+    });
+  }
+
   async collaboration({
     userId,
     weddingId,

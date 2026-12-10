@@ -36,6 +36,14 @@ export interface PlannerWeddingsReader {
    * Publicar e pagar RN06), pela `wedding_awaiting_payment`: só o booleano.
    */
   awaitingPayment({ weddingIds }: { weddingIds: string[] }): Promise<Set<string>>;
+  /** Os acessos e convites da equipe do evento, não encerrados, que ela fez. */
+  invitedEventStaff({
+    userId,
+    weddingId,
+  }: {
+    userId: string;
+    weddingId: string;
+  }): Promise<{ status: 'pending' | 'accepted'; expiresAt: Date }[]>;
   collaboration({
     userId,
     weddingId,

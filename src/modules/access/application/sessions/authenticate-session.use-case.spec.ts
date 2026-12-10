@@ -39,7 +39,11 @@ function buildUseCase({ record }: { record: SessionRecord | null }) {
     setActiveProfile: jest.fn(),
   };
   const tokens: SessionTokens = { generate: jest.fn(), hash: ({ token }) => `hash:${token}` };
-  return { useCase: new AuthenticateSession(sessions, tokens), renew, revoke };
+  const eventStaff = {
+    mine: jest.fn(),
+    staffOnlyHistory: jest.fn().mockResolvedValue([]),
+  };
+  return { useCase: new AuthenticateSession(sessions, tokens, eventStaff), renew, revoke };
 }
 
 describe('AuthenticateSession', () => {

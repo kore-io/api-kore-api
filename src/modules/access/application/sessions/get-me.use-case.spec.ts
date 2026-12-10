@@ -32,22 +32,26 @@ function getMe({ plannerSignupEnabled = false }: { plannerSignupEnabled?: boolea
     find: jest.fn(),
     coupleWedding: jest.fn(),
   } as unknown as SupportSessionStore;
-  return new GetMe(users, profiles, config, identities, support);
+  const eventStaff = { mine: jest.fn().mockResolvedValue([]), staffOnlyHistory: jest.fn() };
+  return new GetMe(users, profiles, config, identities, support, eventStaff);
 }
 
 describe('GetMe (GET /v1/me)', () => {
   it('RN14 - o último perfil do aparelho só vale se ainda for da conta', async () => {
     expect(
-      (await getMe().execute({ session, lastProfileOnDevice: 'couple' })).lastProfileOnDevice,
+      (await getMe().execute({ session, now: new Date(), lastProfileOnDevice: 'couple' }))
+        .lastProfileOnDevice,
     ).toBe('couple');
     expect(
-      (await getMe().execute({ session, lastProfileOnDevice: 'planner' })).lastProfileOnDevice,
+      (await getMe().execute({ session, now: new Date(), lastProfileOnDevice: 'planner' }))
+        .lastProfileOnDevice,
     ).toBeNull();
   });
 
   it('decisão 179 - perfil ativo que a conta já não tem vale como nenhum', async () => {
     const me = await getMe().execute({
       session: { ...session, activeProfile: 'planner' },
+      now: new Date(),
       lastProfileOnDevice: null,
     });
 
@@ -56,6 +60,7 @@ describe('GetMe (GET /v1/me)', () => {
       (
         await getMe().execute({
           session: { ...session, activeProfile: 'couple' },
+          now: new Date(),
           lastProfileOnDevice: null,
         })
       ).activeProfile,
@@ -64,18 +69,23 @@ describe('GetMe (GET /v1/me)', () => {
 
   it('Cadastro e perfil RN02 - plannerSignupEnabled diz se o cadastro de cerimonialista está aberto', async () => {
     expect(
-      (await getMe().execute({ session, lastProfileOnDevice: null })).plannerSignupEnabled,
+      (await getMe().execute({ session, now: new Date(), lastProfileOnDevice: null }))
+        .plannerSignupEnabled,
     ).toBe(false);
     expect(
-      (await getMe({ plannerSignupEnabled: true }).execute({ session, lastProfileOnDevice: null }))
-        .plannerSignupEnabled,
+      (
+        await getMe({ plannerSignupEnabled: true }).execute({
+          session,
+          now: new Date(),
+          lastProfileOnDevice: null,
+        })
+      ).plannerSignupEnabled,
     ).toBe(true);
   });
 
   it('decisão 254 - as formas de entrar vêm só com o provedor', async () => {
-    expect((await getMe().execute({ session, lastProfileOnDevice: null })).identities).toEqual([
-      { provider: 'email' },
-      { provider: 'google' },
-    ]);
+    expect(
+      (await getMe().execute({ session, now: new Date(), lastProfileOnDevice: null })).identities,
+    ).toEqual([{ provider: 'email' }, { provider: 'google' }]);
   });
 });

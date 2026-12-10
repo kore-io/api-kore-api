@@ -37,6 +37,7 @@ export class MeController {
       const me = await this.getMe.execute({
         session,
         lastProfileOnDevice: readLastProfileCookie({ request }),
+        now: new Date(),
       });
       return MeResponse.from({ me });
     } catch (error) {

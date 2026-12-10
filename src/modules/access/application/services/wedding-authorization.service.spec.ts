@@ -1,3 +1,4 @@
+import type { TenantTransaction } from '@/shared/database/tenant-transaction';
 import { SupportContext } from '@/shared/database/support-context';
 import {
   WeddingActionForbiddenError,
@@ -27,7 +28,8 @@ function authorizationFor({
   const profiles = {
     referrerKind: jest.fn().mockResolvedValue(referrerKind),
   } as unknown as PlannerProfiles;
-  return new WeddingAuthorization(reader, profiles, new SupportContext());
+  const tenant = { isEventStaffOf: () => false } as unknown as TenantTransaction;
+  return new WeddingAuthorization(reader, profiles, new SupportContext(), tenant);
 }
 
 const target = { userId: 'u1', weddingId: 'w1' };

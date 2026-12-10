@@ -85,6 +85,24 @@ class MeSupportSessionResponse {
   @ApiProperty({ format: 'date-time' }) expiresAt: string;
 }
 
+export class MeEventStaffWeddingResponse {
+  @ApiProperty({ example: 'Ana & Marcos' }) names: string;
+  @ApiProperty({ type: String, format: 'date', nullable: true }) eventDate: string | null;
+  @ApiProperty({ type: String, nullable: true }) city: string | null;
+  @ApiProperty({ type: String, nullable: true }) state: string | null;
+}
+
+export class MeEventStaffAccessResponse {
+  @ApiProperty({ format: 'uuid' }) weddingId: string;
+  /** `suspended` não diz o motivo. */
+  @ApiProperty({ enum: ['upcoming', 'open', 'suspended'] })
+  state: 'upcoming' | 'open' | 'suspended';
+  /** Nulos no casamento sem data. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) windowStart: string | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) windowEnd: string | null;
+  @ApiProperty({ type: MeEventStaffWeddingResponse }) wedding: MeEventStaffWeddingResponse;
+}
+
 export class MeResponse {
   user: MeUserResponse;
   @ApiProperty({ type: [MeMembershipResponse] }) memberships: MeMembershipResponse[];
@@ -100,6 +118,12 @@ export class MeResponse {
   @ApiProperty({ type: [MeIdentityResponse] }) identities: MeIdentityResponse[];
   @ApiProperty({ type: MeSupportSessionResponse, nullable: true })
   supportSession: MeSupportSessionResponse | null;
+  /**
+   * Os acessos de equipe do evento que ainda não acabaram (Equipe do evento
+   * RN05 e RN12), na ordem em que abrem.
+   */
+  @ApiProperty({ type: [MeEventStaffAccessResponse] })
+  eventStaffAccesses: MeEventStaffAccessResponse[];
 
   static from({ me }: { me: Me }): MeResponse {
     return {
@@ -116,6 +140,13 @@ export class MeResponse {
       authenticatedAt: me.authenticatedAt.toISOString(),
       plannerSignupEnabled: me.plannerSignupEnabled,
       identities: me.identities,
+      eventStaffAccesses: me.eventStaffAccesses.map(({ weddingId, state, window, wedding }) => ({
+        weddingId,
+        state,
+        windowStart: window?.start.toISOString() ?? null,
+        windowEnd: window?.end.toISOString() ?? null,
+        wedding: { ...wedding, eventDate: wedding.eventDate?.toISOString().slice(0, 10) ?? null },
+      })),
       supportSession: me.supportSession
         ? {
             ...me.supportSession,

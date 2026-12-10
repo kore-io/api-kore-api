@@ -54,6 +54,11 @@ class MyWeddingsAlertsResponse {
   invitationsNotSent: InvitationsNotSentAlertResponse[];
 }
 
+class EventDayWindowResponse {
+  @ApiProperty({ format: 'date-time' }) start: string;
+  @ApiProperty({ format: 'date-time' }) end: string;
+}
+
 class MyWeddingItemResponse {
   weddingId: string;
   @ApiProperty({ type: [String], example: ['Ana', 'Marcos'] }) partnerNames: [string, string];
@@ -68,7 +73,16 @@ class MyWeddingItemResponse {
   createdByMe: boolean;
   /** "Aguardando pagamento" (filtro e status derivado; Comissões RN08): só o booleano. */
   awaitingPayment: boolean;
+  /**
+   * A janela do evento, só enquanto está aberta: o botão "Dia do evento", com o
+   * selo Hoje, Amanhã ou Ontem (RN15). Fora dela, nulo.
+   */
+  @ApiProperty({ type: EventDayWindowResponse, nullable: true })
+  eventDayWindow: EventDayWindowResponse | null;
 }
+
+const windowOf = (window: MyWeddingItem['eventDayWindow']): EventDayWindowResponse | null =>
+  window ? { start: window.start.toISOString(), end: window.end.toISOString() } : null;
 
 /** GET /v1/me/weddings (Meus casamentos RN01 a RN07). */
 export class MyWeddingsResponse {
@@ -78,7 +92,13 @@ export class MyWeddingsResponse {
   @ApiProperty({ type: [MyWeddingItemResponse] }) weddings: MyWeddingItemResponse[];
 
   static from({ view }: { view: MyWeddingsView }): MyWeddingsResponse {
-    return view;
+    return {
+      ...view,
+      weddings: view.weddings.map((wedding) => ({
+        ...wedding,
+        eventDayWindow: windowOf(wedding.eventDayWindow),
+      })),
+    };
   }
 }
 
@@ -121,6 +141,8 @@ export class MyWeddingDetailResponse extends MyWeddingItemResponse {
   canEditIdentity: boolean;
   /** Só quando ela criou o casamento. */
   @ApiProperty({ type: [CoupleInvitationResponse] }) coupleInvitations: CoupleInvitationResponse[];
+  /** Quem ela convidou para a equipe do evento perde o acesso se ela sair (decisão 459(6)). */
+  hasInvitedEventStaff: boolean;
 
   static from({ detail }: { detail: MyWeddingDetail }): MyWeddingDetailResponse {
     const invitation = (view: CoupleInvitationView): CoupleInvitationResponse =>
@@ -150,6 +172,8 @@ export class MyWeddingDetailResponse extends MyWeddingItemResponse {
       timezone: detail.timezone,
       canEditIdentity: detail.canEditIdentity,
       coupleInvitations: detail.coupleInvitations.map(invitation),
+      hasInvitedEventStaff: detail.hasInvitedEventStaff,
+      eventDayWindow: windowOf(detail.eventDayWindow),
     };
   }
 }

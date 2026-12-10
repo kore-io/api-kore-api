@@ -69,6 +69,8 @@ export class EventStaffTransactionRevokedError extends Error {
 interface RequestTransaction {
   tx: Prisma.TransactionClient;
   afterCommit: (() => Promise<void>)[];
+  /** O casamento, quando a transação é a da equipe do evento. */
+  eventStaffWeddingId?: string;
 }
 
 /**
@@ -127,16 +129,18 @@ export class TenantTransaction implements AfterCommit {
 
   private async transaction<T>({
     settings,
+    eventStaffWeddingId,
     work,
   }: {
     settings: Record<string, string>;
+    eventStaffWeddingId?: string;
     work: (tx: Prisma.TransactionClient) => Promise<T>;
   }): Promise<T> {
     const afterCommit: (() => Promise<void>)[] = [];
     const result = await this.prisma.$transaction(async (tx) => {
       for (const [key, value] of Object.entries(settings))
         await tx.$queryRaw`SELECT set_config(${key}, ${value}, true)`;
-      return this.current.run({ tx, afterCommit }, () => work(tx));
+      return this.current.run({ tx, afterCommit, eventStaffWeddingId }, () => work(tx));
     });
     // Depois do commit: a falha de um envio não desfaz o que já foi gravado
     // nem muda a resposta; fica no log (só o tipo do erro, decisão 134).
@@ -207,6 +211,7 @@ export class TenantTransaction implements AfterCommit {
     work: (context: EventStaffTransactionContext) => Promise<T>;
   }): Promise<T> {
     return this.transaction({
+      eventStaffWeddingId: weddingId,
       settings: {
         'app.user_id': userId,
         'app.wedding_id': weddingId,
@@ -224,6 +229,11 @@ export class TenantTransaction implements AfterCommit {
 
   client(): Prisma.TransactionClient {
     return this.request().tx;
+  }
+
+  /** Se a requisição roda como a equipe do evento deste casamento. */
+  isEventStaffOf(weddingId: string): boolean {
+    return this.current.getStore()?.eventStaffWeddingId === weddingId;
   }
 
   /** A transação da requisição, quando há uma (rota pública não tem). */

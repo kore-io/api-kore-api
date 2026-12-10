@@ -20033,6 +20033,73 @@
           "expiresAt"
         ]
       },
+      "MeEventStaffWeddingResponse": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "string",
+            "example": "Ana & Marcos"
+          },
+          "eventDate": {
+            "type": "string",
+            "nullable": true,
+            "format": "date"
+          },
+          "city": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "names",
+          "eventDate",
+          "city",
+          "state"
+        ]
+      },
+      "MeEventStaffAccessResponse": {
+        "type": "object",
+        "properties": {
+          "weddingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "description": "`suspended` não diz o motivo.",
+            "enum": [
+              "upcoming",
+              "open",
+              "suspended"
+            ],
+            "type": "string"
+          },
+          "windowStart": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulos no casamento sem data.",
+            "format": "date-time"
+          },
+          "windowEnd": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "wedding": {
+            "$ref": "#/components/schemas/MeEventStaffWeddingResponse"
+          }
+        },
+        "required": [
+          "weddingId",
+          "state",
+          "windowStart",
+          "windowEnd",
+          "wedding"
+        ]
+      },
       "MeUserResponse": {
         "type": "object",
         "properties": {
@@ -20134,6 +20201,13 @@
               }
             ]
           },
+          "eventStaffAccesses": {
+            "description": "Os acessos de equipe do evento que ainda não acabaram (Equipe do evento\nRN05 e RN12), na ordem em que abrem.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeEventStaffAccessResponse"
+            }
+          },
           "user": {
             "$ref": "#/components/schemas/MeUserResponse"
           },
@@ -20154,6 +20228,7 @@
           "referrer",
           "identities",
           "supportSession",
+          "eventStaffAccesses",
           "user",
           "authenticatedAt",
           "plannerSignupEnabled"
@@ -31000,6 +31075,23 @@
           "invitationsNotSent"
         ]
       },
+      "EventDayWindowResponse": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ]
+      },
       "MyWeddingItemResponse": {
         "type": "object",
         "properties": {
@@ -31042,6 +31134,16 @@
             ],
             "type": "string"
           },
+          "eventDayWindow": {
+            "nullable": true,
+            "description": "A janela do evento, só enquanto está aberta: o botão \"Dia do evento\", com o\nselo Hoje, Amanhã ou Ontem (RN15). Fora dela, nulo.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EventDayWindowResponse"
+              }
+            ]
+          },
           "weddingId": {
             "type": "string"
           },
@@ -31068,6 +31170,7 @@
           "status",
           "rsvpPercent",
           "origin",
+          "eventDayWindow",
           "weddingId",
           "city",
           "state",
@@ -31207,6 +31310,16 @@
             ],
             "type": "string"
           },
+          "eventDayWindow": {
+            "nullable": true,
+            "description": "A janela do evento, só enquanto está aberta: o botão \"Dia do evento\", com o\nselo Hoje, Amanhã ou Ontem (RN15). Fora dela, nulo.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EventDayWindowResponse"
+              }
+            ]
+          },
           "slug": {
             "type": "string",
             "nullable": true
@@ -31242,6 +31355,10 @@
             "type": "boolean",
             "description": "A data, a UF e o endereço (Novo casamento RN08)."
           },
+          "hasInvitedEventStaff": {
+            "type": "boolean",
+            "description": "Quem ela convidou para a equipe do evento perde o acesso se ela sair (decisão 459(6))."
+          },
           "weddingId": {
             "type": "string"
           },
@@ -31268,6 +31385,7 @@
           "status",
           "rsvpPercent",
           "origin",
+          "eventDayWindow",
           "slug",
           "stats",
           "myMembershipId",
@@ -31276,6 +31394,7 @@
           "hasOwner",
           "blocked",
           "canEditIdentity",
+          "hasInvitedEventStaff",
           "weddingId",
           "city",
           "state",

@@ -26,9 +26,29 @@ import {
   type UserProfile,
   type UserRepository,
 } from '@/modules/access/application/ports/user-repository.port';
+import {
+  OWN_EVENT_STAFF,
+  type OwnEventStaff,
+} from '@/modules/access/application/ports/own-event-staff.port';
+import {
+  eventStaffState,
+  eventWindow,
+  type EventStaffState,
+  type EventWindow,
+} from '@/modules/access/domain/event-staff/event-staff';
+import { firstName } from '@/modules/access/domain/invitations/access-invitation';
+
+export interface MyEventStaffAccess {
+  weddingId: string;
+  state: EventStaffState;
+  window: EventWindow | null;
+  wedding: { names: string; eventDate: Date | null; city: string | null; state: string | null };
+}
 
 export interface Me extends AccountOverview {
   user: UserProfile;
+  /** Os acessos de equipe do evento cuja janela não acabou, na ordem em que abrem. */
+  eventStaffAccesses: MyEventStaffAccess[];
   activeProfile: ProfileKind | null;
   /** O último perfil escolhido neste aparelho, se ainda for da conta (RN14). */
   lastProfileOnDevice: ProfileKind | null;
@@ -61,14 +81,17 @@ export class GetMe {
     private readonly config: AppConfigService,
     @Inject(IDENTITY_DIRECTORY) private readonly identities: IdentityDirectory,
     @Inject(SUPPORT_SESSION_STORE) private readonly support: SupportSessionStore,
+    @Inject(OWN_EVENT_STAFF) private readonly eventStaff: OwnEventStaff,
   ) {}
 
   async execute({
     session,
     lastProfileOnDevice,
+    now,
   }: {
     session: AuthenticatedSession;
     lastProfileOnDevice: ProfileKind | null;
+    now: Date;
   }): Promise<Me> {
     const user = await this.users.findProfileById({ userId: session.userId });
     // Usuário apagado depois do login: a sessão já não vale.
@@ -85,6 +108,7 @@ export class GetMe {
     return {
       user,
       ...overview,
+      eventStaffAccesses: await this.eventStaffAccesses({ now }),
       // Perfil que a conta já não tem (ex.: dono que saiu, noutro aparelho) vale
       // como nenhum; a sessão no banco não muda (decisão 179).
       activeProfile:
@@ -111,5 +135,21 @@ export class GetMe {
             }
           : null,
     };
+  }
+
+  private async eventStaffAccesses({ now }: { now: Date }): Promise<MyEventStaffAccess[]> {
+    const accesses = (await this.eventStaff.mine()).flatMap((access) => {
+      const window = eventWindow(access);
+      const state = eventStaffState({ window, suspended: access.suspended, now });
+      if (!state) return [];
+      const { weddingId, eventDate, city, partnerNames } = access;
+      const names = partnerNames.map((name) => firstName({ name })).join(' & ');
+      return [
+        { weddingId, state, window, wedding: { names, eventDate, city, state: access.state } },
+      ];
+    });
+    // Sem data vai por último: não há quando abrir.
+    const opens = ({ window }: MyEventStaffAccess) => window?.start.getTime() ?? Infinity;
+    return accesses.sort((a, b) => opens(a) - opens(b) || a.weddingId.localeCompare(b.weddingId));
   }
 }

@@ -35,6 +35,9 @@ import { INVITATION_MAILER } from './application/ports/invitation-mailer.port';
 import { INVITATION_TOKENS } from './application/ports/invitation-tokens.port';
 import { EVENT_STAFF_MAILER } from './application/ports/event-staff-mailer.port';
 import { EVENT_STAFF_STORE } from './application/ports/event-staff-store.port';
+import { OWN_EVENT_STAFF } from './application/ports/own-event-staff.port';
+import { EventDayActor } from './application/services/event-day-actor.service';
+import { PrismaOwnEventStaff } from './infrastructure/persistence/prisma-own-event-staff';
 import { EVENT_STAFF_TERMS_VERSION } from './application/ports/event-staff-terms-version.port';
 import { AcceptEventStaffInvitation } from './application/event-staff/accept-event-staff-invitation.use-case';
 import { GetEventStaffInvitation } from './application/event-staff/get-event-staff-invitation.use-case';
@@ -196,6 +199,8 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     { provide: INVITATION_TOKENS, useClass: OpaqueSessionTokens },
     // A equipe do evento (F9).
     { provide: EVENT_STAFF_STORE, useClass: PrismaEventStaffStore },
+    { provide: OWN_EVENT_STAFF, useClass: PrismaOwnEventStaff },
+    EventDayActor,
     { provide: EVENT_STAFF_MAILER, useClass: OutboxEventStaffMailer },
     {
       provide: EVENT_STAFF_TERMS_VERSION,

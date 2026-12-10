@@ -44,6 +44,8 @@ describe('Sessão (Login sem senha e sessão)', () => {
         // A conta criada direto no banco, sem AuthIdentity (decisão 254).
         identities: [],
         supportSession: null,
+        // Equipe do evento: sem nenhum acesso.
+        eventStaffAccesses: [],
       });
     });
 

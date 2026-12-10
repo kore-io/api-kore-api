@@ -56,7 +56,12 @@ export class SeatingWrites {
     now,
     guests,
     tableId,
-  }: Actor & { guests: readonly SeatedGuestRow[]; tableId: string | null }): Promise<void> {
+    asEventStaff = false,
+  }: Actor & {
+    guests: readonly SeatedGuestRow[];
+    tableId: string | null;
+    asEventStaff?: boolean;
+  }): Promise<void> {
     if (guests.length === 0) return;
     await this.store.seat({ weddingId, guestIds: guests.map(({ id }) => id), tableId, now });
     for (const guest of guests) {
@@ -69,7 +74,13 @@ export class SeatingWrites {
           weddingId,
           entityType: 'guest',
           entityId: guest.id,
-          data: { partyId: guest.partyId, fromTableId: guest.tableId, toTableId: tableId },
+          data: {
+            partyId: guest.partyId,
+            fromTableId: guest.tableId,
+            toTableId: tableId,
+            // O papel vai na linha: o acesso some no expurgo (decisão 410(4)).
+            ...(asEventStaff ? { actorRole: 'event_staff' } : {}),
+          },
           ...(ip ? { ip } : {}),
         },
       });
@@ -94,7 +105,11 @@ export class SeatGuest {
     ...actor
   }: Actor & { guestId: string; tableId: string | null }): Promise<void> {
     const { userId, weddingId } = actor;
-    await this.authorization.requireEventDay({ userId, weddingId, action: 'move_seat' });
+    const role = await this.authorization.requireEventDay({
+      userId,
+      weddingId,
+      action: 'move_seat',
+    });
     const found = await this.seating.prepare({ weddingId, guestIds: [guestId], tableId });
     const guest = found.get(guestId);
     if (!guest) throw new SeatingGuestNotFoundError();
@@ -103,7 +118,8 @@ export class SeatGuest {
       if (refusal === 'declined') throw new SeatingGuestDeclinedError();
       if (refusal) throw new SeatingGuestNotFoundError();
     }
-    await this.seating.apply({ ...actor, guests: [guest], tableId });
+    const asEventStaff = role === 'event_staff';
+    await this.seating.apply({ ...actor, guests: [guest], tableId, asEventStaff });
   }
 }
 

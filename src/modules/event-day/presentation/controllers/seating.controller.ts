@@ -19,6 +19,7 @@ import {
   WeddingNotFoundErrorBody,
 } from '@/modules/access/presentation/dto/access-error.dto';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
+import { EventStaffRoute } from '@/modules/access/presentation/http/decorators/event-staff-route.decorator';
 import { GetSeating } from '@/modules/event-day/application/seating/get-seating.use-case';
 import {
   AcknowledgeSeatNotice,
@@ -106,6 +107,7 @@ export class SeatingController {
 
   /** Nova mesa (RN03). */
   @Post('seating-tables')
+  @EventStaffRoute('forbidden')
   @ApiErrorResponses(
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
@@ -135,6 +137,7 @@ export class SeatingController {
 
   /** Editar o nome e os lugares, com a versão (RN03 e RN06). */
   @Patch('seating-tables/:tableId')
+  @EventStaffRoute('forbidden')
   @ApiErrorResponses(
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
@@ -167,6 +170,7 @@ export class SeatingController {
 
   /** Remover: quem estava nela volta para "sem mesa" (RN08). */
   @Delete('seating-tables/:tableId')
+  @EventStaffRoute('forbidden')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiErrorResponses(
     ...commonErrors({ session: true, write: true }),
@@ -193,6 +197,7 @@ export class SeatingController {
 
   /** Sentar, mudar de mesa ou, com a mesa nula, tirar; a última vale (RN04 e RN05). */
   @Put('guests/:guestId/seat')
+  @EventStaffRoute('allowed')
   @ApiErrorResponses(
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
@@ -276,6 +281,7 @@ export class SeatingController {
 
   /** As chaves "Mostrar a mesa no site" e "Mostrar o QR no site" (RN09). */
   @Patch('event-day-settings')
+  @EventStaffRoute('forbidden')
   @ApiErrorResponses(
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,

@@ -94,3 +94,48 @@ export function maskInvitedEmail({ email }: { email: string }): string {
   const at = email.lastIndexOf('@');
   return `${[...email.slice(0, at)][0] ?? ''}***${email.slice(at)}`;
 }
+
+/** Como o acesso aceito aparece para a própria pessoa no GET /v1/me. */
+export type EventStaffState = 'upcoming' | 'open' | 'suspended';
+
+/**
+ * O estado do acesso aceito e não revogado (decisão 407(2)): nulo quando a
+ * janela acabou. Sem data não há janela: o acesso fica por vir.
+ */
+export function eventStaffState({
+  window,
+  suspended,
+  now,
+}: {
+  window: EventWindow | null;
+  suspended: boolean;
+  now: Date;
+}): EventStaffState | null {
+  if (windowEnded({ window, now })) return null;
+  if (suspended) return 'suspended';
+  return window && window.start <= now ? 'open' : 'upcoming';
+}
+
+/**
+ * A sessão de quem é só equipe cai quando não sobra acesso por vir, aberto ou
+ * suspenso (RN05; decisão 417(1)), e só se o login foi antes de o último acabar,
+ * por remoção ou pelo fim da janela: o login feito depois vale como o de uma
+ * conta sem perfil (decisão 461).
+ */
+export function staffOnlySessionEnded({
+  accesses,
+  authenticatedAt,
+  now,
+}: {
+  accesses: readonly { window: EventWindow | null; revokedAt: Date | null }[];
+  authenticatedAt: Date;
+  now: Date;
+}): boolean {
+  const ends = accesses.map(({ window, revokedAt }) => {
+    const byWindow = window && window.end <= now ? window.end : null;
+    if (!revokedAt) return byWindow;
+    return byWindow && byWindow < revokedAt ? byWindow : revokedAt;
+  });
+  if (ends.some((end) => end === null)) return false;
+  return ends.some((end) => end !== null && end > authenticatedAt);
+}
