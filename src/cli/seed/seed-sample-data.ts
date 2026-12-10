@@ -12,6 +12,7 @@ import {
   ownAccountEmail,
   SAMPLE_ACCOUNTS,
   SAMPLE_EMAIL_DOMAIN,
+  SAMPLE_EVENT_STAFF,
   SAMPLE_INVITATIONS,
   SAMPLE_PLANNER,
   SAMPLE_PLANNER_TEMPLATES,
@@ -74,6 +75,7 @@ export async function seedSampleData({
   appEnv,
   appUrl,
   termsVersion,
+  confidentialityVersion,
   crypto,
   now,
 }: {
@@ -82,6 +84,8 @@ export async function seedSampleData({
   appUrl: string;
   /** Os Termos vigentes (TERMS_VERSION): a cerimonialista do seed já os aceitou. */
   termsVersion: string;
+  /** O compromisso de confidencialidade vigente (EVENT_STAFF_TERMS_VERSION): a equipe já aceitou. */
+  confidentialityVersion: string;
   /**
    * O cifrador e os HMACs do CPF e da chave Pix de exemplo (Repasse RN02 e RN03).
    * Nulo onde não há KMS (fora de local e test, por enquanto): a cobrança, o
@@ -107,6 +111,7 @@ export async function seedSampleData({
         throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_GUESTS_WEDDING}`);
       await upsertGuests({ tx, weddingId, now });
       await upsertSeating({ tx, weddingId });
+      await upsertEventStaff({ tx, users, weddings, termsVersion, confidentialityVersion, now });
       const giftsWeddingId = weddings.get(SAMPLE_GIFTS_WEDDING);
       if (!giftsWeddingId)
         throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_GIFTS_WEDDING}`);
@@ -637,6 +642,62 @@ async function upsertSeating({ tx, weddingId }: { tx: Tx; weddingId: string }): 
       data: { seatingTableId: id },
     });
   }
+}
+
+/**
+ * A equipe do evento de exemplo, idempotente pela pessoa: o acesso já aceito,
+ * com os dois textos. Quem foi removida no ambiente volta a ter acesso.
+ */
+async function upsertEventStaff({
+  tx,
+  users,
+  weddings,
+  termsVersion,
+  confidentialityVersion,
+  now,
+}: {
+  tx: Tx;
+  users: Map<string, string>;
+  weddings: Map<string, string>;
+  termsVersion: string;
+  confidentialityVersion: string;
+  now: Date;
+}): Promise<void> {
+  const weddingId = weddings.get(SAMPLE_EVENT_STAFF.weddingSlug);
+  if (!weddingId)
+    throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_EVENT_STAFF.weddingSlug}`);
+  const userId = accountOf(users, SAMPLE_EVENT_STAFF.account);
+  const { email } = await tx.user.update({
+    where: { id: userId },
+    data: {
+      termsVersion,
+      termsAcceptedAt: now,
+      eventStaffTermsVersion: confidentialityVersion,
+      eventStaffTermsAcceptedAt: now,
+    },
+    select: { email: true },
+  });
+  const accepted = { userId, status: 'accepted' as const, acceptedAt: now };
+  const active = await tx.eventStaffAccess.findFirst({
+    where: { weddingId, revokedAt: null, OR: [{ userId }, { email }] },
+    select: { id: true, status: true },
+  });
+  if (active?.status === 'accepted') return;
+  if (active) {
+    await tx.eventStaffAccess.update({ where: { id: active.id }, data: accepted });
+    return;
+  }
+  await tx.eventStaffAccess.create({
+    data: {
+      weddingId,
+      email,
+      grantedByUserId: accountOf(users, SAMPLE_EVENT_STAFF.invitedBy),
+      // Já aceito: o link do convite não existe mais para ninguém.
+      tokenHash: tokens.hash({ token: randomBytes(32).toString('base64url') }),
+      expiresAt: invitationExpiresAt({ now }),
+      ...accepted,
+    },
+  });
 }
 
 /**

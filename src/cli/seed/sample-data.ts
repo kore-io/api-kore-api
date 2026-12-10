@@ -86,7 +86,19 @@ export const SAMPLE_ACCOUNTS: SampleAccount[] = [
   { key: 'henrique', name: 'Henrique Matos', email: email('henrique.matos') },
   // O suporte (Backoffice - acesso): o papel que não vê o dinheiro (decisão 444).
   { key: 'sergio', name: 'Sérgio Matos', email: email('sergio.matos'), platformRole: 'support' },
+  // A equipe do evento (Equipe do evento; o e-mail é o dos cenários da spec).
+  { key: 'carla', name: 'Carla Mendes', email: email('carla') },
 ];
+
+/**
+ * A pessoa da equipe do evento de Ana e Marcos, com o acesso aceito, convidada
+ * pela cerimonialista (decisão 480(6)).
+ */
+export const SAMPLE_EVENT_STAFF = {
+  account: 'carla',
+  weddingSlug: 'ana-e-marcos',
+  invitedBy: 'juliana',
+} as const;
 
 /**
  * A cerimonialista: perfil Prado Assessoria, link juliana-prado. Com o perfil

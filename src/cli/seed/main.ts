@@ -26,6 +26,7 @@ async function main(): Promise<void> {
       appEnv,
       appUrl,
       termsVersion: process.env.TERMS_VERSION ?? '2026-09',
+      confidentialityVersion: process.env.EVENT_STAFF_TERMS_VERSION ?? '2026-12',
       crypto: await seedCryptoFromEnv({ env: process.env }),
       now: new Date(),
     });
