@@ -756,17 +756,51 @@ describe('Check-in (banco real)', () => {
       });
     });
 
-    it('RN10 - quem está na lixeira sai do placar e das listas', async () => {
-      const p = await party();
-      await arrive(p, p.carla.cookie, p.luiz.id).expect(200);
-      await db.guest.update({ where: { id: p.luiz.id }, data: { deletedAt: new Date() } });
+    // Como casal e cerimonialista, só o filtro da consulta esconde a lixeira.
+    it.each(['carla', 'ana', 'juliana'] as const)(
+      'RN10 - para %s, a pessoa e o grupo na lixeira saem do placar e das listas',
+      async (who) => {
+        const p = await party();
+        const { cookie } = p[who];
+        const listed = async (kind: 'arrived' | 'missing') =>
+          (
+            (await list(p, cookie, { kind }).expect(200)).body as { data: { guestId: string }[] }
+          ).data.map(({ guestId }) => guestId);
+        await arrivals(p, p.carla.cookie, [p.luiz.id, p.pedro.id]).expect(200);
+        await db.guest.updateMany({
+          where: { id: { in: [p.luiz.id, p.pedro.id] } },
+          data: { deletedAt: new Date() },
+        });
 
-      expect((await board(p, p.carla.cookie).expect(200)).body).toMatchObject({
-        confirmedArrived: 0,
-        confirmedTotal: 1,
-      });
-      expect(await names(p, 'arrived')).toEqual([]);
-      expect(await names(p, 'missing')).toEqual([p.celia.id]);
+        expect((await board(p, cookie).expect(200)).body).toMatchObject({
+          confirmedArrived: 0,
+          confirmedTotal: 1,
+          unconfirmedArrived: 0,
+        });
+        expect(await listed('arrived')).toEqual([]);
+        expect(await listed('missing')).toEqual([p.celia.id]);
+
+        // Só o grupo marcado: as pessoas dele não podem contar por fora.
+        await db.party.update({ where: { id: p.partyId }, data: { deletedAt: new Date() } });
+        expect((await board(p, cookie).expect(200)).body).toMatchObject({ confirmedTotal: 0 });
+        expect(await listed('missing')).toEqual([]);
+      },
+    );
+
+    it('RN10 e decisão 417(3) - com pessoa, grupo e mesa na lixeira, a revisão é a mesma para a equipe e o casal', async () => {
+      const p = await party();
+      const revision = async (cookie: string) =>
+        (await board(p, cookie).expect(200)).body.revision as string;
+      const same = async () =>
+        expect(await revision(p.ana.cookie)).toBe(await revision(p.carla.cookie));
+      const deletedAt = new Date();
+
+      await db.guest.update({ where: { id: p.pedro.id }, data: { deletedAt } });
+      await same();
+      await db.seatingTable.update({ where: { id: p.tableId }, data: { deletedAt } });
+      await same();
+      await db.party.update({ where: { id: p.partyId }, data: { deletedAt } });
+      await same();
     });
 
     it('RN10 - sem mudança é 304; marcar muda o ETag e a revisão', async () => {
