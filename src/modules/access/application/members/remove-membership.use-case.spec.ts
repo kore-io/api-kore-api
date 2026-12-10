@@ -11,6 +11,7 @@ import type {
 import { RemoveMembership } from './remove-membership.use-case';
 import type { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
 import type { DropLeavingOwnerPixKey } from '@/modules/gifts/application/pix-key/drop-leaving-owner-pix-key.use-case';
+import type { RevokeEventStaff } from '@/modules/access/application/event-staff/revoke-event-staff.service';
 
 const now = new Date('2026-11-10T00:00:00Z');
 const notice = {
@@ -56,6 +57,7 @@ function setup({ members, role }: { members: WeddingMember[]; role: 'owner' | 'c
   const mailer = { plannerLeft: jest.fn().mockResolvedValue(undefined), coupleAccepted: jest.fn() };
   const scheduled: (() => Promise<void>)[] = [];
   const pixKeys = { execute: jest.fn().mockResolvedValue(undefined) };
+  const eventStaff = { collaboratorLeft: jest.fn().mockResolvedValue(undefined) };
   const useCase = new RemoveMembership(
     authorization,
     store,
@@ -64,8 +66,9 @@ function setup({ members, role }: { members: WeddingMember[]; role: 'owner' | 'c
     { schedule: (work) => void scheduled.push(work) },
     { blockOf: jest.fn().mockResolvedValue(null), blockOfInvitedWedding: jest.fn() },
     pixKeys as unknown as DropLeavingOwnerPixKey,
+    eventStaff as unknown as RevokeEventStaff,
   );
-  return { useCase, store, log, mailer, scheduled, pixKeys };
+  return { useCase, store, log, mailer, scheduled, pixKeys, eventStaff };
 }
 
 describe('RemoveMembership (DELETE /v1/weddings/{weddingId}/memberships/{id})', () => {

@@ -29,6 +29,7 @@ import {
 } from '@/modules/access/application/ports/wedding-write-state.port';
 import { requireNoRecentAccessChange } from '@/modules/access/domain/members/recent-access-change';
 import { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
+import { RevokeEventStaff } from '@/modules/access/application/event-staff/revoke-event-staff.service';
 import { DropLeavingOwnerPixKey } from '@/modules/gifts/application/pix-key/drop-leaving-owner-pix-key.use-case';
 
 /**
@@ -48,6 +49,7 @@ export class RemoveMembership {
     @Inject(AFTER_COMMIT) private readonly afterCommit: AfterCommit,
     @Inject(WEDDING_WRITE_STATE) private readonly writeState: WeddingWriteState,
     private readonly pixKeys: DropLeavingOwnerPixKey,
+    private readonly eventStaff: RevokeEventStaff,
   ) {}
 
   async execute({
@@ -107,6 +109,16 @@ export class RemoveMembership {
     // Quem sai leva o pedido da chave Pix que fez (Chave Pix do casal RN11), na
     // mesma transação e ainda como pessoa dona.
     if (leaving && target.role === 'owner') await this.pixKeys.execute({ weddingId, userId, now });
+    // A equipe do evento que a colaboradora convidou cai junto (Equipe do evento
+    // RN10), antes de ela perder o acesso pela RLS; a da pessoa dona continua.
+    if (target.role === 'collaborator')
+      await this.eventStaff.collaboratorLeft({
+        weddingId,
+        userId: target.userId,
+        actorUserId: userId,
+        ip,
+        now,
+      });
     await this.store.remove({ membershipId, removedByUserId: userId, now });
     if (leaving && target.role === 'owner') await this.store.releasePartnerLogin({ weddingId });
     // Notificações da cerimonialista RN04: o dono removeu a colaboradora; quando

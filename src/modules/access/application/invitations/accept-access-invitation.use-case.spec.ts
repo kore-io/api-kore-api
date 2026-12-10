@@ -1,3 +1,4 @@
+import type { RevokeEventStaff } from '@/modules/access/application/event-staff/revoke-event-staff.service';
 import type { ProductEventRecorder } from '@/modules/product-events/application/ports/product-event-recorder.port';
 import {
   AcceptanceDetailsMissingError,
@@ -121,6 +122,7 @@ function setup({
     sessions,
     mailer,
     { blockOf: jest.fn(), blockOfInvitedWedding: jest.fn().mockResolvedValue(null) },
+    { becameMember: jest.fn() } as unknown as RevokeEventStaff,
   );
   return {
     useCase,

@@ -54,6 +54,9 @@ export const RESERVED_SLUG_LIST = [
   // Site do casal e convite.
   'grupo',
   'convite',
+  // A equipe do evento e o link do convite dela (decisão 459(3)).
+  'convite-equipe',
+  'equipe',
   'evento',
   'previa',
   // Site Institucional.

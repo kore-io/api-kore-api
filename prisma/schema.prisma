@@ -135,6 +135,7 @@ model User {
   pixKeyNotices             PixKeyNotice[]
   eventStaffAccesses        EventStaffAccess[]       @relation("EventStaffAccessUser")
   eventStaffAccessesGranted EventStaffAccess[]       @relation("EventStaffAccessGrantedBy")
+  eventStaffInviteSends     EventStaffInviteSend[]
   guestsCheckedIn           Guest[]                  @relation("GuestCheckedInBy")
 
   @@map("users")
@@ -409,6 +410,7 @@ model Wedding {
   declaredGifts           DeclaredGift[]
   seatingTables           SeatingTable[]
   eventStaffAccesses      EventStaffAccess[]
+  eventStaffInviteSends   EventStaffInviteSend[]
 
   @@index([createdByUserId], map: "idx_weddings_created_by_user_id")
   @@index([blockedByUserId], map: "idx_weddings_blocked_by_user_id")
@@ -2075,4 +2077,20 @@ model EventStaffAccess {
   @@index([userId], map: "idx_event_staff_accesses_user_id")
   @@index([grantedByUserId], map: "idx_event_staff_accesses_granted_by_user_id")
   @@map("event_staff_accesses")
+}
+
+/// Cada convite ou reenvio da equipe do evento, para o limite de 20 por dia de
+/// quem convida (Equipe do evento RN03; decisão 417(4)).
+model EventStaffInviteSend {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  weddingId    String   @map("wedding_id") @db.Uuid
+  senderUserId String   @map("sender_user_id") @db.Uuid
+
+  wedding Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  sender  User    @relation(fields: [senderUserId], references: [id], onDelete: Cascade)
+
+  @@index([senderUserId, createdAt], map: "idx_event_staff_invite_sends_sender_user_id_created_at")
+  @@index([weddingId], map: "idx_event_staff_invite_sends_wedding_id")
+  @@map("event_staff_invite_sends")
 }
