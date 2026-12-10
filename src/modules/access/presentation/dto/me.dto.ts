@@ -88,6 +88,8 @@ class MeSupportSessionResponse {
 export class MeEventStaffWeddingResponse {
   @ApiProperty({ example: 'Ana & Marcos' }) names: string;
   @ApiProperty({ type: String, format: 'date', nullable: true }) eventDate: string | null;
+  /** O fuso do casamento, em que a janela é mostrada (decisão 468). */
+  @ApiProperty({ example: 'America/Sao_Paulo' }) timezone: string;
   @ApiProperty({ type: String, nullable: true }) city: string | null;
   @ApiProperty({ type: String, nullable: true }) state: string | null;
 }

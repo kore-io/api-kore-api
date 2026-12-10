@@ -1,3 +1,4 @@
+import { DEFAULT_TIMEZONE } from '@/shared/kernel/time/local-date';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@/shared/config/app-config.service';
 import { SessionExpiredError } from '@/modules/access/domain/access.errors';
@@ -42,7 +43,13 @@ export interface MyEventStaffAccess {
   weddingId: string;
   state: EventStaffState;
   window: EventWindow | null;
-  wedding: { names: string; eventDate: Date | null; city: string | null; state: string | null };
+  wedding: {
+    names: string;
+    eventDate: Date | null;
+    timezone: string;
+    city: string | null;
+    state: string | null;
+  };
 }
 
 export interface Me extends AccountOverview {
@@ -144,9 +151,9 @@ export class GetMe {
       if (!state) return [];
       const { weddingId, eventDate, city, partnerNames } = access;
       const names = partnerNames.map((name) => firstName({ name })).join(' & ');
-      return [
-        { weddingId, state, window, wedding: { names, eventDate, city, state: access.state } },
-      ];
+      const timezone = access.timezone ?? DEFAULT_TIMEZONE;
+      const wedding = { names, eventDate, timezone, city, state: access.state };
+      return [{ weddingId, state, window, wedding }];
     });
     // Sem data vai por último: não há quando abrir.
     const opens = ({ window }: MyEventStaffAccess) => window?.start.getTime() ?? Infinity;

@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { DEFAULT_TIMEZONE } from '@/shared/kernel/time/local-date';
 import { IpFailureLimit } from '@/shared/rate-limit/ip-failure-limit';
 import {
   EVENT_STAFF_INVITATION_FAILURES_PER_MINUTE,
@@ -25,7 +26,13 @@ import {
 import { firstName } from '@/modules/access/domain/invitations/access-invitation';
 
 export interface EventStaffInvitationView {
-  wedding: { names: string; eventDate: Date | null; city: string | null; state: string | null };
+  wedding: {
+    names: string;
+    eventDate: Date | null;
+    timezone: string;
+    city: string | null;
+    state: string | null;
+  };
   invitedBy: string;
   window: EventWindow | null;
   terms: {
@@ -102,6 +109,7 @@ export class GetEventStaffInvitation {
       wedding: {
         names: invitation.partnerNames.map((name) => firstName({ name })).join(' & '),
         eventDate: invitation.eventDate,
+        timezone: invitation.timezone ?? DEFAULT_TIMEZONE,
         city: invitation.city,
         state: invitation.state,
       },
