@@ -125,3 +125,10 @@ export const PIX_CODES_PER_MINUTE = 30;
  */
 export const GIFT_WITHDRAW_THROTTLER = 'gift_withdraw';
 export const GIFT_WITHDRAWALS_PER_MINUTE = 20;
+
+/**
+ * Convite da equipe do evento pelo link (Equipe do evento, Contrato): 20 falhas
+ * (convite inválido) por minuto por IP, no molde do `party_link`.
+ */
+export const EVENT_STAFF_INVITATION_THROTTLER = 'event_staff_invitation';
+export const EVENT_STAFF_INVITATION_FAILURES_PER_MINUTE = 20;

@@ -23,6 +23,7 @@ export async function purgeWeddingData({
   // F9 (Equipe do evento RN13): os acessos da equipe, e com eles as sugestões
   // de e-mail deste casamento. O aceite dos termos é da pessoa e fica.
   await tx.eventStaffAccess.deleteMany({ where: { weddingId } });
+  await tx.eventStaffInviteSend.deleteMany({ where: { weddingId } });
   await tx.membership.deleteMany({ where: { weddingId } });
   await tx.partner.deleteMany({ where: { weddingId } });
   // A lápide fica, então o cascade do Wedding não dispara: as filhas da F1 saem

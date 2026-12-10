@@ -64,6 +64,7 @@ import {
   WEDDING_SIGNUP_STORE,
   type WeddingSignupStore,
 } from '@/modules/access/application/ports/wedding-signup-store.port';
+import { RevokeEventStaff } from '@/modules/access/application/event-staff/revoke-event-staff.service';
 
 export interface InvitationAcceptance {
   confirmOtherAccount: boolean;
@@ -101,6 +102,7 @@ export class AcceptAccessInvitation {
     @Inject(SESSION_REPOSITORY) private readonly sessions: SessionRepository,
     @Inject(COLLABORATION_NOTICE_MAILER) private readonly mailer: CollaborationNoticeMailer,
     @Inject(WEDDING_WRITE_STATE) private readonly writeState: WeddingWriteState,
+    private readonly eventStaff: RevokeEventStaff,
   ) {}
 
   async execute({
@@ -176,6 +178,17 @@ export class AcceptAccessInvitation {
     if (result === 'owners_full' || result === 'partner_taken') throw new OwnersFullError();
     if (result === 'planner_already') throw new PlannerAlreadyError();
     if (result === 'self_referral') throw new SelfReferralError();
+
+    // Quem ganhou vínculo deixa de ser equipe do evento deste casamento (Equipe
+    // do evento RN04).
+    await this.eventStaff.becameMember({
+      weddingId,
+      userId,
+      email: user.email,
+      actorUserId: userId,
+      ip: null,
+      now,
+    });
 
     // Decisão 178: quem vira dono passa ao perfil de casal nesta sessão, como no cadastro (171).
     if (invitation.role === 'owner')

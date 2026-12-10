@@ -2165,6 +2165,614 @@
         ]
       }
     },
+    "/v1/weddings/{weddingId}/event-staff": {
+      "get": {
+        "operationId": "EventStaffController_list_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventStaffListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportSessionEndedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "A equipe, os convites, a janela e as sugestões de quem pede (RN03 e RN14).",
+        "tags": [
+          "event-staff"
+        ]
+      },
+      "post": {
+        "operationId": "EventStaffController_create_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteEventStaffBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventStaffInviteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportSessionEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportReadOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingBlockedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AlreadyMemberErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventStaffAlreadyInvitedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventStaffLimitReachedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventStaffWindowEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Convida pelo e-mail (RN03 e RN04).",
+        "tags": [
+          "event-staff"
+        ]
+      }
+    },
+    "/v1/weddings/{weddingId}/event-staff/{id}/resend": {
+      "post": {
+        "operationId": "EventStaffController_resend_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventStaffInviteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportSessionEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportReadOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingBlockedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventStaffNotFoundErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EventStaffLimitReachedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventStaffWindowEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Reenvia o convite com um link novo (RN04).",
+        "tags": [
+          "event-staff"
+        ]
+      }
+    },
+    "/v1/weddings/{weddingId}/event-staff/{id}": {
+      "delete": {
+        "operationId": "EventStaffController_remove_v1",
+        "parameters": [
+          {
+            "name": "weddingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportSessionEndedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SupportReadOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingBlockedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/WeddingNotFoundErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventStaffNotFoundErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Remove o acesso ou cancela o convite; cai na hora (RN09).",
+        "tags": [
+          "event-staff"
+        ]
+      }
+    },
+    "/v1/event-staff-invitations/{token}": {
+      "get": {
+        "operationId": "EventStaffInvitationsController_read_v1",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventStaffInvitationResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationInvalidErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "O que a pessoa vê antes de aceitar (RN04).",
+        "tags": [
+          "event-staff"
+        ]
+      }
+    },
+    "/v1/event-staff-invitations/{token}/accept": {
+      "post": {
+        "operationId": "EventStaffInvitationsController_accept_v1",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptEventStaffInvitationBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptEventStaffInvitationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EventStaffEmailMismatchErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingBlockedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AlreadyMemberErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TermsVersionOutdatedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationInvalidErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Aceita com a conta da sessão, que tem de ser a do e-mail convidado (RN04).",
+        "tags": [
+          "event-staff"
+        ]
+      }
+    },
     "/v1/me/referrer/tax-id": {
       "put": {
         "operationId": "PayoutDataController_setTaxId_v1",
@@ -21383,6 +21991,413 @@
           "availableAt"
         ]
       },
+      "EventStaffPersonResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo até o aceite."
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "expired",
+              "accepted"
+            ],
+            "type": "string"
+          },
+          "invitedBy": {
+            "type": "string",
+            "nullable": true,
+            "description": "O nome de quem convidou."
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Até quando o convite vale; nulo no aceito, que segue a janela.",
+            "format": "date-time"
+          },
+          "acceptedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name",
+          "status",
+          "invitedBy",
+          "expiresAt",
+          "acceptedAt"
+        ]
+      },
+      "EventWindowResponse": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "EventStaffListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventStaffPersonResponse"
+            }
+          },
+          "window": {
+            "nullable": true,
+            "description": "Nula sem a data do casamento.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EventWindowResponse"
+              }
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "description": "Quantos contam no limite: aceitos na janela e convites não vencidos."
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "suggestions": {
+            "description": "Os e-mails que quem pede já convidou; vazio no Ver como o casal.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "data",
+          "window",
+          "count",
+          "limit",
+          "suggestions"
+        ]
+      },
+      "EventStaffAlreadyInvitedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EVENT_STAFF_ALREADY_INVITED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "EventStaffLimitReachedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EVENT_STAFF_LIMIT_REACHED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "EventStaffWindowEndedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EVENT_STAFF_WINDOW_ENDED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "InviteEventStaffBody": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "EventStaffInviteResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "expiresAt"
+        ]
+      },
+      "EventStaffNotFoundErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              404
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EVENT_STAFF_NOT_FOUND"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "EventStaffInvitationWeddingResponse": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "string",
+            "example": "Ana & Marcos"
+          },
+          "eventDate": {
+            "type": "string",
+            "nullable": true,
+            "format": "date"
+          },
+          "city": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "names",
+          "eventDate",
+          "city",
+          "state"
+        ]
+      },
+      "EventStaffTermsResponse": {
+        "type": "object",
+        "properties": {
+          "termsVersion": {
+            "type": "string"
+          },
+          "termsAccepted": {
+            "type": "boolean"
+          },
+          "confidentialityVersion": {
+            "type": "string"
+          },
+          "confidentialityAccepted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "termsVersion",
+          "termsAccepted",
+          "confidentialityVersion",
+          "confidentialityAccepted"
+        ]
+      },
+      "EventStaffInvitationResponse": {
+        "type": "object",
+        "properties": {
+          "wedding": {
+            "$ref": "#/components/schemas/EventStaffInvitationWeddingResponse"
+          },
+          "invitedBy": {
+            "type": "string",
+            "description": "O primeiro nome de quem convidou."
+          },
+          "window": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EventWindowResponse"
+              }
+            ]
+          },
+          "terms": {
+            "$ref": "#/components/schemas/EventStaffTermsResponse"
+          },
+          "needsName": {
+            "type": "boolean",
+            "description": "Com sessão de conta sem nome: o aceite pede o nome."
+          },
+          "sessionEmailMismatch": {
+            "type": "boolean",
+            "description": "Com sessão de outro e-mail: o aceite vai recusar."
+          }
+        },
+        "required": [
+          "wedding",
+          "invitedBy",
+          "window",
+          "terms",
+          "needsName",
+          "sessionEmailMismatch"
+        ]
+      },
+      "EventStaffEmailMismatchErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              403
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EVENT_STAFF_EMAIL_MISMATCH"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "emailMasked": {
+            "type": "string",
+            "description": "O e-mail convidado, mascarado (decisões 410(6) e 459(5)).",
+            "example": "m***@gmail.com"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "emailMasked"
+        ]
+      },
+      "AcceptEventStaffInvitationBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Só quando a conta ainda não tem nome.",
+            "maxLength": 120
+          },
+          "termsVersion": {
+            "type": "string",
+            "description": "A versão dos Termos de Uso marcada; só se a pessoa ainda não aceitou a em vigor.",
+            "maxLength": 20
+          },
+          "confidentialityVersion": {
+            "type": "string",
+            "description": "A versão do compromisso de confidencialidade marcada; idem.",
+            "maxLength": 20
+          }
+        }
+      },
+      "AcceptEventStaffInvitationResponse": {
+        "type": "object",
+        "properties": {
+          "weddingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "window": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EventWindowResponse"
+              }
+            ]
+          }
+        },
+        "required": [
+          "weddingId",
+          "window"
+        ]
+      },
       "TaxIdLockedErrorBody": {
         "type": "object",
         "properties": {
@@ -37236,6 +38251,8 @@
         "enum": [
           "grupo",
           "convite",
+          "convite-equipe",
+          "equipe",
           "evento",
           "previa",
           "simule",

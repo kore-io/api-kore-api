@@ -33,6 +33,23 @@ import { TERMS_VERSION } from './application/ports/terms-version.port';
 import { ACCESS_INVITATION_STORE } from './application/ports/access-invitation-store.port';
 import { INVITATION_MAILER } from './application/ports/invitation-mailer.port';
 import { INVITATION_TOKENS } from './application/ports/invitation-tokens.port';
+import { EVENT_STAFF_MAILER } from './application/ports/event-staff-mailer.port';
+import { EVENT_STAFF_STORE } from './application/ports/event-staff-store.port';
+import { EVENT_STAFF_TERMS_VERSION } from './application/ports/event-staff-terms-version.port';
+import { AcceptEventStaffInvitation } from './application/event-staff/accept-event-staff-invitation.use-case';
+import { GetEventStaffInvitation } from './application/event-staff/get-event-staff-invitation.use-case';
+import { ListEventStaff } from './application/event-staff/list-event-staff.use-case';
+import {
+  InviteEventStaff,
+  RemoveEventStaff,
+  ResendEventStaffInvite,
+} from './application/event-staff/manage-event-staff.use-cases';
+import { RevokeEventStaff } from './application/event-staff/revoke-event-staff.service';
+import { EventStaffInvites } from './application/event-staff/send-event-staff-invite.service';
+import { OutboxEventStaffMailer } from './infrastructure/mail/outbox-event-staff-mailer';
+import { PrismaEventStaffStore } from './infrastructure/persistence/prisma-event-staff.store';
+import { EventStaffController } from './presentation/controllers/event-staff.controller';
+import { EventStaffInvitationsController } from './presentation/controllers/event-staff-invitations.controller';
 import { SendAccessInvitations } from './application/invitations/send-access-invitations.use-case';
 import { CancelAccessInvitation } from './application/invitations/cancel-access-invitation.use-case';
 import { GetAccessInvitation } from './application/invitations/get-access-invitation.use-case';
@@ -128,6 +145,8 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     AccessInvitationsController,
     InvitationAcceptanceController,
     WeddingMembersController,
+    EventStaffController,
+    EventStaffInvitationsController,
   ],
   providers: [
     { provide: SESSION_REPOSITORY, useClass: PrismaSessionRepository },
@@ -175,6 +194,22 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     { provide: COLLABORATION_NOTICE_MAILER, useClass: OutboxCollaborationNoticeMailer },
     // Mesmo gerador opaco da sessão: 256 bits, SHA-256 no banco.
     { provide: INVITATION_TOKENS, useClass: OpaqueSessionTokens },
+    // A equipe do evento (F9).
+    { provide: EVENT_STAFF_STORE, useClass: PrismaEventStaffStore },
+    { provide: EVENT_STAFF_MAILER, useClass: OutboxEventStaffMailer },
+    {
+      provide: EVENT_STAFF_TERMS_VERSION,
+      inject: [AppConfigService],
+      useFactory: (config: AppConfigService) => config.get({ key: 'EVENT_STAFF_TERMS_VERSION' }),
+    },
+    ListEventStaff,
+    EventStaffInvites,
+    InviteEventStaff,
+    ResendEventStaffInvite,
+    RemoveEventStaff,
+    RevokeEventStaff,
+    GetEventStaffInvitation,
+    AcceptEventStaffInvitation,
     {
       provide: TERMS_VERSION,
       inject: [AppConfigService],

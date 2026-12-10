@@ -200,6 +200,7 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
   // (e, se for apagada, no cenário do segundo caso).
   const PURGED_TABLES = [
     'event_staff_accesses',
+    'event_staff_invite_sends',
     'seating_tables',
     'access_invitations',
     'billing_notice_logs',
@@ -410,6 +411,9 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
           tokenHash: randomUUID(),
           expiresAt: new Date(),
         },
+      });
+      await db.eventStaffInviteSend.create({
+        data: { id: uuidV7(), weddingId, senderUserId: owner.userId },
       });
       await db.wedding.update({
         where: { id: weddingId },
