@@ -21024,6 +21024,11 @@
             "nullable": true,
             "format": "date"
           },
+          "timezone": {
+            "type": "string",
+            "description": "O fuso do casamento, em que a janela é mostrada (decisão 468).",
+            "example": "America/Sao_Paulo"
+          },
           "city": {
             "type": "string",
             "nullable": true
@@ -21036,6 +21041,7 @@
         "required": [
           "names",
           "eventDate",
+          "timezone",
           "city",
           "state"
         ]
@@ -23300,6 +23306,11 @@
             "nullable": true,
             "format": "date"
           },
+          "timezone": {
+            "type": "string",
+            "description": "O fuso do casamento, em que a janela é mostrada (decisão 468).",
+            "example": "America/Sao_Paulo"
+          },
           "city": {
             "type": "string",
             "nullable": true
@@ -23312,6 +23323,7 @@
         "required": [
           "names",
           "eventDate",
+          "timezone",
           "city",
           "state"
         ]

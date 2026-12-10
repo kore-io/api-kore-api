@@ -536,6 +536,7 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
   describe('Abrir o convite (RN04)', () => {
     it('RN04 - sem sessão, vê o casal, a data, a cidade e quem convidou, sem nenhum e-mail', async () => {
       const { weddingId, juliana } = await wedding();
+      await db.wedding.update({ where: { id: weddingId }, data: { timezone: 'America/Manaus' } });
       const pending = await seedStaff({ weddingId, grantedByUserId: juliana.userId });
 
       const response = await read(pending.token).expect(200);
@@ -544,6 +545,7 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
         wedding: {
           names: 'Ana & Marcos',
           eventDate: inDays(60).toISOString().slice(0, 10),
+          timezone: 'America/Manaus',
           city: 'Campinas',
           state: 'SP',
         },

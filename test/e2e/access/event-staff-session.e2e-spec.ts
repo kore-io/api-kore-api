@@ -101,6 +101,7 @@ describe('Equipe do evento: /me, sessão e rotas abertas (banco real)', () => {
   describe('GET /v1/me (decisão 407(2))', () => {
     it('RN12 - traz o acesso aberto com o casal, a data e a cidade, e nada mais', async () => {
       const { weddingId, carla } = await carlaOn(0);
+      await db.wedding.update({ where: { id: weddingId }, data: { timezone: 'America/Manaus' } });
 
       const response = await me(carla.cookie).expect(200);
 
@@ -115,6 +116,7 @@ describe('Equipe do evento: /me, sessão e rotas abertas (banco real)', () => {
           wedding: {
             names: 'Ana & Marcos',
             eventDate: inDays(0).toISOString().slice(0, 10),
+            timezone: 'America/Manaus',
             city: 'Campinas',
             state: 'SP',
           },

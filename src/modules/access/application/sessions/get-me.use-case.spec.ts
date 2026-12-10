@@ -2,6 +2,7 @@ import type { SupportSessionStore } from '@/modules/access/application/ports/sup
 import type { AppConfigService } from '@/shared/config/app-config.service';
 import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
 import { GetMe } from './get-me.use-case';
+import type { OwnEventStaffAccess } from '@/modules/access/application/ports/own-event-staff.port';
 import type { ProfileDirectory } from '@/modules/access/application/ports/profile-directory.port';
 import type { UserRepository } from '@/modules/access/application/ports/user-repository.port';
 
@@ -14,7 +15,10 @@ const session: AuthenticatedSession = {
   staffDomain: null,
 };
 
-function getMe({ plannerSignupEnabled = false }: { plannerSignupEnabled?: boolean } = {}) {
+function getMe({
+  plannerSignupEnabled = false,
+  staffAccesses = [],
+}: { plannerSignupEnabled?: boolean; staffAccesses?: OwnEventStaffAccess[] } = {}) {
   const users = {
     findProfileById: jest
       .fn()
@@ -32,7 +36,10 @@ function getMe({ plannerSignupEnabled = false }: { plannerSignupEnabled?: boolea
     find: jest.fn(),
     coupleWedding: jest.fn(),
   } as unknown as SupportSessionStore;
-  const eventStaff = { mine: jest.fn().mockResolvedValue([]), staffOnlyHistory: jest.fn() };
+  const eventStaff = {
+    mine: jest.fn().mockResolvedValue(staffAccesses),
+    staffOnlyHistory: jest.fn(),
+  };
   return new GetMe(users, profiles, config, identities, support, eventStaff);
 }
 
@@ -81,6 +88,28 @@ describe('GetMe (GET /v1/me)', () => {
         })
       ).plannerSignupEnabled,
     ).toBe(true);
+  });
+
+  // No banco só o casamento expurgado fica sem fuso, por isso o caso é daqui.
+  it('decisão 468 - o acesso de equipe de casamento sem fuso sai no de São Paulo, o mesmo da janela', async () => {
+    const staffAccess = {
+      weddingId: 'w1',
+      eventDate: new Date('2027-02-20T00:00:00Z'),
+      timezone: null,
+      city: 'Campinas',
+      state: 'SP',
+      suspended: false,
+      partnerNames: ['Ana', 'Marcos'],
+    };
+
+    const me = await getMe({ staffAccesses: [staffAccess] }).execute({
+      session,
+      now: new Date('2027-02-01T00:00:00Z'),
+      lastProfileOnDevice: null,
+    });
+
+    expect(me.eventStaffAccesses[0]?.wedding.timezone).toBe('America/Sao_Paulo');
+    expect(me.eventStaffAccesses[0]?.window?.start).toEqual(new Date('2027-02-19T03:00:00Z'));
   });
 
   it('decisão 254 - as formas de entrar vêm só com o provedor', async () => {
