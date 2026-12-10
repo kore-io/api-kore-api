@@ -139,6 +139,42 @@ export const SAMPLE_PARTIES: SampleParty[] = [
     guests: [{ name: 'Sônia Lima', ageGroup: 'adult', phone: '+5519998768850', contact: true }],
     deliveryStatus: 'not_sent',
   },
+  // Os confirmados do Mapa de mesas ("Grupos e pessoas extras"): Sandra e Otávio
+  // sentam na Mesa 4; Eduardo e os outros quatro ficam sem mesa.
+  {
+    name: 'Pires',
+    guests: [
+      { name: 'Sandra Pires', ageGroup: 'adult', rsvpStatus: 'confirmed' },
+      { name: 'Otávio Pires', ageGroup: 'adult', rsvpStatus: 'confirmed' },
+      { name: 'Eduardo Pires', ageGroup: 'adult', rsvpStatus: 'confirmed' },
+    ],
+    deliveryStatus: 'responded',
+    respondedAt: '2026-09-25T12:00:00-03:00',
+  },
+  {
+    name: 'Gabriel Souza',
+    guests: [{ name: 'Gabriel Souza', ageGroup: 'adult', rsvpStatus: 'confirmed' }],
+    deliveryStatus: 'responded',
+    respondedAt: '2026-09-25T12:00:00-03:00',
+  },
+  {
+    name: 'Larissa Mota',
+    guests: [{ name: 'Larissa Mota', ageGroup: 'adult', rsvpStatus: 'confirmed' }],
+    deliveryStatus: 'responded',
+    respondedAt: '2026-09-25T12:00:00-03:00',
+  },
+  {
+    name: 'Patrícia Gomes',
+    guests: [{ name: 'Patrícia Gomes', ageGroup: 'adult', rsvpStatus: 'confirmed' }],
+    deliveryStatus: 'responded',
+    respondedAt: '2026-09-25T12:00:00-03:00',
+  },
+  {
+    name: 'Rodrigo Alves',
+    guests: [{ name: 'Rodrigo Alves', ageGroup: 'adult', rsvpStatus: 'confirmed' }],
+    deliveryStatus: 'responded',
+    respondedAt: '2026-09-25T12:00:00-03:00',
+  },
 ];
 
 /**
@@ -156,3 +192,12 @@ export const SAMPLE_TRASH = {
   guest: { name: 'Bruno Lima', party: 'Família Rocha', daysAgo: 8 },
   tag: { name: 'Vizinhos', daysAgo: 11 },
 } as const;
+
+/**
+ * As mesas de exemplo (Mapa de mesas e Check-in): a Mesa 4 da nota, de 8
+ * lugares, e a Mesa 7 da Família Moreira.
+ */
+export const SAMPLE_TABLES = [
+  { name: 'Mesa 4', seats: 8, guests: ['Sandra Pires', 'Otávio Pires'] },
+  { name: 'Mesa 7', seats: 8, guests: ['Luiz Moreira', 'Célia Moreira', 'Pedro Moreira'] },
+] as const;

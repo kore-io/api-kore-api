@@ -24,7 +24,13 @@ import { SAMPLE_PAYMENTS } from './sample-commerce';
 import { SAMPLE_SITUATION_PAYMENTS } from './sample-situations';
 import { upsertCommerce } from './seed-commerce';
 import type { SeedCrypto } from './seed-crypto';
-import { SAMPLE_GUESTS_WEDDING, SAMPLE_PARTIES, SAMPLE_TAGS, SAMPLE_TRASH } from './sample-guests';
+import {
+  SAMPLE_GUESTS_WEDDING,
+  SAMPLE_PARTIES,
+  SAMPLE_TABLES,
+  SAMPLE_TAGS,
+  SAMPLE_TRASH,
+} from './sample-guests';
 import {
   SAMPLE_DECLARATION_CYCLE,
   SAMPLE_DECLARATIONS_BEFORE,
@@ -100,6 +106,7 @@ export async function seedSampleData({
       if (!weddingId)
         throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_GUESTS_WEDDING}`);
       await upsertGuests({ tx, weddingId, now });
+      await upsertSeating({ tx, weddingId });
       const giftsWeddingId = weddings.get(SAMPLE_GIFTS_WEDDING);
       if (!giftsWeddingId)
         throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_GIFTS_WEDDING}`);
@@ -613,6 +620,23 @@ async function upsertGuests({
   }
   await upsertTrash({ tx, weddingId, now });
   await recomputeWeddingStats({ db: tx, weddingId });
+}
+
+/** O mapa de mesas de exemplo, idempotente pelo nome da mesa. */
+async function upsertSeating({ tx, weddingId }: { tx: Tx; weddingId: string }): Promise<void> {
+  for (const { name, seats, guests } of SAMPLE_TABLES) {
+    const existing = await tx.seatingTable.findFirst({
+      where: { weddingId, name: { equals: name, mode: 'insensitive' }, deletedAt: null },
+      select: { id: true },
+    });
+    const { id } =
+      existing ??
+      (await tx.seatingTable.create({ data: { weddingId, name, seats }, select: { id: true } }));
+    await tx.guest.updateMany({
+      where: { weddingId, name: { in: [...guests] }, deletedAt: null },
+      data: { seatingTableId: id },
+    });
+  }
 }
 
 /**

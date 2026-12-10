@@ -100,6 +100,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       adjustments: await db.commissionAdjustment.count({ where: { referrer: sampleReferrers } }),
       pixKeys: await db.referrerPixKey.count({ where: { referrer: sampleReferrers } }),
       alerts: await db.alert.count({ where: { entityId: { in: await sampleAlertEntityIds() } } }),
+      seatingTables: await db.seatingTable.count({ where: { wedding: sampleWeddings } }),
       pendingInvitations: await db.accessInvitation.count({
         where: {
           wedding: sampleWeddings,
@@ -166,11 +167,50 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     ).toMatchObject({
       guestsTotal: summary.guests,
       pending: summary.pending,
-      confirmed: 6,
+      confirmed: 13,
       declined: 1,
-      adultsConfirmed: 5,
+      adultsConfirmed: 12,
       childrenConfirmed: 1,
     });
+  });
+
+  it('Mapa de mesas (F9) - a Mesa 4 com Sandra e Otávio, a Mesa 7 com a Família Moreira e cinco confirmados sem mesa; rodar de novo não duplica', async () => {
+    await run();
+    await run();
+    const { id: weddingId } = await db.wedding.findUniqueOrThrow({
+      where: { slug: 'ana-e-marcos' },
+    });
+
+    const tables = await db.seatingTable.findMany({
+      where: { weddingId, deletedAt: null, name: { in: ['Mesa 4', 'Mesa 7'] } },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, seats: true },
+    });
+    const seated = async (seatingTableId: string | null) =>
+      (
+        await db.guest.findMany({
+          where: { weddingId, seatingTableId, deletedAt: null, rsvpStatus: 'confirmed' },
+          select: { name: true },
+        })
+      )
+        .map(({ name }) => name)
+        .sort();
+
+    expect(tables.map(({ name, seats }) => ({ name, seats }))).toEqual([
+      { name: 'Mesa 4', seats: 8 },
+      { name: 'Mesa 7', seats: 8 },
+    ]);
+    expect(await seated(tables[0].id)).toEqual(['Otávio Pires', 'Sandra Pires']);
+    expect(await seated(tables[1].id)).toEqual(['Célia Moreira', 'Luiz Moreira', 'Pedro Moreira']);
+    expect(await seated(null)).toEqual(
+      expect.arrayContaining([
+        'Eduardo Pires',
+        'Gabriel Souza',
+        'Larissa Mota',
+        'Patrícia Gomes',
+        'Rodrigo Alves',
+      ]),
+    );
   });
 
   it('Lixeira (F1) - Ana vê a lixeira de exemplo: o grupo com 4 convidados, o convidado sozinho e a tag, dentro do prazo', async () => {
