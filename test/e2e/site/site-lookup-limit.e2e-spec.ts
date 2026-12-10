@@ -175,7 +175,13 @@ describe('Site público: o limite de falhas por IP na leitura (banco real)', () 
 
     expect(response.body.viewer).toEqual({
       kind: 'party',
-      party: { name: 'Família Moreira' },
+      party: {
+        name: 'Família Moreira',
+        table: null,
+        entryQr: null,
+        entryQrPreview: false,
+        tableHiddenReason: null,
+      },
       preview: null,
     });
     // O que vale é o cookie assinado e ainda válido.

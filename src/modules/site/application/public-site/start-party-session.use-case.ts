@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PartyLinkFailures } from '@/shared/rate-limit/party-link-failures';
+import { isWithinEventWindow } from '@/modules/site/domain/event-day-site';
+import { SITE_CLOCK, type SiteClock } from '@/modules/site/application/ports/site-clock.port';
 import { DRAFT_SITE_STATUSES } from '@/modules/site/domain/public-site';
 import {
   PartyLinkRateLimitedError,
@@ -38,6 +40,8 @@ export interface PartySession {
  * - Convite visualizado (RSVP RN02; decisão 216, D12): só esta troca grava,
  *   pela transação do grupo; entrar pelo cookie, a prévia e o GET da prévia
  *   do link não gravam nada.
+ * - Na janela do evento a troca não marca a visita: é a equipe lendo o QR na
+ *   porta (Mesa e QR no site RN07). O cookie vai como sempre.
  */
 @Injectable()
 export class StartPartySession {
@@ -46,6 +50,7 @@ export class StartPartySession {
     @Inject(PARTY_COOKIES) private readonly cookies: PartyCookies,
     private readonly failures: PartyLinkFailures,
     @Inject(PARTY_VISITS) private readonly visits: PartyVisits,
+    @Inject(SITE_CLOCK) private readonly clock: SiteClock,
   ) {}
 
   async execute({
@@ -69,11 +74,12 @@ export class StartPartySession {
       throw new SiteDraftError();
 
     if (party && party.slug && party.siteState === 'live') {
-      await this.visits.markViewed({
-        weddingId: party.weddingId,
-        partyId: party.partyId,
-        linkVersion: party.linkVersion,
-      });
+      if (!isWithinEventWindow({ ...party, now: this.clock.now() }))
+        await this.visits.markViewed({
+          weddingId: party.weddingId,
+          partyId: party.partyId,
+          linkVersion: party.linkVersion,
+        });
       return {
         slug: party.slug,
         party: { name: party.partyName },

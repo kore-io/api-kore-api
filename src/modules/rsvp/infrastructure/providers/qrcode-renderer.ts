@@ -24,15 +24,20 @@ const PNG_SIZE = 1024;
  */
 @Injectable()
 export class QrcodeRenderer implements QrRenderer {
+  svg({ url }: { url: string }): Promise<string> {
+    return QRCode.toString(url, {
+      type: 'svg',
+      errorCorrectionLevel: 'M',
+      margin: QUIET_ZONE,
+      color: { dark: '#000000', light: '#ffffff' },
+    });
+  }
+
   async png({ url }: { url: string }): Promise<Buffer> {
     // O SVG do qrcode rasterizado pelo sharp (nativo): o PNG em JS puro do
     // qrcode é lento demais para rodar dentro da transação da requisição.
     const { modules } = QRCode.create(url, { errorCorrectionLevel: 'M' });
-    const svg = await QRCode.toString(url, {
-      type: 'svg',
-      errorCorrectionLevel: 'M',
-      margin: QUIET_ZONE,
-    });
+    const svg = await this.svg({ url });
     const cells = modules.size + QUIET_ZONE * 2;
     return sharp(Buffer.from(svg), { density: Math.ceil((72 * PNG_SIZE) / cells) })
       .resize(PNG_SIZE, PNG_SIZE, { kernel: 'nearest' })

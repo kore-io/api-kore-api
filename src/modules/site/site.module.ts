@@ -49,6 +49,13 @@ import { PublicSiteVisit } from './application/public-site/public-site-visit.ser
 import { PUBLIC_GIFTS_READER } from './application/ports/public-gifts-reader.port';
 import { PrismaPublicGiftsReader } from './infrastructure/persistence/prisma-public-gifts.reader';
 
+import { PARTY_LINKS } from '@/modules/guests/application/ports/party-links.port';
+import { RandomPartyLinks } from '@/modules/guests/infrastructure/providers/random-party-links';
+import { QR_RENDERER } from '@/modules/rsvp/application/ports/qr-renderer.port';
+import { QrcodeRenderer } from '@/modules/rsvp/infrastructure/providers/qrcode-renderer';
+import { EntryQr } from './application/public-site/entry-qr.service';
+import { SITE_CLOCK, systemSiteClock } from './application/ports/site-clock.port';
+
 /** Contexto Site (F2): Editor do site, imagens, site público, prévia e Simule. */
 @Module({
   imports: [AccessModule],
@@ -76,6 +83,10 @@ import { PrismaPublicGiftsReader } from './infrastructure/persistence/prisma-pub
     { provide: PUBLIC_SITE_READER, useClass: PrismaPublicSiteReader },
     GetPublicSite,
     PublicSiteVisit,
+    EntryQr,
+    { provide: PARTY_LINKS, useClass: RandomPartyLinks },
+    { provide: QR_RENDERER, useClass: QrcodeRenderer },
+    { provide: SITE_CLOCK, useValue: systemSiteClock },
     { provide: PUBLIC_GIFTS_READER, useClass: PrismaPublicGiftsReader },
     { provide: PARTY_COOKIES, useClass: HmacPartyCookies },
     PartyLinkFailures,

@@ -9,6 +9,15 @@ import {
   evaluateAppearance,
   type BackgroundMode,
 } from '@/modules/site/domain/appearance';
+import {
+  isAfterEventWindow,
+  isWithinEventWindow,
+  siteTable,
+  type SiteTable,
+} from '@/modules/site/domain/event-day-site';
+import type { PartyCookieClaims } from '@/modules/site/application/ports/party-cookies.port';
+import { SITE_CLOCK, type SiteClock } from '@/modules/site/application/ports/site-clock.port';
+import { EntryQr } from '@/modules/site/application/public-site/entry-qr.service';
 import { coupleNames } from '@/modules/site/domain/public-site';
 import {
   SITE_SECTION_TYPES,
@@ -57,6 +66,19 @@ export interface PublicSection {
   content?: Record<string, unknown>;
 }
 
+/** O que o grupo identificado (e a prévia como grupo) vê do dia do evento. */
+export interface PublicPartyView {
+  name: string;
+  /** Nula quando não há o que mostrar; `hidden` só na prévia, com a chave desligada. */
+  table: (SiteTable & { hidden?: boolean }) | null;
+  /** Sempre nulo na prévia. */
+  entryQr: { svg: string } | null;
+  /** Só na prévia: a chave do QR está ligada, e no lugar do QR vai o texto (RN08). */
+  entryQrPreview: boolean;
+  /** Só na prévia: por que os convidados não veem a mesa mostrada (decisão 459(9)). */
+  tableHiddenReason: 'setting_off' | 'after_window' | null;
+}
+
 export interface PublicSiteView {
   slug: string;
   names: string;
@@ -74,10 +96,10 @@ export interface PublicSiteView {
   cover: { url: string; width: number; height: number } | null;
   viewer:
     | { kind: 'visitor'; party: null; preview: null }
-    | { kind: 'party'; party: { name: string }; preview: null }
+    | { kind: 'party'; party: PublicPartyView; preview: null }
     | {
         kind: 'preview';
-        party: { name: string } | null;
+        party: PublicPartyView | null;
         preview: {
           as: 'visitor' | 'party';
           /** O site já foi publicado: a barra diz "Prévia do site." (RN06). */
@@ -121,6 +143,8 @@ export class GetPublicSite {
     @Inject(SITE_PREVIEW_STORE) private readonly previewStore: SitePreviewStore,
     private readonly visit: PublicSiteVisit,
     @Inject(PUBLIC_GIFTS_READER) private readonly gifts: PublicGiftsReader,
+    private readonly entryQr: EntryQr,
+    @Inject(SITE_CLOCK) private readonly clock: SiteClock,
   ) {}
 
   async execute({
@@ -149,6 +173,8 @@ export class GetPublicSite {
             ? await this.previewStore.activeParty({ weddingId, partyId: claims.partyId })
             : null;
         if (claims.mode === 'party' && !party) return null;
+        const eventDay =
+          party && (await this.previewStore.partyEventDay({ weddingId, partyId: party.id }));
         const ids = [
           ...(snapshot.coverImageId ? [snapshot.coverImageId] : []),
           ...snapshot.sections.flatMap((section) => sectionImageIds(section)),
@@ -157,25 +183,27 @@ export class GetPublicSite {
         // A prévia mostra a assinatura com as mesmas condições (Assinatura RN04).
         const plannerCredit = await this.reader.plannerCredit();
         const gifts = await this.gifts.forPreview({ weddingId, now });
-        return { snapshot, images, party, plannerCredit, gifts };
+        return { snapshot, images, party, eventDay, plannerCredit, gifts };
       },
     });
     if (preview) {
-      const { snapshot, images, party, plannerCredit, gifts } = preview.value;
+      const { snapshot, images, party, eventDay, plannerCredit, gifts } = preview.value;
       const site = liveFromSnapshot({
         weddingId: preview.context.weddingId,
         snapshot,
         images,
         plannerCredit,
       });
-      const partyView = party && previewPartyView({ snapshot, partyName: party.name });
-      const view = this.view({ site, party: partyView, gifts });
+      const partyView =
+        party && eventDay ? previewPartyView({ snapshot, partyName: party.name, eventDay }) : null;
+      const shown = partyView && this.previewParty({ party: partyView });
+      const view = this.view({ site, party: partyView, shown, gifts });
       return {
         view: {
           ...view,
           viewer: {
             kind: 'preview',
-            party: party ? { name: party.name } : null,
+            party: shown,
             preview: {
               as: preview.context.claims.mode,
               published: snapshot.publishedAt !== null,
@@ -187,19 +215,81 @@ export class GetPublicSite {
       };
     }
 
-    const { site, party, staleCookie } = await this.visit.execute({ slug, cookies, ip });
+    const { site, party, partyClaims, staleCookie } = await this.visit.execute({
+      slug,
+      cookies,
+      ip,
+    });
+    const shown =
+      party && partyClaims
+        ? await this.identifiedParty({ site, party, claims: partyClaims })
+        : null;
 
     const gifts = await this.gifts.forSite({ weddingId: site.weddingId, now });
-    return { view: this.view({ site, party, gifts }), staleCookie };
+    return { view: this.view({ site, party, shown, gifts }), staleCookie };
+  }
+
+  /**
+   * A mesa vale da chave ligada ao fim da janela; o QR, só dentro dela (Mesa e
+   * QR no site RN04 e RN05).
+   */
+  private async identifiedParty({
+    site,
+    party,
+    claims,
+  }: {
+    site: LiveSite;
+    party: PartySiteView;
+    claims: PartyCookieClaims;
+  }): Promise<PublicPartyView> {
+    const when = {
+      eventDate: party.eventDate,
+      timezone: party.eventTimezone,
+      now: this.clock.now(),
+    };
+    const qrOpen = party.showQrOnSite && party.confirmed.length > 0 && isWithinEventWindow(when);
+    return {
+      name: party.partyName,
+      table: party.showTableOnSite && !isAfterEventWindow(when) ? siteTable(party) : null,
+      entryQr: qrOpen
+        ? await this.entryQr.of({ slug: site.slug, weddingId: site.weddingId, ...claims })
+        : null,
+      entryQrPreview: false,
+      tableHiddenReason: null,
+    };
+  }
+
+  /**
+   * A prévia como grupo mostra a mesa mesmo desligada ou depois da janela, com
+   * o motivo, e nunca o QR nem o token (RN08; decisão 459(9)).
+   */
+  private previewParty({ party }: { party: PartySiteView }): PublicPartyView {
+    const table = siteTable(party);
+    const after = isAfterEventWindow({
+      eventDate: party.eventDate,
+      timezone: party.eventTimezone,
+      now: this.clock.now(),
+    });
+    // A chave desligada vence a janela passada (Textos, 29).
+    const reason = !party.showTableOnSite ? 'setting_off' : after ? 'after_window' : null;
+    return {
+      name: party.partyName,
+      table: table && { ...table, hidden: !party.showTableOnSite },
+      entryQr: null,
+      entryQrPreview: party.showQrOnSite,
+      tableHiddenReason: table ? reason : null,
+    };
   }
 
   private view({
     site,
     party,
+    shown,
     gifts,
   }: {
     site: LiveSite;
     party: PartySiteView | null;
+    shown: PublicPartyView | null;
     gifts: PublicGiftList | null;
   }): PublicSiteView {
     const images = new Map(site.images.map((image) => [image.id, image]));
@@ -232,8 +322,8 @@ export class GetPublicSite {
         backgroundMode,
       },
       cover: cover && { url: cover.url, width: cover.width, height: cover.height },
-      viewer: party
-        ? { kind: 'party', party: { name: party.partyName }, preview: null }
+      viewer: shown
+        ? { kind: 'party', party: shown, preview: null }
         : { kind: 'visitor', party: null, preview: null },
       contact: party ? { whatsapp: party.contactWhatsapp, email: party.contactEmail } : null,
       // Presentes vem depois da FAQ (Seções RN01; Presentes no site RN01).
@@ -408,9 +498,11 @@ function liveFromSnapshot({
 function previewPartyView({
   snapshot,
   partyName,
+  eventDay,
 }: {
   snapshot: SiteSnapshot;
   partyName: string;
+  eventDay: Pick<PartySiteView, 'showTableOnSite' | 'showQrOnSite' | 'confirmed'>;
 }): PartySiteView {
   const ceremony = snapshot.sections.find((section) => section.type === 'ceremony');
   const venues = Array.isArray(ceremony?.content.venues)
@@ -421,5 +513,8 @@ function previewPartyView({
     contactWhatsapp: snapshot.contactWhatsapp,
     contactEmail: snapshot.contactEmail,
     venues,
+    eventDate: snapshot.eventDate ? snapshot.eventDate.toISOString().slice(0, 10) : null,
+    eventTimezone: snapshot.timezone,
+    ...eventDay,
   };
 }

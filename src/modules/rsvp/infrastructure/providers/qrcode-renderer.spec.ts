@@ -26,6 +26,17 @@ describe('QR code do convite (Envios RN09)', () => {
     });
   });
 
+  it('Mesa e QR no site RN06 - o SVG tem margem de 4 módulos, preto sobre branco', async () => {
+    const { modules } = QRCode.create(LINK, { errorCorrectionLevel: 'M' });
+
+    const svg = await renderer.svg({ url: LINK });
+
+    const side = modules.size + 8;
+    expect(svg).toContain(`viewBox="0 0 ${side} ${side}"`);
+    expect(svg).toContain(`fill="#ffffff" d="M0 0h${side}v${side}H0z"`);
+    expect(svg).toContain('stroke="#000000"');
+  });
+
   it('RN09 - o PDF tem um QR por página', async () => {
     const pdf = await renderer.pdf({
       pages: [
