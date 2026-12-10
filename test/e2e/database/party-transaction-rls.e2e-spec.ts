@@ -203,6 +203,43 @@ describe('Transação do grupo (banco real, usuário kore_api sem sessão)', () 
     });
   });
 
+  it.each([
+    'link_token',
+    'internal_note',
+    'link_version',
+    'contact_guest_id',
+    'last_response_user_id',
+    '*',
+  ])('decisão 465 - o grupo não lê %s nem do próprio grupo', async (column) => {
+    await asParty({}, async () => {
+      await rejects(
+        `SELECT ${column} FROM parties WHERE id = $1`,
+        [moreira.id],
+        /permission denied/,
+      );
+    });
+  });
+
+  it('decisão 465 - o grupo lê só as colunas que o site, o RSVP e os presentes usam', async () => {
+    const { rows } = await api.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'parties'
+         AND has_column_privilege('kore_party', 'public.parties', column_name, 'SELECT')
+       ORDER BY column_name`,
+    );
+
+    expect(rows.map((row) => row.column_name)).toEqual([
+      'deleted_at',
+      'delivery_status',
+      'first_viewed_at',
+      'id',
+      'name',
+      'plus_one_slots',
+      'version',
+      'wedding_id',
+    ]);
+  });
+
   it('RSVP RN07 - o grupo atualiza os números só do próprio casamento', async () => {
     await asParty({}, async () => {
       const stats = await api.query(
