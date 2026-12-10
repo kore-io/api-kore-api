@@ -74,21 +74,25 @@ enum AccessIpLogActor {
 // Usuário (Glossário): casal, cerimonialista, vendedor ou Admin Kore.
 // Convidado não é User.
 model User {
-  id                   String       @id @default(uuid(7)) @db.Uuid
-  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
-  email                String       @unique(map: "uq_users_email") @db.Citext
+  id                        String       @id @default(uuid(7)) @db.Uuid
+  createdAt                 DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  email                     String       @unique(map: "uq_users_email") @db.Citext
   // Nulo até a pessoa informar o nome (cadastro do casal ou aceite de convite).
-  name                 String?
-  avatarKey            String?      @map("avatar_key")
-  platformRole         PlatformRole @default(none) @map("platform_role")
-  status               UserStatus   @default(active)
-  lastLoginAt          DateTime?    @map("last_login_at") @db.Timestamptz(3)
-  termsVersion         String?      @map("terms_version")
-  termsAcceptedAt      DateTime?    @map("terms_accepted_at") @db.Timestamptz(3)
+  name                      String?
+  avatarKey                 String?      @map("avatar_key")
+  platformRole              PlatformRole @default(none) @map("platform_role")
+  status                    UserStatus   @default(active)
+  lastLoginAt               DateTime?    @map("last_login_at") @db.Timestamptz(3)
+  termsVersion              String?      @map("terms_version")
+  termsAcceptedAt           DateTime?    @map("terms_accepted_at") @db.Timestamptz(3)
   // Quando o staff trocou o e-mail de acesso (Backoffice - acesso RN09; decisão
   // 253(2)): 48 h sem chave Pix nem remoção de membros. Só o kore_backoffice grava.
-  accessEmailChangedAt DateTime?    @map("access_email_changed_at") @db.Timestamptz(3)
+  accessEmailChangedAt      DateTime?    @map("access_email_changed_at") @db.Timestamptz(3)
+  // Compromisso de confidencialidade da equipe do evento (Equipe do evento
+  // RN04): da pessoa, não do casamento; fica no expurgo.
+  eventStaffTermsVersion    String?      @map("event_staff_terms_version")
+  eventStaffTermsAcceptedAt DateTime?    @map("event_staff_terms_accepted_at") @db.Timestamptz(3)
 
   authIdentities            AuthIdentity[]
   sessions                  Session[]
@@ -129,6 +133,9 @@ model User {
   pixKeyCancelTokens        PixKeyCancelToken[]
   declaredGiftsHidden       DeclaredGift[]           @relation("DeclaredGiftHiddenBy")
   pixKeyNotices             PixKeyNotice[]
+  eventStaffAccesses        EventStaffAccess[]       @relation("EventStaffAccessUser")
+  eventStaffAccessesGranted EventStaffAccess[]       @relation("EventStaffAccessGrantedBy")
+  guestsCheckedIn           Guest[]                  @relation("GuestCheckedInBy")
 
   @@map("users")
 }
@@ -360,6 +367,9 @@ model Wedding {
   // Exclusão agendada pelo dono (Retenção RN05; B5-1): ortogonal ao status.
   deletionScheduledFor      DateTime?          @map("deletion_scheduled_for") @db.Date
   deletionRequestedByUserId String?            @map("deletion_requested_by_user_id") @db.Uuid
+  // Dia do evento (Mapa de mesas RN09): o que o convidado vê no site.
+  showTableOnSite           Boolean            @default(false) @map("show_table_on_site")
+  showQrOnSite              Boolean            @default(false) @map("show_qr_on_site")
 
   createdBy               User?                    @relation("WeddingCreatedBy", fields: [createdByUserId], references: [id])
   publishedBy             User?                    @relation("WeddingPublishedBy", fields: [publishedByUserId], references: [id], onDelete: SetNull)
@@ -397,6 +407,8 @@ model Wedding {
   pixKeyNotices           PixKeyNotice[]
   gifts                   Gift[]
   declaredGifts           DeclaredGift[]
+  seatingTables           SeatingTable[]
+  eventStaffAccesses      EventStaffAccess[]
 
   @@index([createdByUserId], map: "idx_weddings_created_by_user_id")
   @@index([blockedByUserId], map: "idx_weddings_blocked_by_user_id")
@@ -799,11 +811,23 @@ model Guest {
   // Sugestão de música (Música RN04): até 120, só de quem confirmou (CHECK).
   songSuggestion     String?        @map("song_suggestion")
   songSuggestedAt    DateTime?      @map("song_suggested_at") @db.Timestamptz(3)
+  // Dia do evento. A mesa tem FK composta (wedding_id, seating_table_id) →
+  // seating_tables, ON DELETE SET NULL (só a coluna), em SQL manual.
+  seatingTableId     String?        @map("seating_table_id") @db.Uuid
+  checkedInAt        DateTime?      @map("checked_in_at") @db.Timestamptz(3)
+  checkedInByUserId  String?        @map("checked_in_by_user_id") @db.Uuid
+  // O aviso "restaurado" do mapa sai destes três (Mapa de mesas RN07).
+  seatedAt           DateTime?      @map("seated_at") @db.Timestamptz(3)
+  restoredAt         DateTime?      @map("restored_at") @db.Timestamptz(3)
+  seatNoticeAckAt    DateTime?      @map("seat_notice_ack_at") @db.Timestamptz(3)
+  // Soma 1 em qualquer mudança da linha, por gatilho (revision do placar).
+  eventDayRev        Int            @default(1) @map("event_day_rev")
 
-  wedding   Wedding         @relation(fields: [weddingId], references: [id], onDelete: Cascade)
-  party     Party           @relation(fields: [weddingId, partyId], references: [weddingId, id], onDelete: Cascade)
-  tags      GuestTag[]
-  responses GuestResponse[]
+  wedding     Wedding         @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  party       Party           @relation(fields: [weddingId, partyId], references: [weddingId, id], onDelete: Cascade)
+  tags        GuestTag[]
+  responses   GuestResponse[]
+  checkedInBy User?           @relation("GuestCheckedInBy", fields: [checkedInByUserId], references: [id], onDelete: SetNull)
 
   @@unique([weddingId, id], map: "uq_guests_wedding_id_id")
   @@unique([partyId, id], map: "uq_guests_party_id_id")
@@ -1988,4 +2012,67 @@ model DeclaredGift {
   @@index([weddingId, signedByGuestId], map: "idx_declared_gifts_wedding_id_signed_by_guest_id")
   @@index([hiddenByUserId], map: "idx_declared_gifts_hidden_by_user_id")
   @@map("declared_gifts")
+}
+
+// Dia do evento (F9; Mapa de mesas RN03). Nome único por casamento entre as não
+// removidas (índice parcial em SQL manual).
+model SeatingTable {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  weddingId String    @map("wedding_id") @db.Uuid
+  name      String
+  seats     Int
+  version   Int       @default(1)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  wedding Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+
+  @@unique([weddingId, id], map: "uq_seating_tables_wedding_id_id")
+  @@map("seating_tables")
+}
+
+enum EventStaffStatus {
+  pending
+  accepted
+
+  @@map("event_staff_status")
+}
+
+// Por que o acesso caiu sozinho (Equipe do evento RN04 e RN10). Removido à mão
+// não tem motivo.
+enum EventStaffRevokedReason {
+  collaborator_left
+  became_member
+
+  @@map("event_staff_revoked_reason")
+}
+
+// O convite e o acesso da equipe do evento, fora do Membership (ADR-40).
+// Um ativo por (casamento, e-mail) e por (casamento, pessoa): índices parciais
+// em SQL manual.
+model EventStaffAccess {
+  id              String                   @id @default(uuid(7)) @db.Uuid
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  weddingId       String                   @map("wedding_id") @db.Uuid
+  // Nulo até o aceite.
+  userId          String?                  @map("user_id") @db.Uuid
+  email           String                   @db.Citext
+  status          EventStaffStatus         @default(pending)
+  grantedByUserId String?                  @map("granted_by_user_id") @db.Uuid
+  tokenHash       String                   @unique(map: "uq_event_staff_accesses_token_hash") @map("token_hash")
+  expiresAt       DateTime                 @map("expires_at") @db.Timestamptz(3)
+  acceptedAt      DateTime?                @map("accepted_at") @db.Timestamptz(3)
+  revokedAt       DateTime?                @map("revoked_at") @db.Timestamptz(3)
+  revokedReason   EventStaffRevokedReason? @map("revoked_reason")
+
+  wedding   Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  user      User?   @relation("EventStaffAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User?   @relation("EventStaffAccessGrantedBy", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([weddingId, id], map: "uq_event_staff_accesses_wedding_id_id")
+  @@index([userId], map: "idx_event_staff_accesses_user_id")
+  @@index([grantedByUserId], map: "idx_event_staff_accesses_granted_by_user_id")
+  @@map("event_staff_accesses")
 }

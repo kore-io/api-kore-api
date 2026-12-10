@@ -57,6 +57,7 @@ describe('validateEnv', () => {
       OTEL_EXPORTER: 'none',
       LOG_LEVEL: 'info',
       TERMS_VERSION: '2026-09',
+      EVENT_STAFF_TERMS_VERSION: '2026-12',
       STORAGE_REGION: 'auto',
       STORAGE_FORCE_PATH_STYLE: false,
       SIMULATOR_ENABLED: true,

@@ -140,6 +140,9 @@ export const envSchema = z
       .optional(),
     // Versão vigente dos Termos e da Política (RN11 de Cadastro; decisão 166).
     TERMS_VERSION: z.string().min(1).default('2026-09'),
+    // Versão vigente do compromisso de confidencialidade da equipe do evento
+    // (Equipe do evento RN04).
+    EVENT_STAFF_TERMS_VERSION: z.string().min(1).default('2026-12'),
     // Armazenamento compatível com S3 (Imagens do site, RN06): MinIO no local,
     // R2 em homologação e produção (ADR do MinIO). Path-style só no MinIO.
     STORAGE_ENDPOINT: z.url({ protocol: /^https?$/ }),
