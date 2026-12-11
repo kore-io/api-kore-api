@@ -461,29 +461,32 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
   });
 
   describe('RN11 - a lápide só apaga o que foi da pessoa excluída', () => {
-    it('RN11 - o e-mail que ela só pediu na troca não leva dado de quem é dono dele', async () => {
-      const carla = await signedInUser({ app, name: 'Carla Menezes' });
-      const carlaWedding = await seedWedding({ db, ownerId: carla.userId });
-      await db.wedding.update({
-        where: { id: carlaWedding.weddingId },
-        data: { contactEmail: carla.email },
-      });
+    /** O que um endereço deixa nas tabelas: convite pendente, acesso de equipe e uma linha de log. */
+    async function seedTraces({
+      email,
+      ownerId,
+      weddingId,
+    }: {
+      email: string;
+      ownerId: string;
+      weddingId: string;
+    }) {
       const invitation = await db.accessInvitation.create({
         data: {
-          weddingId: carlaWedding.weddingId,
+          weddingId,
           kind: 'planner',
           role: 'collaborator',
-          email: carla.email,
+          email,
           tokenHash: randomUUID(),
-          invitedByUserId: carla.userId,
+          invitedByUserId: ownerId,
           expiresAt: new Date(Date.now() + DAY),
         },
       });
       const staff = await db.eventStaffAccess.create({
         data: {
-          weddingId: carlaWedding.weddingId,
-          email: carla.email,
-          grantedByUserId: carla.userId,
+          weddingId,
+          email,
+          grantedByUserId: ownerId,
           tokenHash: randomUUID(),
           expiresAt: new Date(Date.now() + DAY),
         },
@@ -492,10 +495,35 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
         data: {
           action: 'access_invitation.sent',
           actorKind: 'user',
-          actorUserId: carla.userId,
-          weddingId: carlaWedding.weddingId,
-          data: { email: carla.email },
+          actorUserId: ownerId,
+          weddingId,
+          data: { email },
         },
+      });
+      return async () => {
+        expect(
+          await db.accessInvitation.findUnique({ where: { id: invitation.id } }),
+        ).not.toBeNull();
+        expect(await db.eventStaffAccess.findUnique({ where: { id: staff.id } })).not.toBeNull();
+        expect((await db.applicationLog.findUniqueOrThrow({ where: { id: log.id } })).data).toEqual(
+          {
+            email,
+          },
+        );
+      };
+    }
+
+    it('RN11 - o e-mail que ela só pediu na troca não leva dado de quem é dono dele', async () => {
+      const carla = await signedInUser({ app, name: 'Carla Menezes' });
+      const carlaWedding = await seedWedding({ db, ownerId: carla.userId });
+      await db.wedding.update({
+        where: { id: carlaWedding.weddingId },
+        data: { contactEmail: carla.email },
+      });
+      const intact = await seedTraces({
+        email: carla.email,
+        ownerId: carla.userId,
+        weddingId: carlaWedding.weddingId,
       });
 
       // Ana pede a troca para o e-mail da Carla: a API responde 202 a qualquer endereço.
@@ -507,11 +535,34 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       expect((await requestOf(ana.userId)).status).toBe('completed');
 
       expect((await wedding(carlaWedding.weddingId)).contactEmail).toBe(carla.email.toLowerCase());
-      expect(await db.accessInvitation.findUnique({ where: { id: invitation.id } })).not.toBeNull();
-      expect(await db.eventStaffAccess.findUnique({ where: { id: staff.id } })).not.toBeNull();
-      expect((await db.applicationLog.findUniqueOrThrow({ where: { id: log.id } })).data).toEqual({
-        email: carla.email,
+      await intact();
+    });
+
+    it('RN11 - o endereço que ela só pediu, sem conta de ninguém, também não leva nada', async () => {
+      const bia = await signedInUser({ app, name: 'Bia Souza' });
+      const biaWedding = await seedWedding({ db, ownerId: bia.userId });
+      const stranger = `quem.${randomUUID()}@kore.local`;
+      await db.wedding.update({
+        where: { id: biaWedding.weddingId },
+        data: { contactEmail: stranger },
       });
+      const intact = await seedTraces({
+        email: stranger,
+        ownerId: bia.userId,
+        weddingId: biaWedding.weddingId,
+      });
+
+      const { ana } = await soleOwnerWedding();
+      await send('post', '/v1/me/email-change', ana.cookie, { email: stranger }).expect(202);
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+
+      // O pedido de troca some com ela, mas o endereço nunca foi provado dela.
+      expect(await db.emailChangeRequest.count({ where: { userId: ana.userId } })).toBe(0);
+      expect((await wedding(biaWedding.weddingId)).contactEmail).toBe(stranger);
+      await intact();
     });
 
     it('RN11 - o endereço velho que hoje é o e-mail de outra conta fica com ela', async () => {
@@ -529,10 +580,16 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
         where: { id: brunoWedding.weddingId },
         data: { contactEmail: bruno.email },
       });
+      const intact = await seedTraces({
+        email: bruno.email,
+        ownerId: bruno.userId,
+        weddingId: brunoWedding.weddingId,
+      });
       await ask(ana.cookie, ana.email).expect(200);
       await due(ana.userId);
       await job();
       expect((await wedding(brunoWedding.weddingId)).contactEmail).toBe(bruno.email.toLowerCase());
+      await intact();
     });
 
     it('RN11 - o log que cita só o endereço inteiro dela é reescrito; o que o contém, não', async () => {
