@@ -4,6 +4,7 @@ import type { DeliveryCounts, ReminderQueue } from '@/modules/rsvp/domain/dashbo
 import type {
   ActivityGroup,
   ActivityRow,
+  ContactEmailChange,
   DashboardGifts,
   DashboardReader,
   DashboardStats,
@@ -39,6 +40,20 @@ export class PrismaDashboardReader implements DashboardReader {
       rsvpDeadline: day(wedding.rsvpDeadline),
       endDate: day(wedding.endDate),
     };
+  }
+
+  async contactEmailChange({
+    weddingId,
+    now,
+  }: {
+    weddingId: string;
+    now: Date;
+  }): Promise<ContactEmailChange | null> {
+    const [row] = await this.tenant.client().$queryRaw<
+      { email: string; changed_at: Date; until: Date }[]
+    >`SELECT email::text AS email, changed_at, "until"
+      FROM wedding_contact_email_change(${weddingId}::uuid, ${now}::timestamptz)`;
+    return row ? { email: row.email, changedAt: row.changed_at, until: row.until } : null;
   }
 
   async stats({ weddingId }: { weddingId: string }): Promise<DashboardStats> {

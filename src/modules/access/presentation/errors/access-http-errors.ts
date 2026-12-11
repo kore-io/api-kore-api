@@ -2,6 +2,15 @@ import { RecentAccessChangeError } from '@/modules/access/domain/members/recent-
 import { ReauthRequiredError } from '@/modules/access/domain/sessions/recent-session';
 import { ContrastTooLowError } from '@/modules/site/domain/site.errors';
 import {
+  EmailChangeCancelError,
+  EmailChangeCancelRateLimitedError,
+  EmailChangeNotAllowedError,
+  EmailChangeTooSoonError,
+  EmailReservedError,
+  SameEmailError,
+  WrongEmailChangeCodeError,
+} from '@/modules/access/domain/account/email-change';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -355,8 +364,63 @@ export function toHttpError(error: unknown): unknown {
     return new ConflictException({
       statusCode: 409,
       error: 'RECENT_ACCESS_CHANGE',
-      message: 'The access e-mail was changed by the Kore team less than 48 hours ago.',
+      message: 'The access e-mail was changed less than 48 hours ago.',
       availableAt: error.availableAt.toISOString(),
+    });
+  }
+  if (error instanceof EmailChangeNotAllowedError) {
+    return new ForbiddenException({
+      statusCode: 403,
+      error: 'EMAIL_CHANGE_NOT_ALLOWED',
+      message: 'Staff accounts cannot change their e-mail in the app.',
+    });
+  }
+  if (error instanceof SameEmailError) {
+    return validationError({ errors: [{ path: 'email', code: 'SAME_EMAIL', params: {} }] });
+  }
+  if (error instanceof EmailChangeTooSoonError) {
+    return new ConflictException({
+      statusCode: 409,
+      error: 'EMAIL_CHANGE_TOO_SOON',
+      message: 'The e-mail can be changed once every 7 days.',
+      availableAt: error.availableAt.toISOString(),
+    });
+  }
+  if (error instanceof WrongEmailChangeCodeError) {
+    return new UnprocessableEntityException({
+      statusCode: 422,
+      error: 'INVALID_CODE',
+      message: 'Wrong code.',
+      attemptsLeft: error.attemptsLeft,
+    });
+  }
+  if (error instanceof EmailChangeCancelError) {
+    if (error.reason === 'expired')
+      return new GoneException({
+        statusCode: 410,
+        error: 'EMAIL_CHANGE_LINK_EXPIRED',
+        message: 'This link is no longer valid.',
+      });
+    return new ConflictException({
+      statusCode: 409,
+      error: error.reason === 'used' ? 'EMAIL_CHANGE_LINK_USED' : 'EMAIL_CHANGE_CANCEL_UNAVAILABLE',
+      message:
+        error.reason === 'used'
+          ? 'This link was already used.'
+          : 'The previous e-mail belongs to another account; nothing changed.',
+    });
+  }
+  if (error instanceof EmailChangeCancelRateLimitedError) {
+    return new HttpException(
+      { statusCode: 429, error: 'RATE_LIMITED', message: 'Too many requests.' },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+  if (error instanceof EmailReservedError) {
+    return new ConflictException({
+      statusCode: 409,
+      error: 'EMAIL_RESERVED',
+      message: 'This e-mail was recently replaced on an account.',
     });
   }
   if (error instanceof ReauthRequiredError) {

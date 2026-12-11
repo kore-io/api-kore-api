@@ -84,6 +84,7 @@ function toResponse(screen: PixKeyScreen): WeddingPixKeyResponse {
       requestedAt: pending.requestedAt.toISOString(),
       confirmExpiresAt: iso(pending.confirmExpiresAt),
       activeFrom: iso(pending.activeFrom),
+      cause: pending.cause,
       requestedBy: pending.requestedBy,
     },
     changeInProgressUntil: iso(screen.changeInProgressUntil),

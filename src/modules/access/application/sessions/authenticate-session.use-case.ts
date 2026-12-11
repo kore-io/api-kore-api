@@ -48,7 +48,7 @@ export class AuthenticateSession {
     if (!token) throw new SessionExpiredError();
     const record = await this.sessions.findByTokenHash({ tokenHash: this.tokens.hash({ token }) });
     if (!record || !isSessionActive({ session: record, now })) throw new SessionExpiredError();
-    if (record.userStatus === 'blocked') {
+    if (record.userStatus !== 'active') {
       await this.sessions.revoke({ sessionId: record.id, now });
       throw new SessionExpiredError();
     }

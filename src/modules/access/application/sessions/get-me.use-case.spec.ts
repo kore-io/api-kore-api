@@ -40,7 +40,8 @@ function getMe({
     mine: jest.fn().mockResolvedValue(staffAccesses),
     staffOnlyHistory: jest.fn(),
   };
-  return new GetMe(users, profiles, config, identities, support, eventStaff);
+  const emailChanges = { latest: jest.fn().mockResolvedValue(null) };
+  return new GetMe(users, profiles, config, identities, support, eventStaff, emailChanges);
 }
 
 describe('GetMe (GET /v1/me)', () => {

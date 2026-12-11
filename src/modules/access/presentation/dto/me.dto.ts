@@ -12,6 +12,17 @@ class MeUserResponse {
   @ApiProperty({ type: String, nullable: true }) name: string | null;
   email: string;
   @ApiProperty({ enum: ['none', 'admin', 'support'] }) platformRole: PlatformRole;
+  /** A troca do próprio e-mail; nulo para Admin e suporte (Conta RN01). */
+  @ApiProperty({ type: () => MeEmailChangeResponse, nullable: true })
+  emailChange: MeEmailChangeResponse | null;
+}
+
+class MeEmailChangeResponse {
+  /** Preenchido nos 7 dias depois de uma troca: quando dá para trocar de novo. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) availableAt: string | null;
+  /** Preenchido enquanto o Cancelar da última troca vale. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  cancelableUntil: string | null;
 }
 
 class MeLifecycleResponse {
@@ -129,7 +140,13 @@ export class MeResponse {
 
   static from({ me }: { me: Me }): MeResponse {
     return {
-      user: me.user,
+      user: {
+        ...me.user,
+        emailChange: me.emailChange && {
+          availableAt: me.emailChange.availableAt?.toISOString() ?? null,
+          cancelableUntil: me.emailChange.cancelableUntil?.toISOString() ?? null,
+        },
+      },
       memberships: me.memberships.map((membership) => ({
         ...membership,
         eventDate: membership.eventDate?.toISOString().slice(0, 10) ?? null,

@@ -458,6 +458,16 @@
             },
             "description": ""
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailReservedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
           "410": {
             "content": {
               "application/json": {
@@ -570,7 +580,7 @@
         "parameters": [],
         "responses": {
           "302": {
-            "description": "Sucesso: APP_URL/entrar/google?step=&next=, com o cookie de sessão. Erro: APP_URL/entrar?error=google_unverified|blocked|google_failed (decisão 147)."
+            "description": "Sucesso: APP_URL/entrar/google?step=&next=, com o cookie de sessão. Erro: APP_URL/entrar?error=google_unverified|blocked|email_reserved|google_failed (decisão 147; Conta RN03)."
           },
           "429": {
             "content": {
@@ -2770,6 +2780,313 @@
         "summary": "Aceita com a conta da sessão, que tem de ser a do e-mail convidado (RN04).",
         "tags": [
           "event-staff"
+        ]
+      }
+    },
+    "/v1/me/email-change": {
+      "post": {
+        "operationId": "MeEmailChangeController_request_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestEmailChangeBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailChangeRequestedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReauthRequiredErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmailChangeNotAllowedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailChangeTooSoonErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TooSoonErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TooManyCodeRequestsErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Pede o código no endereço novo, com login recente. A resposta é a mesma se o\nendereço já for de outra conta.",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/email-change/confirm": {
+      "post": {
+        "operationId": "MeEmailChangeController_confirm_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmEmailChangeBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailChangedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmailChangeNotAllowedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailChangeTooSoonErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChallengeExpiredErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChallengeLockedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrongEmailChangeCodeErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Confirma o código: a troca vale, e as outras sessões caem.",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/email-change-cancellations": {
+      "post": {
+        "operationId": "EmailChangeCancellationsController_cancel_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelEmailChangeBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailChangeCanceledResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EmailChangeLinkUsedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmailChangeCancelUnavailableErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailChangeLinkExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Só o `POST` gasta o token. 410 para o link vencido ou desconhecido, 409 para\no já usado; 20 falhas por minuto por IP.",
+        "tags": [
+          "me"
         ]
       }
     },
@@ -16816,6 +17133,269 @@
         ]
       }
     },
+    "/v1/admin/referrers/{id}/access-email": {
+      "put": {
+        "operationId": "AdminReferrersController_changeAccessEmail_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeReferrerAccessEmailBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessEmailChangedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaffOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccessEmailChangeTooSoonErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferrerNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EmailInUseErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccessEmailLockedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChecksRequiredErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChecksFailedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccessChangeRateLimitedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Trocar o e-mail de quem não consegue entrar (Conta RN07): Admin e suporte.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/referrers/{id}/access-email-unlock": {
+      "post": {
+        "operationId": "AdminReferrersController_unlockAccessEmail_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminReasonBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessEmailUnlockedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaffOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferrerNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotLockedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UnlockTooSoonErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Liberar a trava das conferências erradas desta pessoa indicadora: só o Admin.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/referrers/{id}/block": {
       "post": {
         "operationId": "AdminReferrersController_block_v1",
@@ -20739,6 +21319,31 @@
           "message"
         ]
       },
+      "EmailReservedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EMAIL_RESERVED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
       "VerifyLoginChallengeBody": {
         "type": "object",
         "properties": {
@@ -21086,6 +21691,27 @@
           "wedding"
         ]
       },
+      "MeEmailChangeResponse": {
+        "type": "object",
+        "properties": {
+          "availableAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Preenchido nos 7 dias depois de uma troca: quando dá para trocar de novo.",
+            "format": "date-time"
+          },
+          "cancelableUntil": {
+            "type": "string",
+            "nullable": true,
+            "description": "Preenchido enquanto o Cancelar da última troca vale.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "availableAt",
+          "cancelableUntil"
+        ]
+      },
       "MeUserResponse": {
         "type": "object",
         "properties": {
@@ -21101,6 +21727,16 @@
             ],
             "type": "string"
           },
+          "emailChange": {
+            "nullable": true,
+            "description": "A troca do próprio e-mail; nulo para Admin e suporte (Conta RN01).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeEmailChangeResponse"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -21111,6 +21747,7 @@
         "required": [
           "name",
           "platformRole",
+          "emailChange",
           "id",
           "email"
         ]
@@ -23475,6 +24112,276 @@
           "window"
         ]
       },
+      "ReauthRequiredErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              403
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "REAUTH_REQUIRED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "EmailChangeNotAllowedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              403
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EMAIL_CHANGE_NOT_ALLOWED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "EmailChangeTooSoonErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EMAIL_CHANGE_TOO_SOON"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "availableAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "availableAt"
+        ]
+      },
+      "RequestEmailChangeBody": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "O endereço novo.",
+            "maxLength": 254,
+            "format": "email"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "EmailChangeRequestedResponse": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "description": "O código vale 15 minutos.",
+            "format": "date-time"
+          },
+          "resendAvailableAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "resendAvailableAt"
+        ]
+      },
+      "WrongEmailChangeCodeErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              422
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "INVALID_CODE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "attemptsLeft": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "attemptsLeft"
+        ]
+      },
+      "ConfirmEmailChangeBody": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^\\d{6}$"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "EmailChangedResponse": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "O e-mail da conta, já o novo."
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "EmailChangeLinkExpiredErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              410
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EMAIL_CHANGE_LINK_EXPIRED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "EmailChangeLinkUsedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EMAIL_CHANGE_LINK_USED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "EmailChangeCancelUnavailableErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EMAIL_CHANGE_CANCEL_UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "CancelEmailChangeBody": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "O token do fragmento do link do e-mail.",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "EmailChangeCanceledResponse": {
+        "type": "object",
+        "properties": {
+          "deletionCanceled": {
+            "type": "boolean",
+            "description": "A exclusão da conta pedida depois da troca também caiu."
+          },
+          "pixKeyCanceled": {
+            "type": "boolean",
+            "description": "O pedido de chave Pix feito depois da troca também caiu."
+          }
+        },
+        "required": [
+          "deletionCanceled",
+          "pixKeyCanceled"
+        ]
+      },
       "TaxIdLockedErrorBody": {
         "type": "object",
         "properties": {
@@ -23628,6 +24535,14 @@
             "type": "string",
             "nullable": true,
             "format": "date-time"
+          },
+          "cause": {
+            "type": "string",
+            "nullable": true,
+            "description": "Só no pedido em andamento: `email_change` quando a chave só vale depois que o\nCancelar da troca do e-mail vencer (Conta RN04).",
+            "enum": [
+              "email_change"
+            ]
           }
         },
         "required": [
@@ -23640,7 +24555,8 @@
           "confirmedAt",
           "activeFrom",
           "replacedAt",
-          "canceledAt"
+          "canceledAt",
+          "cause"
         ]
       },
       "PixKeysResponse": {
@@ -23656,31 +24572,6 @@
         },
         "required": [
           "items"
-        ]
-      },
-      "ReauthRequiredErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              403
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "REAUTH_REQUIRED"
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
         ]
       },
       "PixKeyChangePendingErrorBody": {
@@ -26404,6 +27295,14 @@
             "nullable": true,
             "format": "date-time"
           },
+          "cause": {
+            "type": "string",
+            "nullable": true,
+            "description": "`email_change`: um e-mail de acesso foi trocado há pouco, e a chave só vale\nquando o Cancelar da troca vencer (Conta RN04). Antes da confirmação, o\n`activeFrom` vem nulo.",
+            "enum": [
+              "email_change"
+            ]
+          },
           "requestedBy": {
             "$ref": "#/components/schemas/WeddingPixKeyRequester"
           }
@@ -26419,6 +27318,7 @@
           "status",
           "requestedAt",
           "confirmExpiresAt",
+          "cause",
           "requestedBy"
         ]
       },
@@ -32438,6 +33338,29 @@
           "count"
         ]
       },
+      "DashboardContactEmailChangeResponse": {
+        "type": "object",
+        "properties": {
+          "changedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "description": "Até quando o Cancelar de quem trocou vale.",
+            "format": "date-time"
+          },
+          "email": {
+            "type": "string",
+            "description": "O e-mail de contato novo do casal."
+          }
+        },
+        "required": [
+          "changedAt",
+          "until",
+          "email"
+        ]
+      },
       "DashboardResponse": {
         "type": "object",
         "properties": {
@@ -32492,6 +33415,16 @@
             "items": {
               "$ref": "#/components/schemas/ActivityResponse"
             }
+          },
+          "contactEmailChange": {
+            "nullable": true,
+            "description": "O aviso à outra pessoa dona (e ao Ver como o casal) de que o e-mail de\ncontato mudou numa troca de e-mail; nulo para quem trocou (Conta RN05).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DashboardContactEmailChangeResponse"
+              }
+            ]
           }
         },
         "required": [
@@ -32505,7 +33438,8 @@
           "daysUntilEvent",
           "checklist",
           "gifts",
-          "recentActivity"
+          "recentActivity",
+          "contactEmailChange"
         ]
       },
       "MyReferrerBalancesResponse": {
@@ -35942,6 +36876,31 @@
           "message"
         ]
       },
+      "AccessEmailChangeTooSoonErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              403
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ACCESS_EMAIL_CHANGE_TOO_SOON"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
       "ReferrerNotFoundErrorBody": {
         "type": "object",
         "properties": {
@@ -35965,6 +36924,253 @@
           "statusCode",
           "error",
           "message"
+        ]
+      },
+      "ChecksRequiredErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              422
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "CHECKS_REQUIRED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "ChecksFailedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              422
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "CHECKS_FAILED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "EmailInUseErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EMAIL_IN_USE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "AccessEmailLockedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ACCESS_EMAIL_LOCKED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "availableAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "availableAt"
+        ]
+      },
+      "AccessChangeRateLimitedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              429
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "RATE_LIMITED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryAt": {
+            "type": "string",
+            "description": "O começo do próximo dia de Brasília.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "retryAt"
+        ]
+      },
+      "ChangeReferrerAccessEmailBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500,
+            "example": "Denúncia de conteúdo impróprio."
+          },
+          "newEmail": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email",
+            "example": "juliana.nova@gmail.com"
+          },
+          "taxId": {
+            "type": "string",
+            "description": "Comparado pelo hash; o número guardado nunca é mostrado.",
+            "maxLength": 20,
+            "example": "123.456.789-09"
+          }
+        },
+        "required": [
+          "reason",
+          "newEmail",
+          "taxId"
+        ]
+      },
+      "AccessEmailChangedResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "changed"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "NotLockedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "NOT_LOCKED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "UnlockTooSoonErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "UNLOCK_TOO_SOON"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "availableAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "availableAt"
+        ]
+      },
+      "AccessEmailUnlockedResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "unlocked"
+            ]
+          }
+        },
+        "required": [
+          "status"
         ]
       },
       "AlreadyBlockedErrorBody": {
@@ -36989,7 +38195,7 @@
           "accessEmailAdminOnlyUntil": {
             "type": "string",
             "nullable": true,
-            "description": "Até quando uma nova troca do e-mail desta pessoa é só do Admin (a 2ª em 7\ndias; RN09 e decisão 253(1)): o suporte vê o botão desabilitado com a causa.",
+            "description": "Até quando uma nova troca do e-mail desta pessoa é só do Admin (a 2ª em 7\ndias; RN09 e decisão 253(1); ou o Cancelar de uma troca própria ainda\nvalendo, decisão 484(11)): o suporte vê o botão desabilitado com a causa.",
             "format": "date-time"
           },
           "email": {
@@ -37996,167 +39202,6 @@
           "status"
         ]
       },
-      "AccessEmailChangeTooSoonErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              403
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "ACCESS_EMAIL_CHANGE_TOO_SOON"
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
-        ]
-      },
-      "ChecksRequiredErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              422
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "CHECKS_REQUIRED"
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
-        ]
-      },
-      "ChecksFailedErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              422
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "CHECKS_FAILED"
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
-        ]
-      },
-      "EmailInUseErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              409
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "EMAIL_IN_USE"
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
-        ]
-      },
-      "AccessEmailLockedErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              409
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "ACCESS_EMAIL_LOCKED"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "availableAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message",
-          "availableAt"
-        ]
-      },
-      "AccessChangeRateLimitedErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              429
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "RATE_LIMITED"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "retryAt": {
-            "type": "string",
-            "description": "O começo do próximo dia de Brasília.",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message",
-          "retryAt"
-        ]
-      },
       "AccessEmailChecksBody": {
         "type": "object",
         "properties": {
@@ -38208,89 +39253,6 @@
           "userId",
           "newEmail",
           "checks"
-        ]
-      },
-      "AccessEmailChangedResponse": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "changed"
-            ]
-          }
-        },
-        "required": [
-          "status"
-        ]
-      },
-      "NotLockedErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              409
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "NOT_LOCKED"
-            ]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message"
-        ]
-      },
-      "UnlockTooSoonErrorBody": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "number",
-            "enum": [
-              409
-            ]
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "UNLOCK_TOO_SOON"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "availableAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "statusCode",
-          "error",
-          "message",
-          "availableAt"
-        ]
-      },
-      "AccessEmailUnlockedResponse": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "unlocked"
-            ]
-          }
-        },
-        "required": [
-          "status"
         ]
       },
       "CourtesyBody": {
@@ -38733,7 +39695,9 @@
               "purge_failed",
               "access_email_changed",
               "access_email_locked",
-              "access_email_unlocked"
+              "access_email_unlocked",
+              "email_change_canceled",
+              "email_change_cancel_blocked"
             ]
           },
           "status": {
@@ -39121,6 +40085,32 @@
           "total"
         ]
       },
+      "AdminReferrerAccessEmailChangeResponse": {
+        "type": "object",
+        "properties": {
+          "lockedUntil": {
+            "type": "string",
+            "nullable": true,
+            "description": "As 3 conferências erradas em 24 h travam a troca até aqui (o Admin libera).",
+            "format": "date-time"
+          },
+          "adminOnlyUntil": {
+            "type": "string",
+            "nullable": true,
+            "description": "Até aqui a troca é só do Admin: a 2ª em 7 dias ou um Cancelar ainda valendo.",
+            "format": "date-time"
+          },
+          "taxIdCheck": {
+            "type": "boolean",
+            "description": "Falso sem CPF ou CNPJ cadastrado: não dá para conferir nem trocar."
+          }
+        },
+        "required": [
+          "lockedUntil",
+          "adminOnlyUntil",
+          "taxIdCheck"
+        ]
+      },
       "AdminReferrerBlockedByResponse": {
         "type": "object",
         "properties": {
@@ -39217,6 +40207,14 @@
             "type": "boolean",
             "description": "A tag \"Repasse pedido\"; o servidor omite para o suporte (decisão 69)."
           },
+          "userId": {
+            "type": "string",
+            "description": "A conta da pessoa indicadora.",
+            "format": "uuid"
+          },
+          "accessEmailChange": {
+            "$ref": "#/components/schemas/AdminReferrerAccessEmailChangeResponse"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -39271,6 +40269,8 @@
           "status",
           "couplesCount",
           "balances",
+          "userId",
+          "accessEmailChange",
           "createdAt",
           "ratePercent",
           "taxIdType",
@@ -40056,6 +41056,8 @@
           "faq",
           "cadastro",
           "entrar",
+          "conta",
+          "cancelar-troca-email",
           "i",
           "termos",
           "privacidade",

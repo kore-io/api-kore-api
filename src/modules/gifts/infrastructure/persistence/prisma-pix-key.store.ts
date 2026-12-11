@@ -88,6 +88,8 @@ export class PrismaPixKeyStore implements PixKeyStore {
         holderName: row.holder_name,
         city: row.city,
         firstActivation: row.first_activation,
+        // No `ok`, a coluna `cause` da função leva a causa da data.
+        afterEmailChange: (row.cause as string | null) === 'email_change',
       };
     if (row.result === 'expired') return { result: 'expired' };
     return refusal(row);

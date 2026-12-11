@@ -27,6 +27,7 @@ export async function pixKeyRows({
       activeFrom: true,
       canceledAt: true,
       cancelReason: true,
+      activationCause: true,
       requestedBy: { select: { name: true, email: true } },
     },
   });

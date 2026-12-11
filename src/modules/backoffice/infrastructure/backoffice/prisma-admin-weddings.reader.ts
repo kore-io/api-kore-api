@@ -9,7 +9,7 @@ import { RECENT_ACCESS_CHANGE_MS } from '@/modules/access/domain/members/recent-
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
 import {
   failedChecksLockedUntil,
-  repeatChangeAdminOnlyUntil,
+  supportChangeAdminOnlyUntil,
 } from '@/modules/backoffice/domain/access-email-change';
 import { recentFailedChecks } from './prisma-access-email-changes';
 import type {
@@ -201,6 +201,16 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
         ? await Promise.all([this.publicationPaidAt(weddingId), this.lastReassignment(weddingId)])
         : [null, null];
     // O Dialog da troca do e-mail (RN09): a mesma conta da troca (316(11)(b)).
+    const openCancels = await this.db.emailChange.findMany({
+      where: {
+        userId: { in: wedding.memberships.map((membership) => membership.user.id) },
+        canceledAt: null,
+        cancelExpiresAt: { gt: now },
+      },
+      orderBy: { cancelExpiresAt: 'asc' },
+      select: { userId: true, cancelExpiresAt: true },
+    });
+    const cancelOf = new Map(openCancels.map((change) => [change.userId, change.cancelExpiresAt]));
     const [paid, failures] = await Promise.all([
       this.db.payment.count({ where: { weddingId, paidAt: { not: null } } }),
       recentFailedChecks({ db: this.db, weddingId, now }),
@@ -241,8 +251,9 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
           role: membershipRole,
           accessChangeLockedUntil: until && until > now ? until : null,
           since,
-          accessEmailAdminOnlyUntil: repeatChangeAdminOnlyUntil({
+          accessEmailAdminOnlyUntil: supportChangeAdminOnlyUntil({
             changedAt: user.accessEmailChangedAt,
+            cancelExpiresAt: cancelOf.get(user.id) ?? null,
             now,
           }),
         };

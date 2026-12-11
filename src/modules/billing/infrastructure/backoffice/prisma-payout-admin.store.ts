@@ -298,7 +298,8 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
       });
     await this.db().payout.update({
       where: { id: payoutId },
-      data: { status: 'requested', holdReason: null, amountCents },
+      // A retenção manual (o Cancelar da troca de e-mail) acaba aqui, com o Admin.
+      data: { status: 'requested', holdReason: null, manualHold: false, amountCents },
     });
     await this.log({
       action: 'payout.released',

@@ -23,12 +23,26 @@ export type AccessEmailChangeResult =
   | { result: 'not_found' }
   | { result: 'not_allowed' }
   /** A 2ª troca no mesmo User em 7 dias: só o Admin (decisão 253(1)). */
+  /** Ou há o Cancelar de uma troca própria valendo (Conta RN07; 484(11)). */
   | { result: 'admin_only' }
   | { result: 'rate_limited'; retryAt: Date }
   | { result: 'locked'; availableAt: Date }
   | { result: 'checks_required' }
   | { result: 'checks_failed' }
   | { result: 'email_in_use' };
+
+export interface ReferrerAccessEmailChangeInput {
+  staff: StaffMember;
+  referrerId: string;
+  newEmail: string;
+  /** O HMAC do CPF ou CNPJ digitado, pelo tipo cadastrado; nulo se não for um número válido. */
+  taxIdHashOf: (type: 'cpf' | 'cnpj') => string | null;
+  reason: string;
+  ipHash: string | null;
+  now: Date;
+  /** Como no das pessoas donas: os casamentos em que a pessoa é dona. */
+  onChanged: (input: { weddingIds: string[] }) => Promise<void>;
+}
 
 export type UnlockResult =
   | { result: 'unlocked' }
@@ -48,6 +62,19 @@ export interface AccessEmailChanges {
   unlock(input: {
     staff: StaffMember;
     weddingId: string;
+    reason: string;
+    ipHash: string | null;
+    now: Date;
+  }): Promise<UnlockResult>;
+  /**
+   * A variante pela pessoa indicadora (Conta RN07), para quem não é dona de
+   * casamento: a conferência é o CPF ou CNPJ, comparado pelo hash. Os mesmos
+   * limites; a trava é da pessoa indicadora.
+   */
+  changeByReferrer(input: ReferrerAccessEmailChangeInput): Promise<AccessEmailChangeResult>;
+  unlockReferrer(input: {
+    staff: StaffMember;
+    referrerId: string;
     reason: string;
     ipHash: string | null;
     now: Date;

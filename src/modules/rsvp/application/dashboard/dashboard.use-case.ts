@@ -11,6 +11,7 @@ import {
 import {
   DASHBOARD_READER,
   type ActivityRow,
+  type ContactEmailChange,
   type DashboardGifts,
   type DashboardReader,
   type DashboardStats,
@@ -30,6 +31,7 @@ export interface DashboardView {
   /** Os presentes e a chave Pix, para o cartão, o checklist e a ação rápida (F7). */
   gifts: DashboardGifts;
   recentActivity: ActivityRow[];
+  contactEmailChange: ContactEmailChange | null;
 }
 
 /**
@@ -85,6 +87,7 @@ export class GetDashboard {
         published: wedding.publishedAt !== null,
       }),
       gifts,
+      contactEmailChange: await this.reader.contactEmailChange({ weddingId, now }),
       recentActivity:
         role === 'owner'
           ? await this.reader.notifications({ userId, weddingId })

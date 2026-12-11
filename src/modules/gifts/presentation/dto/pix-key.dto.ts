@@ -185,6 +185,12 @@ export class WeddingPixKeyPending extends WeddingPixKeyShown {
   @ApiProperty({ format: 'date-time' }) requestedAt: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   confirmExpiresAt: string | null;
+  /**
+   * `email_change`: um e-mail de acesso foi trocado há pouco, e a chave só vale
+   * quando o Cancelar da troca vencer (Conta RN04). Antes da confirmação, o
+   * `activeFrom` vem nulo.
+   */
+  @ApiProperty({ enum: ['email_change'], nullable: true }) cause: 'email_change' | null;
   @ApiProperty({ type: WeddingPixKeyRequester }) requestedBy: WeddingPixKeyRequester;
 }
 

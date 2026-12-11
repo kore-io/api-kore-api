@@ -18,6 +18,8 @@ export type PixKeyNotice = { to: string; firstName: string | null; weddingTimezo
       keyMasked: string;
       holderName: string;
       screenUrl: string;
+      /** Só a chave que espera o Cancelar da troca de um e-mail (Conta RN04). */
+      activeFrom?: Date;
     }
   | {
       email: 'change_confirm';
@@ -39,6 +41,8 @@ export type PixKeyNotice = { to: string; firstName: string | null; weddingTimezo
       holderName: string;
       activeFrom: Date;
       cancelUrl: string;
+      /** A data saiu do Cancelar da troca de um e-mail, não das 48 h. */
+      afterEmailChange?: boolean;
     }
   | { email: 'holder_confirm'; holderName: string; city: string; confirmUrl: string }
   | {

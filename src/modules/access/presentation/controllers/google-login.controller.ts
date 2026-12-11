@@ -1,3 +1,4 @@
+import { EmailReservedError } from '@/modules/access/domain/account/email-change';
 import {
   Controller,
   Get,
@@ -87,7 +88,7 @@ export class GoogleLoginController {
   @ApiResponse({
     status: 302,
     description:
-      'Sucesso: APP_URL/entrar/google?step=&next=, com o cookie de sessão. Erro: APP_URL/entrar?error=google_unverified|blocked|google_failed (decisão 147).',
+      'Sucesso: APP_URL/entrar/google?step=&next=, com o cookie de sessão. Erro: APP_URL/entrar?error=google_unverified|blocked|email_reserved|google_failed (decisão 147; Conta RN03).',
   })
   @ApiErrorResponses(...commonErrors({}))
   @AuthRateLimit()
@@ -121,6 +122,9 @@ export class GoogleLoginController {
       }
       if (error instanceof UserBlockedError) {
         return this.redirectToSignIn({ response, error: 'blocked' });
+      }
+      if (error instanceof EmailReservedError) {
+        return this.redirectToSignIn({ response, error: 'email_reserved' });
       }
       // Falha do Google (token endpoint, id_token, assinatura): volta a Entrar.
       // No log, só o tipo do erro: a mensagem pode trazer o e-mail.

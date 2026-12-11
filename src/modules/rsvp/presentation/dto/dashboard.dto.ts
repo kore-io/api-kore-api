@@ -88,6 +88,14 @@ class ActivityResponse {
   @ApiProperty({ format: 'date-time' }) at: string;
 }
 
+class DashboardContactEmailChangeResponse {
+  /** O e-mail de contato novo do casal. */
+  email: string;
+  @ApiProperty({ format: 'date-time' }) changedAt: string;
+  /** Até quando o Cancelar de quem trocou vale. */
+  @ApiProperty({ format: 'date-time' }) until: string;
+}
+
 /** O Dashboard do casal (Dashboard RN01 a RN08). */
 export class DashboardResponse {
   /** Quem lê: a colaboradora vê a faixa "Você colabora neste casamento." (RN01). */
@@ -107,9 +115,21 @@ export class DashboardResponse {
   /** Até 5, da mais recente para a mais antiga (RN04). */
   @ApiProperty({ type: [ActivityResponse] }) recentActivity: ActivityResponse[];
 
+  /**
+   * O aviso à outra pessoa dona (e ao Ver como o casal) de que o e-mail de
+   * contato mudou numa troca de e-mail; nulo para quem trocou (Conta RN05).
+   */
+  @ApiProperty({ type: DashboardContactEmailChangeResponse, nullable: true })
+  contactEmailChange: DashboardContactEmailChangeResponse | null;
+
   static from({ view }: { view: DashboardView }): DashboardResponse {
     return {
       ...view,
+      contactEmailChange: view.contactEmailChange && {
+        email: view.contactEmailChange.email,
+        changedAt: view.contactEmailChange.changedAt.toISOString(),
+        until: view.contactEmailChange.until.toISOString(),
+      },
       site: { ...view.site, publishedAt: view.site.publishedAt?.toISOString() ?? null },
       recentActivity: view.recentActivity.map((row) => ({
         ...row,

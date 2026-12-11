@@ -32,7 +32,14 @@ describe('Sessão (Login sem senha e sessão)', () => {
       const response = await me(cookie).expect(200);
 
       expect(response.body).toEqual({
-        user: { id: userId, name: 'Ana Beatriz Moreira', email, platformRole: 'none' },
+        user: {
+          id: userId,
+          name: 'Ana Beatriz Moreira',
+          email,
+          platformRole: 'none',
+          // Conta RN01: nunca trocou o e-mail.
+          emailChange: { availableAt: null, cancelableUntil: null },
+        },
         memberships: [],
         planner: null,
         profiles: [],
