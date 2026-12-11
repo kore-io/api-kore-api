@@ -406,19 +406,21 @@ CREATE FUNCTION tombstone_account(p_request uuid, p_now timestamptz) RETURNS voi
   DECLARE
     v_user uuid;
     v_emails text[];
-    v_email text;
     v_pattern text;
   BEGIN
     SELECT r.user_id INTO v_user FROM public.account_deletion_requests r
     WHERE r.id = p_request AND r.status = 'waiting_lock';
     IF v_user IS NULL THEN RETURN; END IF;
+    -- Só os endereços que foram dela: o da conta e os das trocas que ela confirmou. O que a
+    -- troca só pediu (a API responde 202 a qualquer endereço) nunca foi provado dela, e um
+    -- endereço velho que hoje é o e-mail de outra conta é dessa conta.
     SELECT array_agg(DISTINCT lower(e)) INTO v_emails FROM (
       SELECT u.email::text AS e FROM public.users u WHERE u.id = v_user
       UNION ALL SELECT c.old_email::text FROM public.email_changes c WHERE c.user_id = v_user
-      UNION ALL SELECT c.new_email::text FROM public.email_changes c WHERE c.user_id = v_user
-      UNION ALL SELECT q.new_email::text FROM public.email_change_requests q
-                WHERE q.user_id = v_user) x
-    WHERE e IS NOT NULL;
+      UNION ALL SELECT c.new_email::text FROM public.email_changes c WHERE c.user_id = v_user) x
+    WHERE e IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM public.users o
+                      WHERE o.id <> v_user AND lower(o.email::text) = lower(x.e));
     IF v_emails IS NULL THEN RETURN; END IF;
 
     DELETE FROM public.login_challenges WHERE lower(email::text) = ANY (v_emails);
@@ -435,18 +437,22 @@ CREATE FUNCTION tombstone_account(p_request uuid, p_now timestamptz) RETURNS voi
     WHERE lower(accepted_for_email::text) = ANY (v_emails);
     DELETE FROM public.event_staff_accesses
     WHERE user_id = v_user OR lower(email::text) = ANY (v_emails);
+    -- Só os casamentos dela (os marcados já foram expurgados; os de que saiu, a etapa 1 travou).
     UPDATE public.weddings SET contact_email = NULL, updated_at = now()
-    WHERE lower(contact_email::text) = ANY (v_emails);
+    WHERE lower(contact_email::text) = ANY (v_emails)
+      AND id IN (SELECT m.wedding_id FROM public.memberships m WHERE m.user_id = v_user);
 
-    FOREACH v_email IN ARRAY v_emails LOOP
-      v_pattern := regexp_replace(v_email, '([\\^$.|?*+()\[\]{}])', '\\\1', 'g');
-      UPDATE public.application_logs
-      SET data = regexp_replace(data::text, v_pattern, '[excluído]', 'gi')::jsonb
-      WHERE data IS NOT NULL AND position(v_email in lower(data::text)) > 0;
-      UPDATE public.alerts
-      SET data = regexp_replace(data::text, v_pattern, '[excluído]', 'gi')::jsonb
-      WHERE data IS NOT NULL AND position(v_email in lower(data::text)) > 0;
-    END LOOP;
+    -- O endereço inteiro, com borda: `ana.x@` não pode comer o `joana.x@` de outra pessoa.
+    SELECT '(?<![A-Za-z0-9._%+-])(' || string_agg(
+             regexp_replace(e, '([\\^$.|?*+()\[\]{}])', '\\\1', 'g'), '|') ||
+           ')(?![A-Za-z0-9_%+-]|\.[A-Za-z0-9])'
+    INTO v_pattern FROM unnest(v_emails) AS e;
+    UPDATE public.application_logs
+    SET data = regexp_replace(data::text, v_pattern, '[excluído]', 'gi')::jsonb
+    WHERE data IS NOT NULL AND data::text ~* v_pattern;
+    UPDATE public.alerts
+    SET data = regexp_replace(data::text, v_pattern, '[excluído]', 'gi')::jsonb
+    WHERE data IS NOT NULL AND data::text ~* v_pattern;
 
     UPDATE public.planners SET phone = NULL, whatsapp = NULL, updated_at = now()
     WHERE referrer_id IN (SELECT id FROM public.referrers WHERE user_id = v_user);

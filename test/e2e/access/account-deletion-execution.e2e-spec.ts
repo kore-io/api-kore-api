@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import request from 'supertest';
 import { ExecuteAccountDeletions } from '@/modules/billing/application/account-deletion/execute-account-deletions.use-case';
 import { PurgeOwnerlessWeddings } from '@/modules/access/application/weddings/purge-ownerless-weddings.use-case';
@@ -456,6 +457,107 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
         }
       // O nome fica onde o casamento o mostra a quem ficou: o Partner (decisão 474 A15).
       expect(found.filter((hit) => !hit.startsWith('partners.display_name'))).toEqual([]);
+    });
+  });
+
+  describe('RN11 - a lápide só apaga o que foi da pessoa excluída', () => {
+    it('RN11 - o e-mail que ela só pediu na troca não leva dado de quem é dono dele', async () => {
+      const carla = await signedInUser({ app, name: 'Carla Menezes' });
+      const carlaWedding = await seedWedding({ db, ownerId: carla.userId });
+      await db.wedding.update({
+        where: { id: carlaWedding.weddingId },
+        data: { contactEmail: carla.email },
+      });
+      const invitation = await db.accessInvitation.create({
+        data: {
+          weddingId: carlaWedding.weddingId,
+          kind: 'planner',
+          role: 'collaborator',
+          email: carla.email,
+          tokenHash: randomUUID(),
+          invitedByUserId: carla.userId,
+          expiresAt: new Date(Date.now() + DAY),
+        },
+      });
+      const staff = await db.eventStaffAccess.create({
+        data: {
+          weddingId: carlaWedding.weddingId,
+          email: carla.email,
+          grantedByUserId: carla.userId,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + DAY),
+        },
+      });
+      const log = await db.applicationLog.create({
+        data: {
+          action: 'access_invitation.sent',
+          actorKind: 'user',
+          actorUserId: carla.userId,
+          weddingId: carlaWedding.weddingId,
+          data: { email: carla.email },
+        },
+      });
+
+      // Ana pede a troca para o e-mail da Carla: a API responde 202 a qualquer endereço.
+      const { ana } = await soleOwnerWedding();
+      await send('post', '/v1/me/email-change', ana.cookie, { email: carla.email }).expect(202);
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+
+      expect((await wedding(carlaWedding.weddingId)).contactEmail).toBe(carla.email.toLowerCase());
+      expect(await db.accessInvitation.findUnique({ where: { id: invitation.id } })).not.toBeNull();
+      expect(await db.eventStaffAccess.findUnique({ where: { id: staff.id } })).not.toBeNull();
+      expect((await db.applicationLog.findUniqueOrThrow({ where: { id: log.id } })).data).toEqual({
+        email: carla.email,
+      });
+    });
+
+    it('RN11 - o endereço velho que hoje é o e-mail de outra conta fica com ela', async () => {
+      const bruno = await signedInUser({ app, name: 'Bruno Tavares' });
+      const { ana } = await soleOwnerWedding();
+      // A troca confirmada de Ana deixou o endereço antigo livre; Bruno ficou com ele.
+      await owner.query(
+        `INSERT INTO email_changes (id, user_id, old_email, new_email, cancel_token_hash, changed_at,
+                                    cancel_expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() - interval '2 days', now() - interval '1 day')`,
+        [uuidV7(), ana.userId, bruno.email, ana.email, randomUUID()],
+      );
+      const brunoWedding = await seedWedding({ db, ownerId: bruno.userId });
+      await db.wedding.update({
+        where: { id: brunoWedding.weddingId },
+        data: { contactEmail: bruno.email },
+      });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await wedding(brunoWedding.weddingId)).contactEmail).toBe(bruno.email.toLowerCase());
+    });
+
+    it('RN11 - o log que cita só o endereço inteiro dela é reescrito; o que o contém, não', async () => {
+      const ana = await signedInUser({ app });
+      const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+      await db.wedding.update({ where: { id: weddingId }, data: { status: 'published' } });
+      const create = (data: object) =>
+        db.applicationLog.create({
+          data: { action: 'access_invitation.sent', actorKind: 'system', weddingId, data },
+        });
+      const whole = await create({ email: ana.email, text: `fale com ${ana.email}.` });
+      const inside = await create({ joana: `jo${ana.email}`, other: `${ana.email}.br` });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      const dataOf = async (id: string) =>
+        (await db.applicationLog.findUniqueOrThrow({ where: { id } })).data;
+      expect(await dataOf(whole.id)).toEqual({
+        email: '[excluído]',
+        text: 'fale com [excluído].',
+      });
+      expect(await dataOf(inside.id)).toEqual({
+        joana: `jo${ana.email}`,
+        other: `${ana.email}.br`,
+      });
     });
   });
 
