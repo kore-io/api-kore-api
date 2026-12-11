@@ -665,6 +665,25 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       ).toBe(1);
     });
 
+    it('RN12 - pagamento contestado também conta como dinheiro pendente no Alert do contato nulo', async () => {
+      const ana = await signedInUser({ app });
+      const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+      await db.wedding.update({
+        where: { id: weddingId },
+        data: { status: 'published', contactEmail: ana.email },
+      });
+      await seedPayment({ weddingId, ownerId: ana.userId, status: 'disputed' });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await wedding(weddingId)).contactEmail).toBeNull();
+      expect(
+        await db.alert.count({
+          where: { weddingId, type: 'wedding_contact_missing', status: 'open' },
+        }),
+      ).toBe(1);
+    });
+
     it('RN12 - sem dinheiro pendente, o contato nulo não abre Alert', async () => {
       const { ana, weddingId } = await soleOwnerWedding();
       await db.wedding.update({ where: { id: weddingId }, data: { contactEmail: ana.email } });

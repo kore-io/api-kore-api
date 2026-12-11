@@ -355,7 +355,7 @@ CREATE FUNCTION remove_account_access(p_request uuid, p_now timestamptz, p_today
               'moneyPending', EXISTS (
                 SELECT 1 FROM public.payments p
                 WHERE p.wedding_id = v_membership.wedding_id
-                  AND p.status IN ('pending', 'refund_requested')));
+                  AND p.status IN ('pending', 'refund_requested', 'disputed')));
           END IF;
         END IF;
       ELSE
