@@ -32,6 +32,8 @@ export type PublicSiteRow =
       accentColor: string;
       backgroundMode: string;
       coverImageId: string | null;
+      /** O agradecimento do casal; nulo = o texto do Kore (Agradecimento RN07). */
+      thankYouMessage: string | null;
       partners: string[];
       sections: { type: SiteSectionType; title: string | null; content: SectionContent }[];
       images: PublicSiteImage[];

@@ -15,6 +15,7 @@ import {
   IsUUID,
   Matches,
   MaxLength,
+  ValidateBy,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -26,7 +27,12 @@ import {
   type PartnerTitle,
 } from '@/modules/access/domain/weddings/wedding-signup';
 import { DATE_ONLY, lowercaseSlug } from '@/modules/access/presentation/dto/weddings.dto';
-import { SITE_SECTION_TYPES, type SiteSectionType } from '@/modules/site/domain/site-sections';
+import {
+  SITE_SECTION_TYPES,
+  THANK_YOU_MAX_LENGTH,
+  normalizeSiteText,
+  type SiteSectionType,
+} from '@/modules/site/domain/site-sections';
 import type { SiteEditorView } from '@/modules/site/application/editor/site-editor-view';
 
 /** Nomes e cidade: sem espaços sobrando (decisão 166). */
@@ -39,6 +45,25 @@ const email = ({ value }: { value: unknown }): unknown => {
   const normalized = emptyToNull({ value });
   return typeof normalized === 'string' ? normalized.trim().toLowerCase() : normalized;
 };
+
+/** Texto simples; vazio é o mesmo que null (Agradecimento RN07). */
+const siteTextOrNull = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? normalizeSiteText({ value }) || null : value;
+
+/**
+ * O limite em caracteres como o CHECK do banco conta (code points): o
+ * `MaxLength` ignora os seletores de variação dos emojis e deixaria passar um
+ * texto que o banco recusa. Mesmo código de erro (`MAX_LENGTH`).
+ */
+const MaxCharacters = (max: number) =>
+  ValidateBy({
+    name: 'maxLength',
+    constraints: [max],
+    validator: {
+      validate: (value) => typeof value === 'string' && [...value].length <= max,
+      defaultMessage: () => `$property must be shorter than or equal to ${max} characters`,
+    },
+  });
 
 export class SitePartnerBody {
   @ApiProperty({ format: 'uuid' }) @IsUUID() id: string;
@@ -116,6 +141,22 @@ export class UpdateSiteBody {
   @OptionalNotNull()
   @IsBoolean()
   showPlannerCredit?: boolean;
+
+  /**
+   * O agradecimento do Pós-evento, texto simples, até 600 caracteres; vazio ou
+   * null volta ao texto do Kore (Agradecimento RN01 e RN07).
+   */
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    maxLength: THANK_YOU_MAX_LENGTH,
+  })
+  @IsOptional()
+  @Transform(siteTextOrNull)
+  @IsString()
+  @MaxCharacters(THANK_YOU_MAX_LENGTH)
+  thankYouMessage?: string | null;
 }
 
 class SitePartnerResponse {
@@ -224,6 +265,8 @@ export class SiteEditorResponse {
    * aviso C7-6 do Convidar cerimonialista (decisão 277(A)).
    */
   showPlannerCredit: boolean;
+  /** O agradecimento do casal; nulo = o texto do Kore (Agradecimento RN07). */
+  @ApiProperty({ type: String, nullable: true }) thankYouMessage: string | null;
 
   static from({ view }: { view: SiteEditorView }): SiteEditorResponse {
     return {

@@ -9587,7 +9587,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PreviewModeBody"
+                "$ref": "#/components/schemas/PreviewChangeBody"
               }
             }
           }
@@ -9654,7 +9654,7 @@
             "description": ""
           }
         },
-        "summary": "Troca o modo da prévia pela barra, sem estender os 30 minutos (Pré-visualização RN06).",
+        "summary": "Troca o modo ou Antes · Depois pela barra, sem estender os 30 minutos\n(Pré-visualização RN06; Agradecimento RN06).",
         "tags": [
           "sites"
         ]
@@ -28592,6 +28592,11 @@
               }
             ]
           },
+          "thankYouMessage": {
+            "type": "string",
+            "nullable": true,
+            "description": "O agradecimento do casal; nulo = o texto do Kore (Agradecimento RN07)."
+          },
           "status": {
             "type": "string"
           },
@@ -28618,6 +28623,7 @@
           "publication",
           "songQuestion",
           "plannerCredit",
+          "thankYouMessage",
           "status",
           "showPlannerCredit"
         ]
@@ -28883,6 +28889,12 @@
           "showPlannerCredit": {
             "type": "boolean",
             "description": "Mostrar a assinatura da assessoria no rodapé (Assinatura RN05). Aceito\nmesmo sem colaboradora; só o dono muda (o valor igual ao atual não é erro)."
+          },
+          "thankYouMessage": {
+            "type": "string",
+            "nullable": true,
+            "description": "O agradecimento do Pós-evento, texto simples, até 600 caracteres; vazio ou\nnull volta ao texto do Kore (Agradecimento RN01 e RN07).",
+            "maxLength": 600
           }
         }
       },
@@ -29019,7 +29031,7 @@
           "message"
         ]
       },
-      "PreviewModeBody": {
+      "PreviewChangeBody": {
         "type": "object",
         "properties": {
           "mode": {
@@ -29031,13 +29043,17 @@
           },
           "partyId": {
             "type": "string",
-            "description": "Obrigatório só no modo party.",
+            "description": "Obrigatório no modo party.",
             "format": "uuid"
+          },
+          "phase": {
+            "enum": [
+              "before",
+              "after"
+            ],
+            "type": "string"
           }
-        },
-        "required": [
-          "mode"
-        ]
+        }
       },
       "PreviewModeResponse": {
         "type": "object",
@@ -29057,11 +29073,20 @@
                 "$ref": "#/components/schemas/PreviewPartyResponse"
               }
             ]
+          },
+          "phase": {
+            "description": "A fase que a prévia passa a mostrar.",
+            "enum": [
+              "before",
+              "after"
+            ],
+            "type": "string"
           }
         },
         "required": [
           "mode",
-          "party"
+          "party",
+          "phase"
         ]
       },
       "PreviewPartiesResponse": {
@@ -29215,7 +29240,7 @@
           },
           "entryQrPreview": {
             "type": "boolean",
-            "description": "Só na prévia: a chave do QR está ligada; no lugar dele vai o texto."
+            "description": "Só na prévia, até o fim da janela: a chave do QR está ligada; no lugar dele vai o texto."
           }
         },
         "required": [
@@ -29244,6 +29269,14 @@
             ],
             "type": "string"
           },
+          "phase": {
+            "description": "Antes · Depois: a escolhida na barra ou, sem escolha, a real (Agradecimento RN06).",
+            "enum": [
+              "before",
+              "after"
+            ],
+            "type": "string"
+          },
           "published": {
             "type": "boolean",
             "description": "O site já foi publicado: \"Prévia do site.\" em vez de \"O site ainda não foi publicado.\" (RN06)."
@@ -29252,6 +29285,7 @@
         "required": [
           "as",
           "audience",
+          "phase",
           "published"
         ]
       },
@@ -29363,6 +29397,19 @@
             "nullable": true,
             "example": "2026-11-14"
           },
+          "phase": {
+            "description": "`after` (\"depois da festa\") das 12:00 do dia seguinte em diante; sem data, `before`.",
+            "enum": [
+              "before",
+              "after"
+            ],
+            "type": "string"
+          },
+          "thankYouMessage": {
+            "type": "string",
+            "nullable": true,
+            "description": "Só em `after`; nulo antes e quando vale o texto padrão do Kore."
+          },
           "appearance": {
             "$ref": "#/components/schemas/PublicAppearanceResponse"
           },
@@ -29420,10 +29467,16 @@
           },
           "timezone": {
             "type": "string"
+          },
+          "inEventWindow": {
+            "type": "boolean",
+            "description": "Da véspera às 00:00 ao dia seguinte às 12:00, pelo relógio do servidor."
           }
         },
         "required": [
           "eventDate",
+          "phase",
+          "thankYouMessage",
           "appearance",
           "cover",
           "viewer",
@@ -29434,7 +29487,8 @@
           "names",
           "city",
           "state",
-          "timezone"
+          "timezone",
+          "inEventWindow"
         ]
       },
       "SiteLinkInvalidErrorBody": {
@@ -29581,6 +29635,26 @@
           "statusCode",
           "error",
           "message"
+        ]
+      },
+      "PreviewModeBody": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "enum": [
+              "visitor",
+              "party"
+            ],
+            "type": "string"
+          },
+          "partyId": {
+            "type": "string",
+            "description": "Obrigatório só no modo party.",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "mode"
         ]
       },
       "SitePreviewResponse": {

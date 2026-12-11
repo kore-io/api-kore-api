@@ -10,6 +10,7 @@ export interface SiteBasicsChanges {
   contactEmail?: string | null;
   coverImageId?: string | null;
   showPlannerCredit?: boolean;
+  thankYouMessage?: string | null;
 }
 
 /** Gravações do Editor do site, na transação da requisição (RLS). */
