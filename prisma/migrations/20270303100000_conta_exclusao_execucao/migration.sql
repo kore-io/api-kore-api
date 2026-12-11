@@ -85,6 +85,8 @@ GRANT UPDATE ("email", "accepted_for_email", "revoked_at", "token_encrypted")
 GRANT SELECT ("id", "data", "action", "entity_id"), UPDATE ("data") ON "application_logs" TO kore_rls;
 GRANT UPDATE ("credit_name", "phone", "whatsapp", "updated_at") ON "planners" TO kore_rls;
 GRANT SELECT ON "payments", "payouts" TO kore_rls;
+GRANT SELECT, UPDATE ("removed_at") ON "organization_members" TO kore_rls;
+GRANT SELECT, UPDATE ("name") ON "organizations" TO kore_rls;
 GRANT UPDATE ("hold_kind", "hold_until", "eve_notified_at", "status", "access_removed_at",
               "completed_at") ON "account_deletion_requests" TO kore_rls;
 
@@ -377,6 +379,10 @@ CREATE FUNCTION remove_account_access(p_request uuid, p_now timestamptz, p_today
       v_contact := '{}'::jsonb;
     END LOOP;
 
+    -- O vínculo com a assessoria encerra com o acesso (a lápide limpa o nome depois).
+    UPDATE public.organization_members SET removed_at = p_now
+    WHERE user_id = v_user AND removed_at IS NULL;
+
     -- Os acessos de equipe do evento dela encerram; a chegada que ela marcou fica
     -- (RN13 da Equipe).
     WITH revoked AS (
@@ -544,6 +550,13 @@ CREATE FUNCTION tombstone_account(p_request uuid, p_now timestamptz) RETURNS voi
     SET data = regexp_replace(data::text, v_pattern, '[excluído]', 'gi')::jsonb
     WHERE data IS NOT NULL AND data::text ~* v_pattern;
 
+    -- O nome da assessoria de que ela era a única dona sai também (484(14)); havendo outro
+    -- membro ativo, o nome fica e o caso vai ao orquestrador.
+    UPDATE public.organizations o SET name = '[excluído]'
+    WHERE EXISTS (SELECT 1 FROM public.organization_members m
+                  WHERE m.organization_id = o.id AND m.user_id = v_user AND m.role = 'owner')
+      AND NOT EXISTS (SELECT 1 FROM public.organization_members m
+                      WHERE m.organization_id = o.id AND m.removed_at IS NULL);
     UPDATE public.planners SET credit_name = NULL, phone = NULL, whatsapp = NULL,
       updated_at = now()
     WHERE referrer_id IN (SELECT id FROM public.referrers WHERE user_id = v_user);

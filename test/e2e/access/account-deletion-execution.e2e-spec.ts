@@ -398,6 +398,54 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       'payments.payer_name',
     ];
 
+    it('RN11 - o perfil criado pela rota deixa a assessoria: o vínculo encerra e o nome sai, salvo havendo outro membro', async () => {
+      const creditName = `Assessoria ${randomUUID().slice(0, 8)} Quintanilha`;
+      const signup = async (name: string) => {
+        const person = await signedInUser({ app });
+        await send('post', '/v1/me/planner', person.cookie, {
+          creditName: name,
+          phone: '(19) 3333-4444',
+          whatsapp: '(19) 99999-8888',
+          cities: ['Campinas (SP)'],
+          termsVersion: process.env.TERMS_VERSION,
+        }).expect(201);
+        return person;
+      };
+      const alone = await signup(creditName);
+      const shared = await signup(`${creditName} Dois`);
+      const orgOf = (userId: string) =>
+        db.organization.findFirstOrThrow({
+          where: { members: { some: { userId, role: 'owner' } } },
+          include: { members: true },
+        });
+      const sharedOrg = await orgOf(shared.userId);
+      await db.organizationMember.create({
+        data: {
+          organizationId: sharedOrg.id,
+          userId: (await signedInUser({ app })).userId,
+          role: 'member',
+        },
+      });
+      for (const person of [alone, shared]) {
+        await ask(person.cookie, person.email).expect(200);
+        await due(person.userId);
+      }
+      await job();
+
+      const aloneOrg = await orgOf(alone.userId);
+      expect(aloneOrg.name).toBe('[excluído]');
+      expect(aloneOrg.members.every((member) => member.removedAt !== null)).toBe(true);
+      // Com outro membro ativo o nome fica (caso levado ao orquestrador); o vínculo dela encerra.
+      const keptOrg = await orgOf(shared.userId);
+      expect(keptOrg.name).toBe(`${creditName} Dois`);
+      expect(
+        keptOrg.members.find((member) => member.userId === shared.userId)?.removedAt,
+      ).not.toBeNull();
+      expect(
+        (await owner.query(`SELECT 1 FROM organizations WHERE name = $1`, [creditName])).rowCount,
+      ).toBe(0);
+    });
+
     it('RN11 - nenhuma coluna de texto nem jsonb guarda o e-mail ou o nome da pessoa', async () => {
       const unique = `Zeferina ${randomUUID().slice(0, 8)} Quintanilha`;
       const ana = await signedInUser({ app, name: unique });
@@ -759,6 +807,21 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
           data: { from: 'Antiga Assessoria', to: unique },
         },
       });
+      // Outra cerimonialista, com o log da troca dela: a lápide da primeira não o toca.
+      const bystander = await seedReferrer({ db, kind: 'planner', name: 'Marta Dias' });
+      const bystanderReferrer = await db.referrer.findUniqueOrThrow({
+        where: { userId: bystander.userId },
+      });
+      const bystanderLog = await db.applicationLog.create({
+        data: {
+          action: 'planner.credit_name_changed',
+          actorKind: 'user',
+          actorUserId: bystander.userId,
+          entityType: 'referrer',
+          entityId: bystanderReferrer.id,
+          data: { from: 'Dias Antiga', to: 'Dias Eventos' },
+        },
+      });
       await ask(cookie, email).expect(200);
       await due(planner.userId);
       await job();
@@ -772,6 +835,9 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       expect(
         (await db.applicationLog.findUniqueOrThrow({ where: { id: nameLog.id } })).data,
       ).toEqual({ from: '[excluído]', to: '[excluído]' });
+      expect(
+        (await db.applicationLog.findUniqueOrThrow({ where: { id: bystanderLog.id } })).data,
+      ).toEqual({ from: 'Dias Antiga', to: 'Dias Eventos' });
       // O nome nulo só existe com o Referrer inativo (CHECK por gatilho).
       await expect(
         owner.query(`UPDATE referrers SET status = 'active' WHERE id = $1`, [referrer.id]),
