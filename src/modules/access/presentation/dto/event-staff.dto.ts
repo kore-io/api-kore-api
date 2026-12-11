@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEmail, IsString, MaxLength } from 'class-validator';
+import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
 import { OptionalNotNull } from '@/shared/http/optional-not-null';
 import type { EventStaffInvitationView } from '@/modules/access/application/event-staff/get-event-staff-invitation.use-case';
 import type { EventStaffList } from '@/modules/access/application/event-staff/list-event-staff.use-case';
@@ -23,6 +24,7 @@ export class AcceptEventStaffInvitationBody {
   /** Só quando a conta ainda não tem nome. */
   @ApiPropertyOptional({ maxLength: 120 })
   @OptionalNotNull()
+  @NoControlCharacters()
   @IsString()
   @MaxLength(120)
   name?: string;
@@ -53,6 +55,7 @@ export class EventWindowResponse {
 
 export class EventStaffPersonResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
+  /** Mascarado no Ver como o casal (RN15; decisão 481(2)). */
   @ApiProperty() email: string;
   /** Nulo até o aceite. */
   @ApiProperty({ type: String, nullable: true }) name: string | null;

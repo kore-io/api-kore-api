@@ -12060,6 +12060,7 @@
             "schema": {
               "minLength": 2,
               "maxLength": 100,
+              "pattern": "^\\P{Cc}*$",
               "type": "string"
             }
           }
@@ -22761,15 +22762,16 @@
             ],
             "type": "string"
           },
-          "confirmOtherAccount": {
-            "type": "boolean",
-            "description": "A pessoa confirmou a tela Outra conta (RN07)."
-          },
           "name": {
             "type": "string",
             "description": "Só no do cerimonialista, quando a conta ainda não tem nome (decisão 168).",
             "minLength": 1,
-            "maxLength": 80
+            "maxLength": 80,
+            "pattern": "^\\P{Cc}*$"
+          },
+          "confirmOtherAccount": {
+            "type": "boolean",
+            "description": "A pessoa confirmou a tela Outra conta (RN07)."
           }
         }
       },
@@ -23059,7 +23061,8 @@
             "format": "uuid"
           },
           "email": {
-            "type": "string"
+            "type": "string",
+            "description": "Mascarado no Ver como o casal (RN15; decisão 481(2))."
           },
           "name": {
             "type": "string",
@@ -23435,7 +23438,8 @@
           "name": {
             "type": "string",
             "description": "Só quando a conta ainda não tem nome.",
-            "maxLength": 120
+            "maxLength": 120,
+            "pattern": "^\\P{Cc}*$"
           },
           "termsVersion": {
             "type": "string",
@@ -30828,7 +30832,8 @@
             "type": "string",
             "description": "O token do QR do convite, no corpo para não ir a log (RN06).",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "pattern": "^\\P{Cc}*$"
           }
         },
         "required": [

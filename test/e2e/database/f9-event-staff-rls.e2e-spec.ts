@@ -160,4 +160,43 @@ describe('Migration da F9, convite da equipe (banco real, usuário kore_api; ADR
       await expect(as({ userId: juliana.id }, () => api.query(sql))).rejects.toThrow(DENIED);
     });
   });
+
+  describe('application_logs (decisão 481(3))', () => {
+    const record = ({ wedding, actor }: { wedding: string | null; actor: string | null }) =>
+      api.query(
+        `INSERT INTO application_logs (id, wedding_id, actor_kind, actor_user_id, action)
+         VALUES ($1, $2, $3, $4, 'check_in.arrived')`,
+        [uuidV7(), wedding, actor ? 'user' : 'system', actor],
+      );
+    const asStaff = (entry: Parameters<typeof record>[0], userId?: string) =>
+      as({ userId, role: 'kore_event_staff' }, () => record(entry));
+
+    it('RN15 - a equipe grava o log do casamento da transação, no próprio nome', async () => {
+      await expect(
+        asStaff({ wedding: weddingId, actor: carla.id }, carla.id),
+      ).resolves.toMatchObject({ rowCount: 1 });
+    });
+
+    it.each<[string, () => { wedding: string | null; actor: string | null }]>([
+      ['de outro casamento', () => ({ wedding: otherWeddingId, actor: carla.id })],
+      ['sem casamento', () => ({ wedding: null, actor: carla.id })],
+      ['no nome de outra pessoa', () => ({ wedding: weddingId, actor: ana.id })],
+      ['sem pessoa, como o sistema', () => ({ wedding: weddingId, actor: null })],
+    ])('RN08 - a equipe não grava log %s', async (_, entry) => {
+      await expect(asStaff(entry(), carla.id)).rejects.toThrow(RLS);
+    });
+
+    it('RN08 - a equipe sem usuário na transação não grava log', async () => {
+      await expect(asStaff({ wedding: weddingId, actor: carla.id })).rejects.toThrow(RLS);
+    });
+
+    it.each<[string, () => { wedding: string | null; actor: string | null }]>([
+      ['de outro casamento', () => ({ wedding: otherWeddingId, actor: ana.id })],
+      ['sem casamento, como o sistema', () => ({ wedding: null, actor: null })],
+    ])('a API fora do papel da equipe segue gravando o log %s', async (_, entry) => {
+      await expect(as({ userId: ana.id }, () => record(entry()))).resolves.toMatchObject({
+        rowCount: 1,
+      });
+    });
+  });
 });

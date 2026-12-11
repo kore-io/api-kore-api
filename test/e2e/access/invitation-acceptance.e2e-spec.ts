@@ -473,6 +473,26 @@ describe('Convites de acesso: ler, aceitar e recusar (banco real; decisões 168 
       });
     });
 
+    it('RN10 e decisão 481(1) - nome com byte nulo é 400 e nada é gravado', async () => {
+      const { ana, weddingId } = await anaWedding();
+      const juliana = await signedInUser({ app });
+      await db.user.update({ where: { id: juliana.userId }, data: { name: null } });
+      const { email } = await db.user.findUniqueOrThrow({ where: { id: juliana.userId } });
+      const { token } = await seedInvitation({
+        db,
+        weddingId,
+        kind: 'planner',
+        email,
+        invitedByUserId: ana.userId,
+      });
+
+      const refused = await accept(token, juliana.cookie, { name: 'a\u0000b' }).expect(400);
+
+      expect(refused.body.errors).toEqual([expect.objectContaining({ path: 'name' })]);
+      expect(await db.membership.count({ where: { userId: juliana.userId } })).toBe(0);
+      expect((await db.user.findUniqueOrThrow({ where: { id: juliana.userId } })).name).toBeNull();
+    });
+
     it('Cadastro e perfil do cerimonialista RN10 - o nome que não passa no predicado: 200, o perfil mínimo nasce incompleto e o site não assina', async () => {
       const { ana, weddingId } = await anaWedding();
       const wedding = await db.wedding.update({

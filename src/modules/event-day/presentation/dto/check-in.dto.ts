@@ -35,6 +35,7 @@ import {
   type CheckInSkipReason,
   type CheckInSource,
 } from '@/modules/event-day/domain/check-in';
+import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
 import { OptionalNotNull } from '@/shared/http/optional-not-null';
 
 const RSVP = ['pending', 'confirmed', 'declined'] as const;
@@ -43,6 +44,7 @@ type Rsvp = (typeof RSVP)[number];
 export class CheckInLookupBody {
   /** O token do QR do convite, no corpo para não ir a log (RN06). */
   @ApiProperty({ maxLength: 200 })
+  @NoControlCharacters()
   @IsString()
   @MinLength(1)
   @MaxLength(200)
@@ -52,6 +54,7 @@ export class CheckInLookupBody {
 export class CheckInSearchQuery {
   @ApiProperty({ minLength: CHECK_IN_SEARCH_MIN, maxLength: 100 })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @NoControlCharacters()
   @IsString()
   @MinLength(CHECK_IN_SEARCH_MIN)
   @MaxLength(100)
