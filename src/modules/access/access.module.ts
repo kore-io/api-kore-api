@@ -1,3 +1,14 @@
+import { CancelEmailChange } from './application/account/cancel-email-change.use-case';
+import { ConfirmEmailChange } from './application/account/confirm-email-change.use-case';
+import { RequestEmailChange } from './application/account/request-email-change.use-case';
+import { EMAIL_CHANGE_MAILER } from './application/ports/email-change-mailer.port';
+import { EMAIL_CHANGE_STORE } from './application/ports/email-change-store.port';
+import { OWN_EMAIL_CHANGE } from './application/ports/own-email-change.port';
+import { PrismaEmailChangeStore } from './infrastructure/backoffice/prisma-email-change.store';
+import { OutboxEmailChangeMailer } from './infrastructure/mail/outbox-email-change-mailer';
+import { PrismaOwnEmailChange } from './infrastructure/persistence/prisma-own-email-change';
+import { EmailChangeCancellationsController } from './presentation/controllers/email-change-cancellations.controller';
+import { MeEmailChangeController } from './presentation/controllers/me-email-change.controller';
 import { SUPPORT_SESSION_STORE } from './application/ports/support-session.store.port';
 import { ipFailureLimitProviders } from '@/shared/rate-limit/ip-failure-limit';
 import { PrismaSupportSessionStore } from './infrastructure/backoffice/prisma-support-session.store';
@@ -150,11 +161,20 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     WeddingMembersController,
     EventStaffController,
     EventStaffInvitationsController,
+    MeEmailChangeController,
+    EmailChangeCancellationsController,
   ],
   providers: [
     { provide: SESSION_REPOSITORY, useClass: PrismaSessionRepository },
     { provide: IDENTITY_DIRECTORY, useClass: PrismaIdentityDirectory },
     SendAccessEmailChanged,
+    // Trocar o próprio e-mail (Conta RN01 a RN06).
+    { provide: EMAIL_CHANGE_STORE, useClass: PrismaEmailChangeStore },
+    { provide: OWN_EMAIL_CHANGE, useClass: PrismaOwnEmailChange },
+    { provide: EMAIL_CHANGE_MAILER, useClass: OutboxEmailChangeMailer },
+    RequestEmailChange,
+    ConfirmEmailChange,
+    CancelEmailChange,
     { provide: USER_REPOSITORY, useClass: PrismaUserRepository },
     { provide: SESSION_TOKENS, useClass: OpaqueSessionTokens },
     { provide: APP_GUARD, useClass: SessionGuard },

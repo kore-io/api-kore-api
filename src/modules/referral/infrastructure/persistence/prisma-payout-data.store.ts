@@ -108,6 +108,7 @@ export class PrismaPayoutDataStore implements PayoutDataStore {
         activeFrom: true,
         replacedAt: true,
         canceledAt: true,
+        activationCause: true,
       },
     });
   }

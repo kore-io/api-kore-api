@@ -46,4 +46,19 @@ export class DropPixKeyBySystem {
       await this.store.addNotice({ notice });
     this.transaction.schedule(() => this.signal.send({ weddingId }));
   }
+
+  /**
+   * O Cancelar da troca do e-mail derruba o pedido no próprio banco; aqui saem o
+   * log e os avisos, na mesma transação (Conta RN03).
+   */
+  async announceCanceled({
+    now,
+    ...key
+  }: Parameters<SystemPixKeyDrop['recordCanceledByEmailChange']>[0]): Promise<void> {
+    const { weddingId, kind } = key;
+    const recipients = await this.store.recordCanceledByEmailChange({ ...key, now });
+    for (const notice of await this.notices.sealCanceled({ weddingId, kind, ...recipients, now }))
+      await this.store.addNotice({ notice });
+    this.transaction.schedule(() => this.signal.send({ weddingId }));
+  }
 }

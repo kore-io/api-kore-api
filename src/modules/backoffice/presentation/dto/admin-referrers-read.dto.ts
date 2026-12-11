@@ -146,7 +146,21 @@ class AdminReferrerBlockResponse {
   @ApiProperty({ type: String, nullable: true }) reason: string | null;
 }
 
+/** A troca do e-mail de quem não consegue entrar (Conta RN07). */
+class AdminReferrerAccessEmailChangeResponse {
+  /** Falso sem CPF ou CNPJ cadastrado: não dá para conferir nem trocar. */
+  taxIdCheck: boolean;
+  /** As 3 conferências erradas em 24 h travam a troca até aqui (o Admin libera). */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) lockedUntil: string | null;
+  /** Até aqui a troca é só do Admin: a 2ª em 7 dias ou um Cancelar ainda valendo. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) adminOnlyUntil: string | null;
+}
+
 class AdminReferrerHeaderResponse extends AdminReferrerRowResponse {
+  /** A conta da pessoa indicadora. */
+  @ApiProperty({ format: 'uuid' }) userId: string;
+  @ApiProperty({ type: AdminReferrerAccessEmailChangeResponse })
+  accessEmailChange: AdminReferrerAccessEmailChangeResponse;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
   /** "20% · padrão das Configurações" (decisão 75). */
   @ApiProperty({ example: 20 }) ratePercent: number;
@@ -341,6 +355,12 @@ export class AdminReferrerDetailResponse {
     const { referrer } = detail;
     const header: AdminReferrerHeaderResponse = {
       ...AdminReferrerRowResponse.from({ row: referrer }),
+      userId: referrer.userId,
+      accessEmailChange: {
+        taxIdCheck: referrer.accessEmailChange.taxIdCheck,
+        lockedUntil: iso(referrer.accessEmailChange.lockedUntil),
+        adminOnlyUntil: iso(referrer.accessEmailChange.adminOnlyUntil),
+      },
       createdAt: referrer.createdAt.toISOString(),
       ratePercent: referrer.ratePercent,
       rateIsDefault: referrer.rateIsDefault,

@@ -16,6 +16,11 @@ import type {
   AdminWeddingRow,
   Page,
 } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
+import {
+  failedChecksLockedUntil,
+  supportChangeAdminOnlyUntil,
+} from '@/modules/backoffice/domain/access-email-change';
+import { recentFailedChecks } from './prisma-access-email-changes';
 import { paymentCode } from './prisma-admin-payments.reader';
 import { escapeLike } from './prisma-admin-insights.reader';
 import { ADMIN_PAGE_SIZE, ROW_SELECT, toRow } from './prisma-admin-weddings.reader';
@@ -148,9 +153,11 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
   async profile({
     referrerId,
     role,
+    now,
   }: {
     referrerId: string;
     role: StaffRole;
+    now: Date;
   }): Promise<AdminReferrerProfile | null> {
     const [row] = await this.db.$queryRaw<
       (RowSource & {
@@ -158,9 +165,14 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
         rate_percent: number;
         tax_id_type: 'cpf' | 'cnpj' | null;
         tax_id_encrypted: string | null;
+        user_id: string;
+        has_tax_id_hash: boolean;
+        access_email_changed_at: Date | null;
       })[]
     >`
-      SELECT ${ROW_COLUMNS}, r.created_at, r.rate_percent, r.tax_id_type, r.tax_id_encrypted
+      SELECT ${ROW_COLUMNS}, r.created_at, r.rate_percent, r.tax_id_type, r.tax_id_encrypted,
+             r.user_id::text AS user_id, r.tax_id_hash IS NOT NULL AS has_tax_id_hash,
+             u.access_email_changed_at
       ${FROM}
       WHERE r.id = ${referrerId}::uuid AND r.kind = 'planner'`;
     if (!row) return null;
@@ -195,8 +207,26 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
             select: { keyMasked: true },
           })
         : undefined;
+    const [openCancel, failures] = await Promise.all([
+      this.db.emailChange.findFirst({
+        where: { userId: row.user_id, canceledAt: null, cancelExpiresAt: { gt: now } },
+        orderBy: { cancelExpiresAt: 'desc' },
+        select: { cancelExpiresAt: true },
+      }),
+      recentFailedChecks({ db: this.db, referrerId, now }),
+    ]);
     return {
       ...toRowOf({ row, role }),
+      userId: row.user_id,
+      accessEmailChange: {
+        taxIdCheck: row.has_tax_id_hash,
+        lockedUntil: failedChecksLockedUntil({ failures }),
+        adminOnlyUntil: supportChangeAdminOnlyUntil({
+          changedAt: row.access_email_changed_at,
+          cancelExpiresAt: openCancel?.cancelExpiresAt ?? null,
+          now,
+        }),
+      },
       createdAt: row.created_at,
       ratePercent: row.rate_percent,
       taxIdType: row.tax_id_type,

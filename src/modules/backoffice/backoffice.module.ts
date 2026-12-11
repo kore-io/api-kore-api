@@ -8,6 +8,7 @@ import { AdminReferrers } from './application/admin-referrers.use-cases';
 import { AdminSettings } from './application/admin-settings.use-cases';
 import { AdminWeddings } from './application/admin-weddings.use-cases';
 import { ChangeAccessEmail } from './application/change-access-email.use-cases';
+import { ChangeReferrerAccessEmail } from './application/change-referrer-access-email.use-case';
 import { EraseGuestOnRequest } from './application/erase-guest.use-case';
 import { ACCESS_EMAIL_CHANGES } from './application/ports/access-email-changes.port';
 import { ADMIN_INSIGHTS_READER } from './application/ports/admin-insights.reader.port';
@@ -80,6 +81,7 @@ import { GiftsModule } from '@/modules/gifts/gifts.module';
     EraseGuestOnRequest,
     { provide: ACCESS_EMAIL_CHANGES, useClass: PrismaAccessEmailChanges },
     ChangeAccessEmail,
+    ChangeReferrerAccessEmail,
     SupportSessions,
     { provide: ADMIN_INSIGHTS_READER, useClass: PrismaAdminInsightsReader },
     { provide: SEARCH_TERM_HASHER, useClass: HmacSearchTermHasher },

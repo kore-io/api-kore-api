@@ -129,3 +129,8 @@ export class InvalidReferralSettingsError extends Error {
 export class IntegrationNotConfiguredError extends Error {
   override name = 'IntegrationNotConfiguredError';
 }
+
+/** A troca pela pessoa indicadora não vale para alguém da equipe nem para conta não ativa. */
+export class ReferrerAccessChangeNotAllowedError extends Error {
+  override name = 'ReferrerAccessChangeNotAllowedError';
+}

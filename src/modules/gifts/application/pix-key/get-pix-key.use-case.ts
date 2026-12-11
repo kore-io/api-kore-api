@@ -32,6 +32,8 @@ export interface PixKeyScreen {
         requestedAt: Date;
         confirmExpiresAt: Date | null;
         activeFrom: Date | null;
+        /** A data espera o Cancelar da troca de um e-mail (Conta RN04). */
+        cause: 'email_change' | null;
         requestedBy: { firstName: string | null; emailMasked: string | null; isMe: boolean };
       })
     | null;
@@ -132,6 +134,7 @@ export class GetPixKey {
         requestedAt: pending.createdAt,
         confirmExpiresAt: pending.confirmExpiresAt,
         activeFrom: pending.activeFrom,
+        cause: pending.activationCause === 'email_change' ? 'email_change' : null,
         requestedBy: {
           firstName: pending.requestedByName?.trim().split(/\s+/)[0] || null,
           emailMasked: pending.requestedByEmail && maskEmail(pending.requestedByEmail),

@@ -138,6 +138,9 @@ model User {
   eventStaffInviteSends     EventStaffInviteSend[]
   guestsCheckedIn           Guest[]                  @relation("GuestCheckedInBy")
 
+  emailChangeRequests EmailChangeRequest[]
+  emailChanges        EmailChange[]
+
   @@map("users")
 }
 
@@ -1632,6 +1635,8 @@ model Payout {
   // Referência única do Pix de saída (idempotente; decisão 230, risco 5).
   externalRef       String            @unique(map: "uq_payouts_external_ref") @map("external_ref")
   gatewayTransferId String?           @map("gateway_transfer_id")
+  /// Retido pelo Cancelar da troca do e-mail: não volta sozinho (Conta RN03).
+  manualHold        Boolean           @default(false) @map("manual_hold")
   idempotencyKey    String            @map("idempotency_key") @db.Uuid
   requestedAt       DateTime          @map("requested_at") @db.Timestamptz(3)
   processingAt      DateTime?         @map("processing_at") @db.Timestamptz(3)
@@ -1699,6 +1704,8 @@ model ReferrerPixKey {
   confirmedAt      DateTime?    @map("confirmed_at") @db.Timestamptz(3)
   activeFrom       DateTime?    @map("active_from") @db.Timestamptz(3)
   replacedAt       DateTime?    @map("replaced_at") @db.Timestamptz(3)
+  /// `email_change`: só vale quando o Cancelar da troca do e-mail vencer (Conta RN04).
+  activationCause  String?      @map("activation_cause")
   canceledAt       DateTime?    @map("canceled_at") @db.Timestamptz(3)
 
   referrer Referrer @relation(fields: [referrerId], references: [id])
@@ -1731,6 +1738,9 @@ enum AlertType {
   pix_code_flood
   // Um aviso da chave do casal parado há 15 minutos (decisão 389): só do Admin.
   pix_key_notice_stuck
+  // Conta RN03: o Cancelar da troca do e-mail, feito ou sem como fazer.
+  email_change_canceled
+  email_change_cancel_blocked
 
   @@map("alert_type")
 }
@@ -1890,6 +1900,8 @@ model PixKey {
   confirmedAt       DateTime?           @map("confirmed_at") @db.Timestamptz(3)
   activeFrom        DateTime?           @map("active_from") @db.Timestamptz(3)
   replacedAt        DateTime?           @map("replaced_at") @db.Timestamptz(3)
+  /// `email_change`: só vale quando o Cancelar da troca do e-mail vencer (Conta RN04).
+  activationCause   String?             @map("activation_cause")
   canceledAt        DateTime?           @map("canceled_at") @db.Timestamptz(3)
   canceledByUserId  String?             @map("canceled_by_user_id") @db.Uuid
   cancelReason      PixKeyCancelReason? @map("cancel_reason")
@@ -2094,4 +2106,44 @@ model EventStaffInviteSend {
   @@index([senderUserId, createdAt], map: "idx_event_staff_invite_sends_sender_user_id_created_at")
   @@index([weddingId], map: "idx_event_staff_invite_sends_wedding_id")
   @@map("event_staff_invite_sends")
+}
+
+// Conta RN02: o código no endereço novo. O kore_app só lê as próprias linhas;
+// toda escrita passa por função SECURITY DEFINER.
+model EmailChangeRequest {
+  id            String    @id @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  userId        String    @map("user_id") @db.Uuid
+  newEmail      String    @map("new_email") @db.Citext
+  // HMAC com LOGIN_CODE_KEY, como o código do login.
+  codeHash      String    @map("code_hash")
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  attempts      Int       @default(0)
+  consumedAt    DateTime? @map("consumed_at") @db.Timestamptz(3)
+  invalidatedAt DateTime? @map("invalidated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)], map: "idx_email_change_requests_user_id_created_at")
+  @@map("email_change_requests")
+}
+
+// Conta RN03: a troca feita, com o hash do token do Cancelar (7 dias).
+model EmailChange {
+  id                     String    @id @db.Uuid
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  userId                 String    @map("user_id") @db.Uuid
+  oldEmail               String    @map("old_email") @db.Citext
+  newEmail               String    @map("new_email") @db.Citext
+  cancelTokenHash        String    @unique(map: "uq_email_changes_cancel_token_hash") @map("cancel_token_hash")
+  changedAt              DateTime  @map("changed_at") @db.Timestamptz(3)
+  cancelExpiresAt        DateTime  @map("cancel_expires_at") @db.Timestamptz(3)
+  canceledAt             DateTime? @map("canceled_at") @db.Timestamptz(3)
+  repointedWeddingIds    String[]  @default([]) @map("repointed_wedding_ids") @db.Uuid
+  repointedInvitationIds String[]  @default([]) @map("repointed_invitation_ids") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, changedAt(sort: Desc)], map: "idx_email_changes_user_id_changed_at")
+  @@map("email_changes")
 }

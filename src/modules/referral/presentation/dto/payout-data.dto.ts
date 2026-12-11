@@ -107,6 +107,11 @@ export class PixKeyResponse {
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) activeFrom: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) replacedAt: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) canceledAt: string | null;
+  /**
+   * Só no pedido em andamento: `email_change` quando a chave só vale depois que o
+   * Cancelar da troca do e-mail vencer (Conta RN04).
+   */
+  @ApiProperty({ enum: ['email_change'], nullable: true }) cause: 'email_change' | null;
 }
 
 export class PixKeysResponse {

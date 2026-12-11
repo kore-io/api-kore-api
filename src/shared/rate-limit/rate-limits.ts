@@ -142,3 +142,10 @@ export const CHECK_IN_READ_THROTTLER = 'check_in_read';
 export const CHECK_IN_READS_PER_MINUTE = 60;
 export const CHECK_IN_QR_THROTTLER = 'check_in_qr';
 export const CHECK_IN_QR_FAILURES_PER_MINUTE = 20;
+
+/**
+ * O Cancelar da troca do e-mail, sem login (Conta RN03): 20 falhas (link que não
+ * vale) por minuto por IP, no molde do `pix_key_cancel`.
+ */
+export const EMAIL_CHANGE_CANCEL_THROTTLER = 'email_change_cancel';
+export const EMAIL_CHANGE_CANCEL_FAILURES_PER_MINUTE = 20;

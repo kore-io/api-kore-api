@@ -15,10 +15,54 @@ import {
   UnlockTooSoonError,
 } from '@/modules/backoffice/domain/backoffice.errors';
 import type { StaffMember } from '@/modules/backoffice/domain/staff';
-import { ACCESS_EMAIL_CHANGES, type AccessEmailChanges } from './ports/access-email-changes.port';
+import {
+  ACCESS_EMAIL_CHANGES,
+  type AccessEmailChangeResult,
+  type AccessEmailChanges,
+} from './ports/access-email-changes.port';
 import { DropPixKeyBySystem } from '@/modules/gifts/application/pix-key/drop-pix-key-by-system.use-case';
 
 const logger = new Logger('ChangeAccessEmail');
+
+/** As recusas que valem para as duas variantes da troca pelo suporte. */
+export function accessChangeRefusal(
+  outcome: Exclude<AccessEmailChangeResult, { result: 'changed' | 'not_found' | 'not_allowed' }>,
+): Error {
+  switch (outcome.result) {
+    case 'admin_only':
+      return new AdminOnlyError();
+    case 'rate_limited':
+      return new AccessChangeRateLimitedError(outcome.retryAt);
+    case 'locked':
+      return new AccessEmailLockedError(outcome.availableAt);
+    case 'checks_required':
+      return new ChecksRequiredError();
+    case 'checks_failed':
+      return new ChecksFailedError();
+    case 'email_in_use':
+      return new EmailInUseError();
+  }
+}
+
+/** Depois do commit: o link ao endereço novo e o aviso ao antigo. */
+export async function sendAccessChangedNotices({
+  notices,
+  oldEmail,
+  newEmail,
+  now,
+}: {
+  notices: SendAccessEmailChanged;
+  oldEmail: string;
+  newEmail: string;
+  now: Date;
+}): Promise<void> {
+  try {
+    await notices.execute({ oldEmail, newEmail, newEmailMasked: maskEmail(newEmail), now });
+  } catch (error) {
+    // A troca já valeu: a pessoa entra pelo código no e-mail novo.
+    logger.warn(`Avisos da troca de acesso não saíram: ${(error as Error).name}`);
+  }
+}
 
 /**
  * Ajudar a recuperar o acesso (Backoffice - acesso RN09; decisões 231 e 253):
@@ -73,37 +117,10 @@ export class ChangeAccessEmail {
           await this.pixKeys.execute({ weddingId: owned, reason: 'access_email_changed', now });
       },
     });
-    switch (outcome.result) {
-      case 'changed':
-        break;
-      case 'not_found':
-        throw new AdminWeddingNotFoundError();
-      case 'not_allowed':
-        throw new NotAnOwnerError();
-      case 'admin_only':
-        throw new AdminOnlyError();
-      case 'rate_limited':
-        throw new AccessChangeRateLimitedError(outcome.retryAt);
-      case 'locked':
-        throw new AccessEmailLockedError(outcome.availableAt);
-      case 'checks_required':
-        throw new ChecksRequiredError();
-      case 'checks_failed':
-        throw new ChecksFailedError();
-      case 'email_in_use':
-        throw new EmailInUseError();
-    }
-    try {
-      await this.notices.execute({
-        oldEmail: outcome.oldEmail,
-        newEmail: outcome.newEmail,
-        newEmailMasked: maskEmail(outcome.newEmail),
-        now,
-      });
-    } catch (error) {
-      // A troca já valeu: a pessoa entra pelo código no e-mail novo.
-      logger.warn(`Avisos da troca de acesso não saíram: ${(error as Error).name}`);
-    }
+    if (outcome.result === 'not_found') throw new AdminWeddingNotFoundError();
+    if (outcome.result === 'not_allowed') throw new NotAnOwnerError();
+    if (outcome.result !== 'changed') throw accessChangeRefusal(outcome);
+    await sendAccessChangedNotices({ notices: this.notices, ...outcome, now });
   }
 
   /** Liberar a trava do casamento (decisão 253(1)): só o Admin, com motivo. */

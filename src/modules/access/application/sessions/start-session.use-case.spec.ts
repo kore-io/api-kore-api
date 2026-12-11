@@ -20,7 +20,7 @@ describe('StartSession', () => {
     });
 
     const expiresAt = new Date('2026-11-12T12:00:00.000Z');
-    expect(result).toEqual({ token: 'aberto', expiresAt });
+    expect(result).toEqual({ token: 'aberto', expiresAt, sessionId: 'session-1' });
     expect(create).toHaveBeenCalledWith({
       userId: 'user-1',
       tokenHash: 'hash',

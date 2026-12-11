@@ -32,6 +32,7 @@ const DROP_REASON: Record<PixKeyDropReason, string> = {
   deletion_scheduled: 'A exclusão do casamento foi agendada.',
   requester_removed: 'Quem fez o pedido não está mais no casamento no Kore.',
   access_email_changed: 'O suporte trocou o e-mail de acesso de uma das pessoas do casal.',
+  own_email_changed: 'Uma das pessoas do casal trocou o e-mail de acesso.',
 };
 
 const DROPPED: Record<PixKeyKind, { subject: string; result: string }> = {
@@ -48,6 +49,10 @@ const DROPPED: Record<PixKeyKind, { subject: string; result: string }> = {
     result: 'Por isso, a mudança foi cancelada. O nome e a cidade atuais continuam.',
   },
 };
+
+/** A chave que espera o Cancelar da troca de um e-mail de acesso (Conta RN04). */
+const AFTER_EMAIL_CHANGE_SECURITY =
+  'Se vocês não combinaram isso, escreva agora para suporte@kore.com.br.';
 
 /** A linha de segurança de todo aviso de cancelamento. */
 const NEITHER_CANCELED =
@@ -97,7 +102,22 @@ function content(notice: PixKeyNotice): Content {
           'Se vocês não combinaram esse cadastro, cancele agora e escreva para suporte@kore.com.br.',
         footer: FOOTER.registration,
       };
-    case 'first_confirmed':
+    case 'first_confirmed': {
+      if (notice.activeFrom) {
+        const from = formatDayAndHour({ at: notice.activeFrom, timezone: notice.weddingTimezone });
+        return {
+          subject: 'A chave Pix dos presentes foi cadastrada',
+          preheader: 'Ela ainda não vale.',
+          blocks: [
+            paragraph(
+              `${notice.requesterName} cadastrou a chave Pix ${notice.keyMasked}, no nome de ${notice.holderName}. Como um e-mail de acesso foi trocado há pouco, ela vale a partir de ${from}.`,
+            ),
+            button('Ver a chave Pix', notice.screenUrl),
+          ],
+          security: AFTER_EMAIL_CHANGE_SECURITY,
+          footer: FOOTER.registration,
+        };
+      }
       return {
         subject: 'A chave Pix dos presentes foi cadastrada',
         preheader: 'Ela já vale.',
@@ -111,6 +131,7 @@ function content(notice: PixKeyNotice): Content {
           'Se você não reconhecer esta chave, desligue a seção Presentes no Editor do site, salve e escreva agora para suporte@kore.com.br.',
         footer: FOOTER.registration,
       };
+    }
     case 'change_confirm':
       return {
         subject: 'Confirme a troca da chave Pix',
@@ -152,12 +173,15 @@ function content(notice: PixKeyNotice): Content {
         preheader: 'Dá para cancelar antes de a nova chave valer.',
         blocks: [
           paragraph(
-            `A nova chave Pix ${notice.keyMasked}, no nome de ${notice.holderName}, vale a partir de ${from}. Até lá, o site usa a atual.`,
+            notice.afterEmailChange
+              ? `A nova chave Pix ${notice.keyMasked}, no nome de ${notice.holderName}, vale a partir de ${from}, porque um e-mail de acesso foi trocado há pouco. Até lá, o site usa a atual.`
+              : `A nova chave Pix ${notice.keyMasked}, no nome de ${notice.holderName}, vale a partir de ${from}. Até lá, o site usa a atual.`,
           ),
           button('Cancelar a troca', notice.cancelUrl),
         ],
-        security:
-          'Se vocês não pediram essa troca, cancele agora e escreva para suporte@kore.com.br.',
+        security: notice.afterEmailChange
+          ? AFTER_EMAIL_CHANGE_SECURITY
+          : 'Se vocês não pediram essa troca, cancele agora e escreva para suporte@kore.com.br.',
         footer: FOOTER.change,
       };
     }

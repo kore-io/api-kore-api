@@ -78,8 +78,12 @@ export class PayoutDataController {
     try {
       const rows = await this.payoutData.listPixKeys({ now: new Date() });
       return {
-        items: rows.map((row) => ({
+        items: rows.map(({ activationCause, ...row }) => ({
           ...row,
+          cause:
+            activationCause === 'email_change' && row.status.startsWith('pending')
+              ? 'email_change'
+              : null,
           createdAt: row.createdAt.toISOString(),
           confirmExpiresAt: iso(row.confirmExpiresAt),
           confirmedAt: iso(row.confirmedAt),

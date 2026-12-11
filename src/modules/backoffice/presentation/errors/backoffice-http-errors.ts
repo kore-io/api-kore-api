@@ -27,6 +27,7 @@ import {
   EmailInUseError,
   NotAnOwnerError,
   NotLockedError,
+  ReferrerAccessChangeNotAllowedError,
   UnlockTooSoonError,
   GuestNotFoundForErasureError,
   AlreadyPaidError,
@@ -165,7 +166,7 @@ export function toHttpError(error: unknown): unknown {
     return new ConflictException({
       statusCode: 409,
       error: 'ACCESS_EMAIL_LOCKED',
-      message: 'Too many failed checks for this wedding. Ask the Admin.',
+      message: 'Too many failed checks. Ask the Admin.',
       availableAt: error.availableAt.toISOString(),
     });
   // A 2ª troca em 7 dias tem código próprio, para a tela não confundir com quem
@@ -181,6 +182,12 @@ export function toHttpError(error: unknown): unknown {
       statusCode: 403,
       error: 'ACTION_NOT_ALLOWED',
       message: 'Only an owner of the wedding can have the access e-mail changed.',
+    });
+  if (error instanceof ReferrerAccessChangeNotAllowedError)
+    return new ForbiddenException({
+      statusCode: 403,
+      error: 'ACTION_NOT_ALLOWED',
+      message: 'This account cannot have its access e-mail changed.',
     });
   if (error instanceof NotLockedError)
     return new ConflictException({

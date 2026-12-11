@@ -68,6 +68,9 @@ export const RESERVED_SLUG_LIST = [
   'faq',
   'cadastro',
   'entrar',
+  // A conta e o Cancelar da troca do e-mail (Conta RN01 e RN03).
+  'conta',
+  'cancelar-troca-email',
   'i',
   'termos',
   'privacidade',

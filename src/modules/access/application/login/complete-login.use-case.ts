@@ -9,6 +9,7 @@ import {
   type ProductEventRecorder,
 } from '@/modules/product-events/application/ports/product-event-recorder.port';
 import { UserBlockedError } from '@/modules/access/domain/access.errors';
+import { EmailReservedError } from '@/modules/access/domain/account/email-change';
 import type { AuthMethod } from '@/modules/access/domain/sessions/authenticated-session';
 import {
   loginNextStep,
@@ -39,7 +40,8 @@ export interface CompletedLogin {
 
 /**
  * Depois de o e-mail ser confirmado (código, botão ou Google): cria a conta se
- * não existir (RN06), recusa usuário bloqueado (RN11), abre a sessão (RN08),
+ * não existir (RN06; o endereço reservado por uma troca de e-mail não cria,
+ * Conta RN03), recusa usuário que não está ativo (RN11), abre a sessão (RN08),
  * guarda o IP real do login (decisão 116) e decide o próximo passo (RN06, RN14).
  */
 @Injectable()
@@ -72,14 +74,15 @@ export class CompleteLogin {
     userAgent?: string;
     now: Date;
   }): Promise<CompletedLogin> {
-    const { account, created } = await this.accounts.createOrGet({ email });
+    const { account, created } = await this.accounts.createOrGet({ email, now });
     if (created) {
       await this.productEvents.record({
         event: { name: 'conta_criada', props: { origem: origin, metodo: method } },
         occurredAt: now,
       });
     }
-    if (account.status === 'blocked') throw new UserBlockedError();
+    // Só a conta ativa entra: um status novo não passa por omissão.
+    if (account.status !== 'active') throw new UserBlockedError();
 
     await this.accounts.ensureIdentity({ userId: account.id, provider: method, providerSubject });
     await this.accounts.recordLogin({ userId: account.id, now });
@@ -90,6 +93,17 @@ export class CompleteLogin {
       staffDomain,
       userAgent,
     });
+    // Uma troca de e-mail que valeu no meio do login derruba esta sessão: o
+    // endereço agora está reservado pelo Cancelar (Conta RN02 e RN03).
+    const kept = await this.accounts.keepLoginIfEmailUnchanged({
+      userId: account.id,
+      email,
+      sessionId: session.sessionId,
+      provider: method,
+      providerSubject,
+      now,
+    });
+    if (!kept) throw new EmailReservedError();
     if (ip) {
       await this.ipLog.record({
         entry: { action: 'login', ip, occurredAt: now, actorKind: 'user', actorUserId: account.id },
@@ -102,7 +116,7 @@ export class CompleteLogin {
     return {
       user: { id: account.id, email: account.email, isNew: created },
       next: loginNextStep({ origin, profileCount: profiles.length }),
-      session,
+      session: { token: session.token, expiresAt: session.expiresAt },
     };
   }
 }

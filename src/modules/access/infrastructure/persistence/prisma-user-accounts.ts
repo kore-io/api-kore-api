@@ -5,6 +5,7 @@ import type {
   UserAccount,
   UserAccounts,
 } from '@/modules/access/application/ports/user-accounts.port';
+import { EmailReservedError } from '@/modules/access/domain/account/email-change';
 
 const ACCOUNT_FIELDS = { id: true, email: true, status: true } as const;
 
@@ -18,14 +19,26 @@ export class PrismaUserAccounts implements UserAccounts {
 
   async createOrGet({
     email,
+    now,
   }: {
     email: string;
+    now: Date;
   }): Promise<{ account: UserAccount; created: boolean }> {
     const existing = await this.findByEmail({ email });
     if (existing) return { account: existing, created: false };
     try {
-      const account = await this.prisma.user.create({ data: { email }, select: ACCOUNT_FIELDS });
-      return { account, created: true };
+      return await this.prisma.$transaction(async (tx) => {
+        // A mesma trava por e-mail da troca (Conta RN03): a reserva é conferida e a
+        // conta criada sem uma troca passar no meio.
+        await tx.$queryRaw`SELECT 1 FROM lock_login_email(${email}::citext)`;
+        const found = await tx.user.findUnique({ where: { email }, select: ACCOUNT_FIELDS });
+        if (found) return { account: found, created: false };
+        const [{ reserved }] = await tx.$queryRaw<[{ reserved: boolean }]>`
+          SELECT email_is_reserved(${email}::citext, ${now}::timestamptz, NULL) AS reserved`;
+        if (reserved) throw new EmailReservedError();
+        const account = await tx.user.create({ data: { email }, select: ACCOUNT_FIELDS });
+        return { account, created: true };
+      });
     } catch (error) {
       // Outro login do mesmo e-mail criou a conta entre a leitura e a escrita.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -48,6 +61,29 @@ export class PrismaUserAccounts implements UserAccounts {
     await this.prisma.authIdentity.createMany({
       data: [{ userId, provider, providerSubject }],
       skipDuplicates: true,
+    });
+  }
+
+  async keepLoginIfEmailUnchanged({
+    userId,
+    email,
+    sessionId,
+    provider,
+    providerSubject,
+    now,
+  }: Parameters<UserAccounts['keepLoginIfEmailUnchanged']>[0]): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      // A troca do e-mail (e o Cancelar) pega a mesma trava: ou valeu antes e
+      // este login a vê, ou espera este login e derruba a sessão dele.
+      await tx.$queryRaw`SELECT 1 FROM lock_login_email(${email}::citext)`;
+      const same = await tx.user.count({ where: { id: userId, email } });
+      if (same > 0) return true;
+      await tx.session.updateMany({
+        where: { id: sessionId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.authIdentity.deleteMany({ where: { userId, provider, providerSubject } });
+      return false;
     });
   }
 

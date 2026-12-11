@@ -46,6 +46,8 @@ export const ALERT_TYPES = [
   'access_email_changed',
   'access_email_locked',
   'access_email_unlocked',
+  'email_change_canceled',
+  'email_change_cancel_blocked',
 ] as const;
 
 const normalizeTerm = (term: string) => term.trim().replace(/\s+/g, ' ');

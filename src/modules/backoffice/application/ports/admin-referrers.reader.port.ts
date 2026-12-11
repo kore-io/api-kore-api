@@ -56,6 +56,14 @@ export interface AdminReferrerListQuery {
 
 /** O cabeçalho do detalhe, igual em todas as abas. */
 export interface AdminReferrerProfile extends AdminReferrerRow {
+  userId: string;
+  /** O Dialog da troca do e-mail pela pessoa indicadora (Conta RN07). */
+  accessEmailChange: {
+    /** Falso sem CPF ou CNPJ cadastrado: não há o que conferir. */
+    taxIdCheck: boolean;
+    lockedUntil: Date | null;
+    adminOnlyUntil: Date | null;
+  };
   createdAt: Date;
   /** O percentual em leitura ("20% · padrão das Configurações"; decisão 75). */
   ratePercent: number;
@@ -140,7 +148,11 @@ export interface AdminReferrerPixKey {
 export interface AdminReferrersReader {
   list(input: AdminReferrerListQuery & { role: StaffRole }): Promise<Page<AdminReferrerRow>>;
   /** Nulo sem o indicador (ou fora dos tipos do lançamento). */
-  profile(input: { referrerId: string; role: StaffRole }): Promise<AdminReferrerProfile | null>;
+  profile(input: {
+    referrerId: string;
+    role: StaffRole;
+    now: Date;
+  }): Promise<AdminReferrerProfile | null>;
   weddings(input: { referrerId: string; page: number }): Promise<Page<AdminWeddingRow>>;
   statement(input: {
     referrerId: string;

@@ -12,6 +12,8 @@ export interface PixKeyRow {
   activeFrom: Date | null;
   replacedAt: Date | null;
   canceledAt: Date | null;
+  /** `email_change`: só vale quando o Cancelar da troca do e-mail vencer (Conta RN04). */
+  activationCause: string | null;
 }
 
 /**
