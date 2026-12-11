@@ -22,6 +22,7 @@ const FOOTER = {
     'Você recebeu este e-mail porque o cadastro de uma chave Pix foi cancelado no casamento de vocês no Kore.',
   holderCanceled:
     'Você recebeu este e-mail porque a mudança do nome ou da cidade da chave Pix foi cancelada no Kore.',
+  pixLikeText: 'Você recebeu este e-mail porque faz parte deste casamento no Kore.',
   systemCanceled:
     'Você recebeu este e-mail porque um pedido sobre a chave Pix dos presentes foi cancelado no Kore.',
 } as const;
@@ -211,6 +212,21 @@ function content(notice: PixKeyNotice): Content {
         ],
         security: 'Se tiver dúvidas sobre o motivo, escreva para suporte@kore.com.br.',
         footer: FOOTER.systemCanceled,
+      };
+    case 'pix_like_text':
+      return {
+        subject: 'Confira um texto do site de vocês',
+        preheader: 'Ele parece ter uma chave Pix.',
+        blocks: [
+          paragraph(
+            `${notice.actorName ?? 'Alguém do casamento'} salvou no site um texto que parece ter uma chave Pix, em: ${notice.sections.join(', ')}.`,
+          ),
+          paragraph('Quem abrir o site vai ver. Confiram se a chave é de vocês.'),
+          ...(notice.siteUrl ? [button('Ver o site', notice.siteUrl)] : []),
+        ],
+        security:
+          'Se vocês não combinaram isso, apaguem o texto e escrevam para suporte@kore.com.br.',
+        footer: FOOTER.pixLikeText,
       };
     case 'change_canceled':
       return {

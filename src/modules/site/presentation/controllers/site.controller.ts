@@ -7,6 +7,7 @@ import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-respons
 import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
 import {
   ActionNotAllowedErrorBody,
+  RecentAccessChangeErrorBody,
   WeddingNotFoundErrorBody,
 } from '@/modules/access/presentation/dto/access-error.dto';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
@@ -28,6 +29,7 @@ import {
 } from '@/modules/site/presentation/dto/site-error.dto';
 import { toHttpError } from '@/modules/site/presentation/errors/site-http-errors';
 import {
+  SiteBasicsResponse,
   SiteEditorResponse,
   SiteSectionResponse,
   SiteSongQuestionResponse,
@@ -81,6 +83,7 @@ export class SiteController {
     ActionNotAllowedErrorBody,
     WeddingNotFoundErrorBody,
     SiteImageNotFoundErrorBody,
+    RecentAccessChangeErrorBody,
   )
   async section(
     @CurrentSession() session: AuthenticatedSession,
@@ -105,6 +108,7 @@ export class SiteController {
         enabled: body.enabled,
         title: body.title,
         content: body.content,
+        pixKeyWarningConfirmed: body.pixKeyWarningConfirmed,
         now: new Date(),
       });
     } catch (error) {
@@ -168,12 +172,13 @@ export class SiteController {
     SitePaymentPendingErrorBody,
     SiteSlugUnavailableErrorBody,
     EndDateOutOfRangeErrorBody,
+    RecentAccessChangeErrorBody,
   )
   async patch(
     @CurrentSession() session: AuthenticatedSession,
     @Param('weddingId') weddingId: string,
     @Body() body: UpdateSiteBody,
-  ): Promise<SiteEditorResponse> {
+  ): Promise<SiteBasicsResponse> {
     try {
       const view = await this.updateBasics.execute({
         userId: session.userId,
@@ -181,7 +186,7 @@ export class SiteController {
         input: body,
         now: new Date(),
       });
-      return SiteEditorResponse.from({ view });
+      return SiteBasicsResponse.from({ view });
     } catch (error) {
       throw toHttpError(error);
     }

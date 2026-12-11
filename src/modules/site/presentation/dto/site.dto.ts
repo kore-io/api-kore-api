@@ -34,6 +34,7 @@ import {
   type SiteSectionType,
 } from '@/modules/site/domain/site-sections';
 import type { SiteEditorView } from '@/modules/site/application/editor/site-editor-view';
+import type { SiteBasicsResult } from '@/modules/site/application/editor/update-site-basics.use-case';
 
 /** Nomes e cidade: sem espaços sobrando (decisão 166). */
 const clean = ({ value }: { value: unknown }): unknown =>
@@ -157,6 +158,16 @@ export class UpdateSiteBody {
   @IsString()
   @MaxCharacters(THANK_YOU_MAX_LENGTH)
   thankYouMessage?: string | null;
+
+  /**
+   * A pessoa viu o aviso "este texto parece ter uma chave Pix" e escolheu
+   * "Salvar assim" (Agradecimento RN11). Vai ao log e avisa os outros donos;
+   * nas 48 h depois da troca do e-mail de acesso, 409 RECENT_ACCESS_CHANGE.
+   */
+  @ApiProperty({ required: false })
+  @OptionalNotNull()
+  @IsBoolean()
+  pixKeyWarningConfirmed?: boolean;
 }
 
 class SitePartnerResponse {
@@ -292,6 +303,23 @@ export class UpdateSiteSectionBody {
   @ApiProperty({ type: 'object', additionalProperties: true })
   @IsObject()
   content: Record<string, unknown>;
+
+  /** "Salvar assim" no aviso de chave Pix (Agradecimento RN11); um aviso só por Salvar. */
+  @ApiProperty({ required: false })
+  @OptionalNotNull()
+  @IsBoolean()
+  pixKeyWarningConfirmed?: boolean;
+}
+
+/** O PATCH …/site: o Editor e o prazo do RSVP apagado pela data nova (RN12). */
+export class SiteBasicsResponse extends SiteEditorResponse {
+  /** `AAAA-MM-DD`: o prazo vencido que a data nova apagou, para o aviso ao casal; nulo = nada apagado. */
+  @ApiProperty({ type: String, nullable: true, example: '2027-02-10' })
+  rsvpDeadlineCleared: string | null;
+
+  static override from({ view }: { view: SiteBasicsResult }): SiteBasicsResponse {
+    return { ...SiteEditorResponse.from({ view }), rsvpDeadlineCleared: view.rsvpDeadlineCleared };
+  }
 }
 
 export { SiteSectionResponse };
