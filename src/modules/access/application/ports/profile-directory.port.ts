@@ -31,6 +31,8 @@ export interface WeddingLifecycle {
   /** Até onde está pago: a faixa do caso B fora de Pagamentos (decisões 293(5) e 296(2)). */
   paidThrough: string | null;
   deletionScheduledFor: string | null;
+  /** A exclusão agendada vem da conta da pessoa dona (`account`) ou do casal (`wedding`). */
+  deletionSource: 'account' | 'wedding' | null;
 }
 
 export interface AccountOverview {

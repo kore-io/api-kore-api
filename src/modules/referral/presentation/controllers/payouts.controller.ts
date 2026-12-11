@@ -1,3 +1,5 @@
+import { AccountDeletionScheduledErrorBody } from '@/modules/access/presentation/dto/account-deletion-error.dto';
+import { FrozenDuringAccountDeletion } from '@/modules/access/presentation/http/decorators/frozen-during-account-deletion.decorator';
 import {
   BadRequestException,
   Body,
@@ -72,9 +74,11 @@ export class PayoutsController {
 
   /** RN04: pedir o repasse de todo o saldo disponível. */
   @Post()
+  @FrozenDuringAccountDeletion()
   @HttpCode(HttpStatus.CREATED)
   @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'UUID (B2-10).' })
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ProfileNotOwnedErrorBody,
     IdempotencyKeyRequiredErrorBody,

@@ -79,6 +79,9 @@ class MyWeddingItemResponse {
    */
   @ApiProperty({ type: EventDayWindowResponse, nullable: true })
   eventDayWindow: EventDayWindowResponse | null;
+  /** A exclusão agendada: a da conta da única pessoa dona (`account`) ou a do casal. */
+  @ApiProperty({ enum: ['account', 'wedding'], nullable: true })
+  deletionSource: 'account' | 'wedding' | null;
 }
 
 const windowOf = (window: MyWeddingItem['eventDayWindow']): EventDayWindowResponse | null =>

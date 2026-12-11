@@ -22,6 +22,11 @@ import { Module } from '@nestjs/common';
 import { AppConfigService } from '@/shared/config/app-config.service';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthenticateSession } from './application/sessions/authenticate-session.use-case';
+import { OWN_ACCOUNT_DELETION } from './application/ports/own-account-deletion.port';
+import { PrismaOwnAccountDeletion } from './infrastructure/persistence/prisma-own-account-deletion';
+import { ACCOUNT_DELETION_STATE } from './application/ports/account-deletion-state.port';
+import { PrismaAccountDeletionState } from './infrastructure/backoffice/prisma-account-deletion-state';
+import { FrozenDuringAccountDeletionGuard } from './presentation/http/guards/frozen-during-account-deletion.guard';
 import { WEDDING_WRITE_STATE } from './application/ports/wedding-write-state.port';
 import { PrismaWeddingWriteState } from './infrastructure/backoffice/prisma-wedding-write-state';
 import { WeddingWriteGuard } from './presentation/http/guards/wedding-write.guard';
@@ -171,6 +176,7 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     // Trocar o próprio e-mail (Conta RN01 a RN06).
     { provide: EMAIL_CHANGE_STORE, useClass: PrismaEmailChangeStore },
     { provide: OWN_EMAIL_CHANGE, useClass: PrismaOwnEmailChange },
+    { provide: OWN_ACCOUNT_DELETION, useClass: PrismaOwnAccountDeletion },
     { provide: EMAIL_CHANGE_MAILER, useClass: OutboxEmailChangeMailer },
     RequestEmailChange,
     ConfirmEmailChange,
@@ -181,6 +187,10 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     // Ver como o casal (Backoffice - acesso RN08): depois da sessão, antes do
     // guard das escritas e da validação.
     { provide: APP_GUARD, useClass: SupportSessionGuard },
+    // As rotas congeladas nos 7 dias da exclusão da conta (Conta RN09): antes do
+    // guard das escritas, para o erro da conta valer também nas rotas do casamento.
+    { provide: APP_GUARD, useClass: FrozenDuringAccountDeletionGuard },
+    { provide: ACCOUNT_DELETION_STATE, useClass: PrismaAccountDeletionState },
     // Depois da sessão, antes da validação (Casamento bloqueado RN02).
     { provide: APP_GUARD, useClass: WeddingWriteGuard },
     { provide: WEDDING_WRITE_STATE, useClass: PrismaWeddingWriteState },

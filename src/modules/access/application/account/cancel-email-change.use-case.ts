@@ -22,7 +22,7 @@ import { DropPixKeyBySystem } from '@/modules/gifts/application/pix-key/drop-pix
 import { IpHasher } from '@/modules/logs/infrastructure/providers/ip-hasher';
 
 export interface CanceledEmailChangeOutcome {
-  /** A exclusão da conta entra no C2; até lá, nunca há uma para cancelar. */
+  /** Uma exclusão pedida depois da troca cai junto (D4; defesa extra). */
   deletionCanceled: boolean;
   pixKeyCanceled: boolean;
 }
@@ -79,7 +79,7 @@ export class CancelEmailChange {
       throw new EmailChangeCancelError(canceled.result);
     }
     return {
-      deletionCanceled: false,
+      deletionCanceled: canceled.deletionCanceled,
       pixKeyCanceled: canceled.weddingKeys.length > 0 || canceled.referrerKeyCanceled,
     };
   }

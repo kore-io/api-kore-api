@@ -1,3 +1,5 @@
+import { AccountDeletionScheduledErrorBody } from '@/modules/access/presentation/dto/account-deletion-error.dto';
+import { FrozenDuringAccountDeletion } from '@/modules/access/presentation/http/decorators/frozen-during-account-deletion.decorator';
 import {
   Body,
   Controller,
@@ -41,8 +43,10 @@ export class AccessInvitationsController {
 
   /** Envia ou reenvia convites de acesso, ou gera o link do casal (RN01 a RN04, RN14 de Convites). */
   @Post()
+  @FrozenDuringAccountDeletion()
   @HttpCode(HttpStatus.CREATED)
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
     WeddingNotFoundErrorBody,

@@ -15,6 +15,23 @@ class MeUserResponse {
   /** A troca do próprio e-mail; nulo para Admin e suporte (Conta RN01). */
   @ApiProperty({ type: () => MeEmailChangeResponse, nullable: true })
   emailChange: MeEmailChangeResponse | null;
+  /** A exclusão pedida, nos 7 dias para desistir (Conta RN09); nulo sem pedido. */
+  @ApiProperty({ type: () => MeDeletionResponse, nullable: true })
+  deletion: MeDeletionResponse | null;
+}
+
+class MeSoleOwnerWeddingResponse {
+  weddingId: string;
+  name: string;
+}
+
+class MeDeletionResponse {
+  @ApiProperty({ format: 'date-time' }) requestedAt: string;
+  /** 00:00 de Brasília do dia em que o acesso sai. */
+  @ApiProperty({ format: 'date-time' }) accessEndsAt: string;
+  /** Os casamentos em que o outro dono saiu ou pediu para sair: o Cancelar a deixa sozinha. */
+  @ApiProperty({ type: [MeSoleOwnerWeddingResponse] })
+  soleOwnerAfterCancel: MeSoleOwnerWeddingResponse[];
 }
 
 class MeEmailChangeResponse {
@@ -43,6 +60,9 @@ class MeLifecycleResponse {
    */
   @ApiProperty({ type: String, nullable: true, example: '2027-02-14' }) paidThrough: string | null;
   @ApiProperty({ type: String, nullable: true }) deletionScheduledFor: string | null;
+  /** Quem pediu a exclusão: a conta da única pessoa dona ou o casal (Conta RN09). */
+  @ApiProperty({ enum: ['account', 'wedding'], nullable: true })
+  deletionSource: 'account' | 'wedding' | null;
 }
 
 class MeMembershipResponse {
@@ -142,6 +162,11 @@ export class MeResponse {
     return {
       user: {
         ...me.user,
+        deletion: me.deletion && {
+          requestedAt: me.deletion.requestedAt.toISOString(),
+          accessEndsAt: me.deletion.accessEndsAt.toISOString(),
+          soleOwnerAfterCancel: me.deletion.soleOwnerAfterCancel,
+        },
         emailChange: me.emailChange && {
           availableAt: me.emailChange.availableAt?.toISOString() ?? null,
           cancelableUntil: me.emailChange.cancelableUntil?.toISOString() ?? null,

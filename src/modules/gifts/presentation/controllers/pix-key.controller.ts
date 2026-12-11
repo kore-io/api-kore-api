@@ -1,3 +1,5 @@
+import { AccountDeletionScheduledErrorBody } from '@/modules/access/presentation/dto/account-deletion-error.dto';
+import { FrozenDuringAccountDeletion } from '@/modules/access/presentation/http/decorators/frozen-during-account-deletion.decorator';
 import {
   Body,
   Controller,
@@ -132,8 +134,10 @@ export class PixKeyController {
    * pediu. A mesma chave da ativa vira mudança de nome ou cidade.
    */
   @Post()
+  @FrozenDuringAccountDeletion()
   @HttpCode(HttpStatus.CREATED)
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
     ReauthRequiredErrorBody,
@@ -159,8 +163,10 @@ export class PixKeyController {
 
   /** RN08: só o nome e a cidade, com a chave ativa; vale na confirmação. */
   @Post('holder')
+  @FrozenDuringAccountDeletion()
   @HttpCode(HttpStatus.CREATED)
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
     ReauthRequiredErrorBody,
@@ -187,8 +193,10 @@ export class PixKeyController {
 
   /** RN07: a confirmação pelo token do e-mail, na sessão de quem pediu. */
   @Post('confirm')
+  @FrozenDuringAccountDeletion()
   @HttpCode(HttpStatus.OK)
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
     WeddingNotFoundErrorBody,

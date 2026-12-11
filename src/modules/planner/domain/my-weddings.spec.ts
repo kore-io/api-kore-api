@@ -22,6 +22,7 @@ const row = (extra: Partial<CollaborationRow> = {}): CollaborationRow => ({
   referralSource: null,
   referrerUserId: null,
   rsvpDeadline: '2026-11-16',
+  deletionSource: null,
   stats: { guestsTotal: 120, confirmed: 60, declined: 11, pending: 49, rsvpPercent: 59 },
   ...extra,
 });

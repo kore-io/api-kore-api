@@ -149,8 +149,10 @@ export class PrismaEmailChangeStore implements EmailChangeStore {
         user_id: string;
         wedding_keys: CanceledWeddingKey[];
         referrer_key_canceled: boolean;
+        deletion_canceled: boolean;
       }[]
-    >`SELECT result, user_id::text AS user_id, wedding_keys, referrer_key_canceled
+    >`SELECT result, user_id::text AS user_id, wedding_keys, referrer_key_canceled,
+             deletion_canceled
       FROM cancel_email_change(${tokenHash}, ${now}::timestamptz, ${alertId}::uuid)`;
     if (row.result !== 'ok') return { result: row.result };
     return {
@@ -158,6 +160,7 @@ export class PrismaEmailChangeStore implements EmailChangeStore {
       userId: row.user_id,
       weddingKeys: row.wedding_keys,
       referrerKeyCanceled: row.referrer_key_canceled,
+      deletionCanceled: row.deletion_canceled,
     };
   }
 

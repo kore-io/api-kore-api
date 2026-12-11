@@ -1,0 +1,153 @@
+import { Injectable } from '@nestjs/common';
+import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
+import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
+import {
+  coupleNames,
+  type InvitationPartner,
+} from '@/modules/access/domain/invitations/invitation-acceptance';
+import type {
+  AccountDeletionAccount,
+  AccountDeletionOwner,
+  AccountDeletionStore,
+  OtherOwnerOfRequester,
+  RequestedAccountDeletion,
+} from '@/modules/billing/application/ports/account-deletion.store.port';
+
+const day = (value: Date) => value.toISOString().slice(0, 10);
+const firstName = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] ?? '';
+
+/** Pela conexão do backoffice: o pedido e a marca só são escritos pelas funções. */
+@Injectable()
+export class PrismaAccountDeletionStore implements AccountDeletionStore {
+  constructor(private readonly transaction: BackofficeTransaction) {}
+
+  account({ userId }: { userId: string }): Promise<AccountDeletionAccount> {
+    return this.db().user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { email: true, name: true, platformRole: true },
+    });
+  }
+
+  async request({
+    id,
+    userId,
+    origin,
+    adminUserId,
+    reason,
+    receivedOn,
+    endsOn,
+    now,
+  }: Parameters<AccountDeletionStore['request']>[0]): Promise<RequestedAccountDeletion> {
+    const [row] = await this.db().$queryRaw<
+      {
+        result: string;
+        request_id: string | null;
+        access_ends_on: Date | null;
+        available_at: Date | null;
+        wedding_ids: string[] | null;
+        other_owners: OtherOwnerOfRequester[] | null;
+      }[]
+    >`SELECT result, request_id::text AS request_id, access_ends_on, available_at,
+             wedding_ids::text[] AS wedding_ids, other_owners
+      FROM request_account_deletion(${id}::uuid, ${userId}::uuid,
+        ${origin}::account_deletion_origin, ${adminUserId}::uuid, ${reason},
+        ${receivedOn}::date, ${endsOn}::date, ${now}::timestamptz)`;
+    switch (row.result) {
+      case 'ok':
+        return {
+          result: 'ok',
+          requestId: row.request_id!,
+          accessEndsOn: day(row.access_ends_on!),
+          weddingIds: row.wedding_ids ?? [],
+          otherOwners: row.other_owners ?? [],
+        };
+      case 'scheduled':
+        return { result: 'scheduled', accessEndsOn: day(row.access_ends_on!) };
+      case 'recent_access_change':
+        return { result: 'recent_access_change', availableAt: row.available_at! };
+      case 'not_allowed':
+        return { result: 'not_allowed' };
+      default:
+        return { result: 'not_found' };
+    }
+  }
+
+  async cancel({
+    userId,
+    now,
+  }: {
+    userId: string;
+    now: Date;
+  }): Promise<{ result: 'ok'; weddingIds: string[] } | { result: 'none' }> {
+    const [row] = await this.db().$queryRaw<{ result: string; wedding_ids: string[] | null }[]>`
+      SELECT result, wedding_ids::text[] AS wedding_ids
+      FROM cancel_account_deletion(${userId}::uuid, ${now}::timestamptz)`;
+    return row.result === 'ok'
+      ? { result: 'ok', weddingIds: row.wedding_ids ?? [] }
+      : { result: 'none' };
+  }
+
+  async pendingPaymentIds({ weddingIds }: { weddingIds: string[] }): Promise<string[]> {
+    if (!weddingIds.length) return [];
+    // Depois dos Weddings (já travados pela função), os Payments em ordem de id.
+    const rows = await this.db().$queryRaw<{ id: string }[]>`
+      SELECT id::text AS id FROM payments
+      WHERE wedding_id = ANY (${weddingIds}::uuid[]) AND status = 'pending'
+      ORDER BY id FOR UPDATE`;
+    return rows.map((row) => row.id);
+  }
+
+  async weddingNames({ weddingIds }: { weddingIds: string[] }): Promise<Map<string, string>> {
+    const partners = await this.db().partner.findMany({
+      where: { weddingId: { in: weddingIds } },
+      orderBy: [{ weddingId: 'asc' }, { slot: 'asc' }],
+      select: { weddingId: true, slot: true, displayName: true, title: true, userId: true },
+    });
+    return new Map(
+      weddingIds.map((weddingId) => [
+        weddingId,
+        coupleNames({
+          partners: partners.filter(
+            (partner) => partner.weddingId === weddingId,
+          ) as InvitationPartner[],
+        }),
+      ]),
+    );
+  }
+
+  async users({ userIds }: { userIds: string[] }): Promise<AccountDeletionOwner[]> {
+    const users = await this.db().user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, email: true, name: true },
+    });
+    return users.map((user) => ({
+      userId: user.id,
+      email: user.email,
+      firstName: firstName(user.name),
+    }));
+  }
+
+  async log({
+    action,
+    userId,
+    data,
+    now,
+  }: Parameters<AccountDeletionStore['log']>[0]): Promise<void> {
+    await this.db().applicationLog.create({
+      data: {
+        id: uuidV7({ now: now.getTime() }),
+        createdAt: now,
+        action,
+        actorKind: 'user',
+        actorUserId: userId,
+        entityType: 'user',
+        entityId: userId,
+        ...(data ? { data } : {}),
+      },
+    });
+  }
+
+  private db() {
+    return this.transaction.client();
+  }
+}

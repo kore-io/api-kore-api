@@ -30,10 +30,12 @@ export class PrismaWeddingDeletionStore implements WeddingDeletionStore {
         timezone: string | null;
         blocked: boolean;
         deletionScheduledFor: Date | null;
+        accountDeletion: boolean;
       }[]
     >`
       SELECT status::text AS status, timezone, blocked_at IS NOT NULL AS blocked,
-             deletion_scheduled_for AS "deletionScheduledFor"
+             deletion_scheduled_for AS "deletionScheduledFor",
+             account_deletion_request_id IS NOT NULL AS "accountDeletion"
       FROM weddings WHERE id = ${weddingId}::uuid AND status <> 'purged' FOR UPDATE`;
     if (!row) return null;
     const partners = await this.db().partner.findMany({
@@ -45,6 +47,7 @@ export class PrismaWeddingDeletionStore implements WeddingDeletionStore {
       timezone: row.timezone,
       blocked: row.blocked,
       deletionScheduledFor: day(row.deletionScheduledFor),
+      accountDeletion: row.accountDeletion,
       weddingName: coupleNames({ partners: partners as InvitationPartner[] }),
     };
   }

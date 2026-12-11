@@ -1,3 +1,6 @@
+import { AllowWhenDeletionScheduled } from '@/modules/access/presentation/http/decorators/allow-when-deletion-scheduled.decorator';
+import { AccountDeletionScheduledErrorBody } from '@/modules/access/presentation/dto/account-deletion-error.dto';
+import { FrozenDuringAccountDeletion } from '@/modules/access/presentation/http/decorators/frozen-during-account-deletion.decorator';
 import {
   BadRequestException,
   Body,
@@ -125,6 +128,7 @@ export class PaymentsController {
    * site muda no pedido; o estorno pela porta vem depois, por job.
    */
   @Post('payments/:paymentId/refund-request')
+  @AllowWhenDeletionScheduled()
   @OwnTransactions()
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiAcceptedResponse({ type: RefundRequestedResponse })
@@ -174,11 +178,13 @@ export class PaymentsController {
    * Abre as próprias transações (RN19: nenhuma chamada à porta dentro delas).
    */
   @Post('payments')
+  @FrozenDuringAccountDeletion()
   @OwnTransactions()
   @HttpCode(HttpStatus.CREATED)
   @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'UUID (B2-10).' })
   @ApiCreatedResponse({ type: PaymentCreatedResponse })
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     IdempotencyKeyRequiredErrorBody,
     InstallmentsOutOfRangeErrorBody,

@@ -36,6 +36,8 @@ export interface CollaborationRow {
   /** O `User` do indicador do casamento, se houver. */
   referrerUserId: string | null;
   rsvpDeadline: string | null;
+  /** A exclusão agendada: a da conta de quem era a única pessoa dona, a do casal, ou nenhuma. */
+  deletionSource: 'account' | 'wedding' | null;
   stats: {
     guestsTotal: number;
     confirmed: number;

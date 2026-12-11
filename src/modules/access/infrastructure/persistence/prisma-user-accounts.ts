@@ -58,9 +58,21 @@ export class PrismaUserAccounts implements UserAccounts {
     provider: 'email' | 'google';
     providerSubject: string;
   }): Promise<void> {
-    await this.prisma.authIdentity.createMany({
-      data: [{ userId, provider, providerSubject }],
-      skipDuplicates: true,
+    // Nos 7 dias da exclusão da conta, entrar continua liberado, mas o login não
+    // grava método novo (Conta RN09). A mesma trava por e-mail do pedido da
+    // exclusão: ou o pedido valeu antes e este login o vê, ou espera este login.
+    await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: userId }, select: { email: true } });
+      if (!user) return;
+      await tx.$queryRaw`SELECT 1 FROM lock_login_email(${user.email}::citext)`;
+      // A função, e não a tabela: o login ainda não tem sessão, e a RLS não mostra o pedido.
+      const [{ open }] = await tx.$queryRaw<{ open: boolean }[]>`
+        SELECT account_deletion_open(${userId}::uuid) AS open`;
+      if (open) return;
+      await tx.authIdentity.createMany({
+        data: [{ userId, provider, providerSubject }],
+        skipDuplicates: true,
+      });
     });
   }
 

@@ -43,6 +43,11 @@ import {
   nextOwnEmailChangeAt,
 } from '@/modules/access/domain/account/email-change';
 import {
+  OWN_ACCOUNT_DELETION,
+  type OwnAccountDeletion,
+} from '@/modules/access/application/ports/own-account-deletion.port';
+import { accessEndsAt } from '@/modules/access/domain/account/account-deletion';
+import {
   OWN_EMAIL_CHANGE,
   type OwnEmailChange,
 } from '@/modules/access/application/ports/own-email-change.port';
@@ -67,6 +72,15 @@ export interface Me extends AccountOverview {
    * trocam pelo app.
    */
   emailChange: { availableAt: Date | null; cancelableUntil: Date | null } | null;
+  /**
+   * A exclusão da conta nos 7 dias (Conta RN09): a faixa "Cancelar a exclusão".
+   * `soleOwnerAfterCancel` lista os casamentos em que o Cancelar a deixa sozinha.
+   */
+  deletion: {
+    requestedAt: Date;
+    accessEndsAt: Date;
+    soleOwnerAfterCancel: { weddingId: string; name: string }[];
+  } | null;
   /** Os acessos de equipe do evento cuja janela não acabou, na ordem em que abrem. */
   eventStaffAccesses: MyEventStaffAccess[];
   activeProfile: ProfileKind | null;
@@ -103,6 +117,7 @@ export class GetMe {
     @Inject(SUPPORT_SESSION_STORE) private readonly support: SupportSessionStore,
     @Inject(OWN_EVENT_STAFF) private readonly eventStaff: OwnEventStaff,
     @Inject(OWN_EMAIL_CHANGE) private readonly emailChanges: OwnEmailChange,
+    @Inject(OWN_ACCOUNT_DELETION) private readonly accountDeletions: OwnAccountDeletion,
   ) {}
 
   async execute({
@@ -130,8 +145,14 @@ export class GetMe {
       user.platformRole === 'none'
         ? await this.emailChanges.latest({ userId: session.userId })
         : null;
+    const deletion = await this.accountDeletions.current({ userId: session.userId });
     return {
       user,
+      deletion: deletion && {
+        requestedAt: deletion.requestedAt,
+        accessEndsAt: accessEndsAt({ endsOn: deletion.accessEndsOn }),
+        soleOwnerAfterCancel: deletion.soleOwnerAfterCancel,
+      },
       emailChange:
         user.platformRole === 'none'
           ? {

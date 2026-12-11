@@ -1566,6 +1566,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/OwnersFullErrorBody"
                     },
                     {
@@ -1607,7 +1610,8 @@
         "summary": "Envia ou reenvia convites de acesso, ou gera o link do casal (RN01 a RN04, RN14 de Convites).",
         "tags": [
           "access-invitations"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/weddings/{weddingId}/access-invitations/{id}": {
@@ -2347,6 +2351,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/AlreadyMemberErrorBody"
                     },
                     {
@@ -2381,7 +2388,8 @@
         "summary": "Convida pelo e-mail (RN03 e RN04).",
         "tags": [
           "event-staff"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/weddings/{weddingId}/event-staff/{id}/resend": {
@@ -2475,6 +2483,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/EventStaffLimitReachedErrorBody"
                     },
                     {
@@ -2503,7 +2514,8 @@
         "summary": "Reenvia o convite com um link novo (RN04).",
         "tags": [
           "event-staff"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/weddings/{weddingId}/event-staff/{id}": {
@@ -2852,7 +2864,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EmailChangeTooSoonErrorBody"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmailChangeTooSoonErrorBody"
+                    }
+                  ]
                 }
               }
             },
@@ -2882,7 +2901,8 @@
         "summary": "Pede o código no endereço novo, com login recente. A resposta é a mesma se o\nendereço já for de outra conta.",
         "tags": [
           "me"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/me/email-change/confirm": {
@@ -2951,7 +2971,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EmailChangeTooSoonErrorBody"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmailChangeTooSoonErrorBody"
+                    }
+                  ]
                 }
               }
             },
@@ -2998,7 +3025,8 @@
         "summary": "Confirma o código: a troca vale, e as outras sessões caem.",
         "tags": [
           "me"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/email-change-cancellations": {
@@ -3307,6 +3335,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/PixKeyChangePendingErrorBody"
                     },
                     {
@@ -3332,7 +3363,8 @@
         "summary": "RN03: cadastrar a primeira chave ou pedir a troca; o link vai por e-mail.",
         "tags": [
           "referral"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/me/referrer/pix-keys/confirm": {
@@ -3407,6 +3439,16 @@
             },
             "description": ""
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
           "410": {
             "content": {
               "application/json": {
@@ -3431,7 +3473,8 @@
         "summary": "RN03: a confirmação pelo token do e-mail; a primeira vale na hora, a troca em 48 h.",
         "tags": [
           "referral"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/me/referrer/pix-keys/{id}": {
@@ -3642,6 +3685,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/PayoutsDisabledErrorBody"
                     },
                     {
@@ -3692,7 +3738,8 @@
         "summary": "RN04: pedir o repasse de todo o saldo disponível.",
         "tags": [
           "referral"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/weddings/{weddingId}/parties/trash": {
@@ -6479,6 +6526,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/WeddingPixKeyPendingErrorBody"
                     },
                     {
@@ -6507,7 +6557,8 @@
         "summary": "RN06 e RN07: a primeira chave ou a troca; o link de 30 minutos vai a quem\npediu. A mesma chave da ativa vira mudança de nome ou cidade.",
         "tags": [
           "gifts"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/weddings/{weddingId}/pix-key/holder": {
@@ -6616,6 +6667,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/WeddingPixKeyPendingErrorBody"
                     },
                     {
@@ -6644,7 +6698,8 @@
         "summary": "RN08: só o nome e a cidade, com a chave ativa; vale na confirmação.",
         "tags": [
           "gifts"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/weddings/{weddingId}/pix-key/confirm": {
@@ -6750,6 +6805,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/WeddingPixKeyLockedErrorBody"
                     },
                     {
@@ -6785,7 +6843,8 @@
         "summary": "RN07: a confirmação pelo token do e-mail, na sessão de quem pediu.",
         "tags": [
           "gifts"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/weddings/{weddingId}/pix-key/{id}": {
@@ -15740,6 +15799,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/NotDraftErrorBody"
                     },
                     {
@@ -15816,7 +15878,8 @@
         "summary": "Pagar (Publicar e pagar RN03): grava o pendente, cobra fora de transação\ne grava o retorno do gateway; o site só vai ao ar na confirmação (RN04).\nAbre as próprias transações (RN19: nenhuma chamada à porta dentro delas).",
         "tags": [
           "billing"
-        ]
+        ],
+        "x-frozen-during-account-deletion": true
       }
     },
     "/v1/weddings/{weddingId}/billing": {
@@ -16112,6 +16175,9 @@
                       "$ref": "#/components/schemas/NoDeletionScheduledErrorBody"
                     },
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
                     }
                   ]
@@ -16134,6 +16200,226 @@
         "summary": "Cancelar a exclusão: qualquer dono, até o expurgo.",
         "tags": [
           "billing"
+        ]
+      }
+    },
+    "/v1/me/deletion-preview": {
+      "get": {
+        "operationId": "MeDeletionController_getPreview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletionPreviewResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletionNotAllowedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "O que sai, o que fica e as travas, com as datas, antes de confirmar.",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/deletion": {
+      "post": {
+        "operationId": "MeDeletionController_request_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountDeletionBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletionRequestedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmailConfirmationMismatchErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReauthRequiredErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccountDeletionNotAllowedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecentAccessChangeErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Pede a exclusão: login recente e o e-mail da conta digitado.",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/deletion/cancel": {
+      "post": {
+        "operationId": "MeDeletionController_cancel_v1",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReauthRequiredErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoAccountDeletionErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Desiste: só o botão, com login recente; entrar de novo não cancela.",
+        "tags": [
+          "me"
         ]
       }
     },
@@ -21445,6 +21731,15 @@
             "type": "string",
             "nullable": true
           },
+          "deletionSource": {
+            "nullable": true,
+            "description": "Quem pediu a exclusão: a conta da única pessoa dona ou o casal (Conta RN09).",
+            "enum": [
+              "account",
+              "wedding"
+            ],
+            "type": "string"
+          },
           "blocked": {
             "type": "boolean",
             "description": "Bloqueado pelo suporte (Casamento bloqueado RN07): a faixa substitui as outras."
@@ -21457,6 +21752,7 @@
           "expiredAt",
           "paidThrough",
           "deletionScheduledFor",
+          "deletionSource",
           "blocked"
         ]
       },
@@ -21712,6 +22008,47 @@
           "cancelableUntil"
         ]
       },
+      "MeSoleOwnerWeddingResponse": {
+        "type": "object",
+        "properties": {
+          "weddingId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "weddingId",
+          "name"
+        ]
+      },
+      "MeDeletionResponse": {
+        "type": "object",
+        "properties": {
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "accessEndsAt": {
+            "type": "string",
+            "description": "00:00 de Brasília do dia em que o acesso sai.",
+            "format": "date-time"
+          },
+          "soleOwnerAfterCancel": {
+            "description": "Os casamentos em que o outro dono saiu ou pediu para sair: o Cancelar a deixa sozinha.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeSoleOwnerWeddingResponse"
+            }
+          }
+        },
+        "required": [
+          "requestedAt",
+          "accessEndsAt",
+          "soleOwnerAfterCancel"
+        ]
+      },
       "MeUserResponse": {
         "type": "object",
         "properties": {
@@ -21737,6 +22074,16 @@
               }
             ]
           },
+          "deletion": {
+            "nullable": true,
+            "description": "A exclusão pedida, nos 7 dias para desistir (Conta RN09); nulo sem pedido.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeDeletionResponse"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -21748,6 +22095,7 @@
           "name",
           "platformRole",
           "emailChange",
+          "deletion",
           "id",
           "email"
         ]
@@ -22838,6 +23186,37 @@
           "weddingId",
           "slug",
           "timezone"
+        ]
+      },
+      "AccountDeletionScheduledErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ACCOUNT_DELETION_SCHEDULED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "accessEndsAt": {
+            "type": "string",
+            "description": "00:00 de Brasília do dia em que o acesso sai.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "accessEndsAt"
         ]
       },
       "OwnersFullErrorBody": {
@@ -33689,6 +34068,15 @@
               }
             ]
           },
+          "deletionSource": {
+            "nullable": true,
+            "description": "A exclusão agendada: a da conta da única pessoa dona (`account`) ou a do casal.",
+            "enum": [
+              "account",
+              "wedding"
+            ],
+            "type": "string"
+          },
           "weddingId": {
             "type": "string"
           },
@@ -33716,6 +34104,7 @@
           "rsvpPercent",
           "origin",
           "eventDayWindow",
+          "deletionSource",
           "weddingId",
           "city",
           "state",
@@ -33865,6 +34254,15 @@
               }
             ]
           },
+          "deletionSource": {
+            "nullable": true,
+            "description": "A exclusão agendada: a da conta da única pessoa dona (`account`) ou a do casal.",
+            "enum": [
+              "account",
+              "wedding"
+            ],
+            "type": "string"
+          },
           "slug": {
             "type": "string",
             "nullable": true
@@ -33931,6 +34329,7 @@
           "rsvpPercent",
           "origin",
           "eventDayWindow",
+          "deletionSource",
           "slug",
           "stats",
           "myMembershipId",
@@ -36009,6 +36408,281 @@
         },
         "required": [
           "lifecycle"
+        ]
+      },
+      "AccountDeletionNotAllowedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              403
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ACCOUNT_DELETION_NOT_ALLOWED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "AccountDeletionPreviewWeddingResponse": {
+        "type": "object",
+        "properties": {
+          "eventDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2027-03-20"
+          },
+          "outcome": {
+            "enum": [
+              "deleted",
+              "kept"
+            ],
+            "type": "string"
+          },
+          "deletionDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2027-03-18"
+          },
+          "weddingId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "\"Ana & Marcos\"."
+          },
+          "ownerless": {
+            "type": "boolean",
+            "description": "Um casamento sem dono que a cerimonialista criou (RN14)."
+          },
+          "otherOwnerRequested": {
+            "type": "boolean",
+            "description": "O outro dono já pediu para excluir a conta dele."
+          }
+        },
+        "required": [
+          "eventDate",
+          "outcome",
+          "deletionDate",
+          "weddingId",
+          "name",
+          "ownerless",
+          "otherOwnerRequested"
+        ]
+      },
+      "AccountDeletionHoldResponse": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "refund_window",
+              "refund_in_progress",
+              "dispute",
+              "wedding_blocked",
+              "payout_processing"
+            ]
+          },
+          "weddingName": {
+            "type": "string",
+            "nullable": true
+          },
+          "until": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "kind",
+          "weddingName",
+          "until"
+        ]
+      },
+      "AccountDeletionRefundOfferResponse": {
+        "type": "object",
+        "properties": {
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "weddingId": {
+            "type": "string"
+          },
+          "weddingName": {
+            "type": "string"
+          },
+          "paymentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "until",
+          "weddingId",
+          "weddingName",
+          "paymentId"
+        ]
+      },
+      "AccountDeletionPayoutResponse": {
+        "type": "object",
+        "properties": {
+          "expectedDate": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "balanceCents": {
+            "type": "number",
+            "description": "Disponível mais aguardando liberação, em centavos."
+          },
+          "pendingCents": {
+            "type": "number"
+          },
+          "hasTaxId": {
+            "type": "boolean"
+          },
+          "hasPixKey": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expectedDate",
+          "balanceCents",
+          "pendingCents",
+          "hasTaxId",
+          "hasPixKey"
+        ]
+      },
+      "AccountDeletionPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "accountDeletionDate": {
+            "type": "string",
+            "description": "AAAA-MM-DD: o dia em que o acesso sai.",
+            "example": "2027-03-18"
+          },
+          "weddings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountDeletionPreviewWeddingResponse"
+            }
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountDeletionHoldResponse"
+            }
+          },
+          "refundOffers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountDeletionRefundOfferResponse"
+            }
+          },
+          "payout": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AccountDeletionPayoutResponse"
+              }
+            ]
+          }
+        },
+        "required": [
+          "accountDeletionDate",
+          "weddings",
+          "holds",
+          "refundOffers",
+          "payout"
+        ]
+      },
+      "EmailConfirmationMismatchErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              400
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "EMAIL_CONFIRMATION_MISMATCH"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "AccountDeletionBody": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "O e-mail da conta, digitado (Conta RN08; 475, A6).",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "AccountDeletionRequestedResponse": {
+        "type": "object",
+        "properties": {
+          "accessEndsAt": {
+            "type": "string",
+            "description": "00:00 de Brasília do dia em que o acesso sai (hoje + 7).",
+            "format": "date-time",
+            "example": "2027-03-18T03:00:00.000Z"
+          }
+        },
+        "required": [
+          "accessEndsAt"
+        ]
+      },
+      "NoAccountDeletionErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "NO_ACCOUNT_DELETION"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
         ]
       },
       "StaffOnlyErrorBody": {

@@ -46,6 +46,7 @@ export type CanceledEmailChange =
       userId: string;
       weddingKeys: CanceledWeddingKey[];
       referrerKeyCanceled: boolean;
+      deletionCanceled: boolean;
     }
   | { result: 'used' | 'expired' | 'unavailable' };
 

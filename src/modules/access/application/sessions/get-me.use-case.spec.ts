@@ -41,7 +41,17 @@ function getMe({
     staffOnlyHistory: jest.fn(),
   };
   const emailChanges = { latest: jest.fn().mockResolvedValue(null) };
-  return new GetMe(users, profiles, config, identities, support, eventStaff, emailChanges);
+  const accountDeletions = { current: jest.fn().mockResolvedValue(null) };
+  return new GetMe(
+    users,
+    profiles,
+    config,
+    identities,
+    support,
+    eventStaff,
+    emailChanges,
+    accountDeletions,
+  );
 }
 
 describe('GetMe (GET /v1/me)', () => {
