@@ -729,6 +729,17 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       );
       const cookie = await openSession({ app, userId: planner.userId });
       const email = (await user(planner.userId)).email!;
+      const before = await db.referrer.findUniqueOrThrow({ where: { userId: planner.userId } });
+      const nameLog = await db.applicationLog.create({
+        data: {
+          action: 'planner.credit_name_changed',
+          actorKind: 'user',
+          actorUserId: planner.userId,
+          entityType: 'referrer',
+          entityId: before.id,
+          data: { from: 'Antiga Assessoria', to: unique },
+        },
+      });
       await ask(cookie, email).expect(200);
       await due(planner.userId);
       await job();
@@ -738,6 +749,10 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       });
       expect(referrer.status).toBe('inactive');
       expect(referrer.planner?.creditName).toBeNull();
+      // O nome também sai do log da troca (484(14)); o log fica.
+      expect(
+        (await db.applicationLog.findUniqueOrThrow({ where: { id: nameLog.id } })).data,
+      ).toEqual({ from: '[excluído]', to: '[excluído]' });
       // O nome nulo só existe com o Referrer inativo (CHECK por gatilho).
       await expect(
         owner.query(`UPDATE referrers SET status = 'active' WHERE id = $1`, [referrer.id]),
@@ -818,6 +833,72 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       expect((await db.applicationLog.findUniqueOrThrow({ where: { id: log.id } })).data).toEqual({
         email: shared,
       });
+    });
+
+    it('RN12 - o outro dono com a conta bloqueada ainda é dono: o casamento fica e o contato passa a ele', async () => {
+      const { ana, marcos, weddingId } = await twoOwners();
+      await ask(ana.cookie, ana.email).expect(200);
+      await db.user.update({ where: { id: marcos.userId }, data: { status: 'blocked' } });
+      await due(ana.userId);
+      await job();
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+      const kept = await wedding(weddingId);
+      expect(kept.status).not.toBe('purged');
+      expect(kept.accountDeletionRequestId).toBeNull();
+      expect(kept.contactEmail).toBe(marcos.email);
+    });
+
+    it('RN11 - só a defesa por linha protege a outra conta que usou o endereço sem troca registrada', async () => {
+      const bia = await signedInUser({ app, name: 'Bia Souza' });
+      const biaWedding = await seedWedding({ db, ownerId: bia.userId });
+      const ursula = await signedInUser({ app, name: 'Úrsula Prado' });
+      const shared = `contato.${randomUUID()}@assessoria.local`;
+      const { ana } = await soleOwnerWedding();
+      // Só a Ana tem troca registrada; a Úrsula ficou com o endereço pelo suporte, sem email_changes.
+      await owner.query(
+        `INSERT INTO email_changes (id, user_id, old_email, new_email, cancel_token_hash,
+                                    changed_at, cancel_expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() - interval '30 days', now() - interval '29 days')`,
+        [uuidV7(), ana.userId, shared, ana.email, randomUUID()],
+      );
+      const staff = await db.eventStaffAccess.create({
+        data: {
+          weddingId: biaWedding.weddingId,
+          email: shared,
+          userId: ursula.userId,
+          status: 'accepted',
+          acceptedAt: new Date(),
+          grantedByUserId: bia.userId,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + DAY),
+        },
+      });
+      const invite = (data: object) =>
+        db.accessInvitation.create({
+          data: {
+            weddingId: biaWedding.weddingId,
+            kind: 'planner',
+            role: 'collaborator',
+            acceptedAt: new Date(),
+            acceptedByUserId: ursula.userId,
+            tokenHash: randomUUID(),
+            invitedByUserId: bia.userId,
+            expiresAt: new Date(Date.now() + DAY),
+            ...data,
+          },
+        });
+      const byAddress = await invite({ email: shared });
+      const forAddress = await invite({ email: ursula.email, acceptedForEmail: shared });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+
+      expect(await db.eventStaffAccess.findUnique({ where: { id: staff.id } })).not.toBeNull();
+      expect(await db.accessInvitation.findUnique({ where: { id: byAddress.id } })).not.toBeNull();
+      expect(
+        await db.accessInvitation.findUniqueOrThrow({ where: { id: forAddress.id } }),
+      ).toMatchObject({ acceptedForEmail: shared });
     });
 
     it('RN13 - o outro dono sai nos 7 dias: o casamento em que ela ficou como última dona sai junto', async () => {

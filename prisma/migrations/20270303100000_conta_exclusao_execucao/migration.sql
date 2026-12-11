@@ -82,7 +82,7 @@ GRANT UPDATE ("revoked_at", "revoked_reason", "updated_at") ON "event_staff_acce
 GRANT SELECT, DELETE ON "access_invitations" TO kore_rls;
 GRANT UPDATE ("email", "accepted_for_email", "revoked_at", "token_encrypted")
   ON "access_invitations" TO kore_rls;
-GRANT SELECT ("id", "data"), UPDATE ("data") ON "application_logs" TO kore_rls;
+GRANT SELECT ("id", "data", "action", "entity_id"), UPDATE ("data") ON "application_logs" TO kore_rls;
 GRANT UPDATE ("credit_name", "phone", "whatsapp", "updated_at") ON "planners" TO kore_rls;
 GRANT SELECT ON "payments", "payouts" TO kore_rls;
 GRANT UPDATE ("hold_kind", "hold_until", "eve_notified_at", "status", "access_removed_at",
@@ -305,7 +305,7 @@ CREATE FUNCTION remove_account_access(p_request uuid, p_now timestamptz, p_today
       AND NOT EXISTS (SELECT 1 FROM public.memberships o
                       JOIN public.users ou ON ou.id = o.user_id
                       WHERE o.wedding_id = w.id AND o.role = 'owner' AND o.removed_at IS NULL
-                        AND o.user_id <> v_user AND ou.status = 'active');
+                        AND o.user_id <> v_user AND ou.status <> 'deleted');
 
     -- Cada vínculo sai pelo caminho de sair do casamento (471(3)): o vínculo, o
     -- pedido de chave Pix que ela fez, o login do noivo e a equipe que convidou.
@@ -335,7 +335,7 @@ CREATE FUNCTION remove_account_access(p_request uuid, p_now timestamptz, p_today
         SELECT u.email, u.id, u.name INTO v_other_email, v_other_user, v_other_name
         FROM public.memberships o JOIN public.users u ON u.id = o.user_id
         WHERE o.wedding_id = v_membership.wedding_id AND o.role = 'owner'
-          AND o.removed_at IS NULL AND o.user_id <> v_user AND u.status = 'active'
+          AND o.removed_at IS NULL AND o.user_id <> v_user AND u.status <> 'deleted'
         ORDER BY o.created_at, o.id LIMIT 1;
         IF v_other_email IS NOT NULL THEN
           UPDATE public.weddings SET contact_email = v_other_email, updated_at = now()
@@ -535,6 +535,11 @@ CREATE FUNCTION tombstone_account(p_request uuid, p_now timestamptz) RETURNS voi
     UPDATE public.application_logs
     SET data = regexp_replace(data::text, v_pattern, '[excluído]', 'gi')::jsonb
     WHERE data IS NOT NULL AND data::text ~* v_pattern;
+    -- O nome da assessoria dela também sai do log da troca (484(14)); o log fica.
+    UPDATE public.application_logs
+    SET data = jsonb_set(jsonb_set(data, '{from}', '"[excluído]"'), '{to}', '"[excluído]"')
+    WHERE action = 'planner.credit_name_changed' AND data ? 'from'
+      AND entity_id = ANY (SELECT id::text FROM public.referrers WHERE user_id = v_user);
     UPDATE public.alerts
     SET data = regexp_replace(data::text, v_pattern, '[excluído]', 'gi')::jsonb
     WHERE data IS NOT NULL AND data::text ~* v_pattern;
