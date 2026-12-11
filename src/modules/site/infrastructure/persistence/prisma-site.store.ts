@@ -50,6 +50,22 @@ export class PrismaSiteStore implements SiteStore {
     }
   }
 
+  async reopenAfterDateChange({
+    weddingId,
+    today,
+    now,
+  }: {
+    weddingId: string;
+    today: string;
+    now: Date;
+  }): Promise<{ clearedRsvpDeadline: string | null } | null> {
+    const [row] = await this.tenant.client().$queryRaw<
+      { result: { clearedRsvpDeadline: string | null } | null }[]
+    >`SELECT reopen_wedding_after_date_change(${weddingId}::uuid, ${today}::date,
+        ${now}::timestamptz) AS result`;
+    return row?.result ?? null;
+  }
+
   async renamePartners({
     weddingId,
     partners,

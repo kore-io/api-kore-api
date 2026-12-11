@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ipFailureLimitProviders } from '@/shared/rate-limit/ip-failure-limit';
 import { SiteImageRateLimitGuard } from '@/shared/rate-limit/user-rate-limit.guard';
 import { AccessModule } from '@/modules/access/access.module';
+import { PixLikeTextModule } from '@/modules/gifts/pix-like-text.module';
 import { AuthorizeSiteImageUpload } from './application/images/authorize-site-image-upload.use-case';
 import { ConfirmSiteImage } from './application/images/confirm-site-image.use-case';
 import { SITE_IMAGE_PROCESSOR } from './application/ports/site-image-processor.port';
@@ -58,7 +59,7 @@ import { SITE_CLOCK, systemSiteClock } from './application/ports/site-clock.port
 
 /** Contexto Site (F2): Editor do site, imagens, site público, prévia e Simule. */
 @Module({
-  imports: [AccessModule],
+  imports: [AccessModule, PixLikeTextModule],
   controllers: [
     SiteImagesController,
     SiteController,
