@@ -636,6 +636,26 @@ describe('Confirmar presença (banco real)', () => {
     expect(response.body).toMatchObject({ error: 'RSVP_CLOSED', reason: 'post_event' });
   });
 
+  it('RN12 (Agradecimento) - data nova no futuro reabre o RSVP: recusado em post_event, aceito depois do PATCH da data', async () => {
+    const { ana, weddingId, slug, moreira } = await scenario();
+    await db.wedding.update({
+      where: { id: weddingId },
+      data: { status: 'post_event', eventDate: new Date(`${day(-3)}T00:00:00Z`) },
+    });
+    const closed = await put(slug, moreira, (await answer(slug, moreira)).body).expect(409);
+    expect(closed.body).toMatchObject({ error: 'RSVP_CLOSED', reason: 'post_event' });
+
+    await http()
+      .patch(`/v1/weddings/${weddingId}/site`)
+      .set('Cookie', ana.cookie)
+      .set('Origin', APP_ORIGIN)
+      .send({ eventDate: day(10) })
+      .expect(200);
+
+    expect((await form(slug, moreira.cookie)).state).toBe('open');
+    await put(slug, moreira, (await answer(slug, moreira)).body).expect(200);
+  });
+
   it('RN10 - teto por grupo: com 50 gravações hoje, a próxima com mudança recebe RSVP_LIMIT; sem mudança, passa', async () => {
     const { weddingId, slug, moreira } = await scenario();
     const { body } = await answer(slug, moreira);

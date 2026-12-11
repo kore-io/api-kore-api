@@ -15,14 +15,15 @@ import { PixKeyNotices } from './pix-key-notices.service';
 export type PixLikeTextField =
   'thank_you' | 'story' | 'countdown' | 'ceremony' | 'lodging' | 'dress_code' | 'faq' | 'gifts';
 
-const SECTION_NAMES: Record<PixLikeTextField, string> = {
+/** Os nomes do Editor (`site.sections.names`), os que a pessoa procura ao receber o aviso. */
+export const SECTION_NAMES: Record<PixLikeTextField, string> = {
   thank_you: 'Agradecimento',
   story: 'Nossa história',
   countdown: 'Contagem regressiva',
-  ceremony: 'Cerimônia e recepção',
-  lodging: 'Hospedagem',
-  dress_code: 'Traje',
-  faq: 'Perguntas frequentes',
+  ceremony: 'Cerimônia & Recepção',
+  lodging: 'Hospedagem e transporte',
+  dress_code: 'Dress code',
+  faq: 'FAQ',
   gifts: 'Presentes',
 };
 
