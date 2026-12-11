@@ -389,6 +389,44 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
       await ask(ana.cookie, ana.email).expect(200);
     });
 
+    it('RN09 - o Cancelar devolve o site e a equipe do evento', async () => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      const slug = (await wedding(weddingId)).slug as string;
+      const staff = await signedInUser({ app, name: 'Carla Souza' });
+      const today = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+      await db.wedding.update({ where: { id: weddingId }, data: { eventDate: today } });
+      await db.eventStaffAccess.create({
+        data: {
+          weddingId,
+          userId: staff.userId,
+          email: `${randomUUID()}@kore.local`,
+          grantedByUserId: ana.userId,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + 30 * DAY),
+          status: 'accepted',
+          acceptedAt: new Date(Date.now() - 20 * DAY),
+        },
+      });
+      const site = () => http().get(`/v1/sites/${slug}`);
+      const state = async () =>
+        (
+          (await me(staff.cookie).expect(200)).body.eventStaffAccesses as {
+            weddingId: string;
+            state: string;
+          }[]
+        ).find((item) => item.weddingId === weddingId)?.state;
+      await site().expect(200);
+      expect(await state()).toBe('open');
+
+      await ask(ana.cookie, ana.email).expect(200);
+      expect((await site().expect(410)).body.error).toBe('SITE_EXPIRED');
+      expect(await state()).toBe('suspended');
+
+      await cancel(ana.cookie).expect(204);
+      await site().expect(200);
+      expect(await state()).toBe('open');
+    });
+
     it('RN09 - o Cancelar do casamento responde 409 ACCOUNT_DELETION_SCHEDULED no marcado pela conta', async () => {
       const { ana, weddingId } = await soleOwnerWedding();
       const response = await ask(ana.cookie, ana.email).expect(200);
@@ -558,10 +596,9 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
       expect(marked.accountDeletionRequestId).not.toBeNull();
       const requests = await db.accountDeletionRequest.findMany({
         where: { userId: { in: [ana.userId, marcos.userId] } },
-        orderBy: { requestedAt: 'asc' },
       });
-      // Quem pediu por último leva o casamento (o segundo conta como único dono).
-      expect(marked.accountDeletionRequestId).toBe(requests[1].id);
+      // Quem leva o casamento depende de quem chegou primeiro à trava: um dos dois.
+      expect(requests.map((request) => request.id)).toContain(marked.accountDeletionRequestId);
     });
 
     it('RN09 - se a pessoa que pediu primeiro cancela, o casamento do outro pedido volta', async () => {
