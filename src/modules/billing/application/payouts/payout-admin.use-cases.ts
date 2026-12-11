@@ -14,6 +14,7 @@ import { PLANNER_COMMISSIONS_PATH } from '@/modules/notifications/application/rs
 import { payoutRejectedEmail } from '@/modules/billing/infrastructure/mail/templates/payout.email';
 import {
   PAYOUT_ADMIN_STORE,
+  type ClosingCheckRow,
   type PayoutAdminStore,
   type PayoutQueueRow,
   type PayoutQueueTab,
@@ -38,12 +39,19 @@ export class ListPayoutQueue {
     tab,
     referrerId,
     page,
+    now,
   }: {
     tab: PayoutQueueTab;
     referrerId?: string;
     page: number;
-  }): Promise<{ items: PayoutQueueRow[]; total: number; pageSize: number }> {
-    return this.transaction.run(() => this.store.queue({ tab, referrerId, page }));
+    now: Date;
+  }): Promise<{
+    items: PayoutQueueRow[];
+    total: number;
+    pageSize: number;
+    closingChecks: ClosingCheckRow[];
+  }> {
+    return this.transaction.run(() => this.store.queue({ tab, referrerId, page, now }));
   }
 }
 
@@ -83,16 +91,19 @@ export class RejectPayout {
       if (outcome.result === 'conflict')
         throw new PayoutStatusConflictError(outcome.status, 'requested');
       const recipient = await this.ledger.recipient({ userId: outcome.referrerUserId });
-      this.transaction.schedule(() =>
-        this.outbox.enqueue({
-          message: payoutRejectedEmail({
-            to: recipient.email,
-            firstName: recipient.firstName,
-            url: `${this.appUrl}${PLANNER_COMMISSIONS_PATH}`,
+      const to = recipient.email;
+      // Conta em lápide sem e-mail guardado: a recusa vale, só o aviso não sai.
+      if (to)
+        this.transaction.schedule(() =>
+          this.outbox.enqueue({
+            message: payoutRejectedEmail({
+              to,
+              firstName: recipient.firstName,
+              url: `${this.appUrl}${PLANNER_COMMISSIONS_PATH}`,
+            }),
+            priority: 'default',
           }),
-          priority: 'default',
-        }),
-      );
+        );
     });
   }
 }

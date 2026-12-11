@@ -65,6 +65,16 @@ export class ReferrerTaxIdInUseError extends Error {
   override name = 'ReferrerTaxIdInUseError';
 }
 
+/** 409 NOT_CLOSING: a conta não está em encerramento (Conta RN15). */
+export class NotClosingError extends Error {
+  override name = 'NotClosingError';
+}
+
+/** 409 PAYOUT_OPEN: há repasse aberto; a chave não troca por baixo dele (Conta RN15). */
+export class ClosingPayoutOpenError extends Error {
+  override name = 'ClosingPayoutOpenError';
+}
+
 export class InvalidReferrerTaxIdError extends Error {
   override name = 'InvalidReferrerTaxIdError';
 }

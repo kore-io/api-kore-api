@@ -97,6 +97,7 @@ export class ExecuteAccountDeletions {
             firstName: target.firstName,
             accessEndsOn: target.accessEndsOn,
           },
+          now,
         }),
       );
       return true;
@@ -119,6 +120,8 @@ export class ExecuteAccountDeletions {
       const removed = await this.store.removeAccess({ requestId, now, today });
       if (removed.result !== 'ok') return false;
       const { userId } = removed;
+      // Antes da lápide: o e-mail que o repasse de encerramento ainda vai usar (RN15).
+      if (removed.email) await this.store.keepClosingEmail({ userId, email: removed.email });
 
       for (const left of removed.leftWeddings)
         await this.store.log({
@@ -243,6 +246,7 @@ export class ExecuteAccountDeletions {
                   until: strongest.until?.toISOString().slice(0, 10) ?? null,
                 },
               },
+              now,
             }),
           );
         return 'waiting';

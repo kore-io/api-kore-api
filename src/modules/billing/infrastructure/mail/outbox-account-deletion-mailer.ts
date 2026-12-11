@@ -47,16 +47,22 @@ export class OutboxAccountDeletionMailer implements AccountDeletionMailer {
     });
   }
 
-  eve({ notice }: { notice: AccountDeletionEveNotice }): Promise<void> {
+  eve({ notice, now }: { notice: AccountDeletionEveNotice; now: Date }): Promise<void> {
     return this.outbox.enqueue({
-      message: accountDeletionEveEmail({ notice, url: this.url() }),
+      message: accountDeletionEveEmail({ notice, url: this.url(), now }),
       priority: 'default',
     });
   }
 
-  accessEnded({ notice }: { notice: AccountDeletionAccessEndedNotice }): Promise<void> {
+  accessEnded({
+    notice,
+    now,
+  }: {
+    notice: AccountDeletionAccessEndedNotice;
+    now: Date;
+  }): Promise<void> {
     return this.outbox.enqueue({
-      message: accountDeletionAccessEndedEmail({ notice }),
+      message: accountDeletionAccessEndedEmail({ notice, now }),
       priority: 'default',
     });
   }

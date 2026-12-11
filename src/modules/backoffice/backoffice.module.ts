@@ -18,6 +18,9 @@ import { ADMIN_SETTINGS_STORE } from './application/ports/admin-settings.store.p
 import { ADMIN_WEDDINGS_READER } from './application/ports/admin-weddings.reader.port';
 import { GUEST_ERASURE } from './application/ports/guest-erasure.port';
 import { REFERRER_ADMIN_STORE } from './application/ports/referrer-admin.store.port';
+import { CLOSING_PIX_KEY_STORE } from './application/ports/closing-pix-key.store.port';
+import { SetClosingPixKey } from './application/set-closing-pix-key.use-case';
+import { PrismaClosingPixKeyStore } from './infrastructure/backoffice/prisma-closing-pix-key.store';
 import { REFERRER_REASSIGNMENT } from './application/ports/referrer-reassignment.port';
 import { STAFF_DIRECTORY } from './application/ports/staff-directory.port';
 import { ReassignReferrer } from './application/reassign-referrer.use-case';
@@ -74,6 +77,8 @@ import { GiftsModule } from '@/modules/gifts/gifts.module';
     { provide: ADMIN_PAYMENTS_READER, useClass: PrismaAdminPaymentsReader },
     AdminPayments,
     { provide: REFERRER_ADMIN_STORE, useClass: PrismaReferrerAdminStore },
+    { provide: CLOSING_PIX_KEY_STORE, useClass: PrismaClosingPixKeyStore },
+    SetClosingPixKey,
     ReferrerAdminActions,
     { provide: REFERRER_REASSIGNMENT, useClass: PrismaReferrerReassignment },
     ReassignReferrer,

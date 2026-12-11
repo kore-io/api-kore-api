@@ -246,6 +246,20 @@ export class ReferrerNotFoundErrorBody {
   @ApiProperty() message: string;
 }
 
+export class NotClosingErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['NOT_CLOSING'] }) error: 'NOT_CLOSING';
+  @ApiProperty() message: string;
+}
+
+export class ClosingPayoutOpenErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['PAYOUT_OPEN'] }) error: 'PAYOUT_OPEN';
+  @ApiProperty() message: string;
+}
+
 export class CommissionNotFoundErrorBody {
   static readonly status = 404;
   @ApiProperty({ enum: [404] }) statusCode: 404;

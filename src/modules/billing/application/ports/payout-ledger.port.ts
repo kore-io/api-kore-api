@@ -9,6 +9,8 @@ export interface LockedPayout {
   referrerId: string;
   referrerUserId: string;
   referrerStatus: 'active' | 'blocked' | 'inactive';
+  /** O repasse de encerramento da conta excluída (Conta RN15): o indicador está inativo. */
+  isClosing: boolean;
   /** Uma troca da chave confirmada que ainda não vale. */
   pixKeyChangePending: boolean;
   /** A soma das comissões não estornadas e dos ajustes do repasse. */
@@ -66,8 +68,14 @@ export interface PayoutLedger {
   processingPayoutIds(input: { payoutId?: string }): Promise<string[]>;
   /** O repasse da referência externa (o webhook do Pix de saída). */
   payoutIdByReference(input: { externalRef: string }): Promise<string | null>;
-  /** Para os e-mails: o e-mail e o primeiro nome de quem indicou. */
-  recipient(input: { userId: string }): Promise<{ email: string; firstName: string | null }>;
+  /**
+   * Para os e-mails: o e-mail e o primeiro nome de quem indicou. Com a conta em lápide, o
+   * e-mail é o guardado cifrado para o encerramento (Conta RN15); sem ele, nulo, e o aviso não
+   * sai (o Pix e o repasse já pagos nunca dependem do e-mail).
+   */
+  recipient(input: { userId: string }): Promise<{ email: string | null; firstName: string | null }>;
+  /** O repasse de encerramento pago: o e-mail cifrado do indicador deixa de ser guardado. */
+  clearClosingEmail(input: { payoutId: string }): Promise<void>;
 }
 
 export const PAYOUT_LEDGER = Symbol('PayoutLedger');

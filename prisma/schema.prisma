@@ -557,8 +557,15 @@ model Referrer {
   // porta TaxIdHasher, único entre os indicadores.
   taxIdType               TaxIdType?     @map("tax_id_type")
   taxIdEncrypted          String?        @map("tax_id_encrypted")
-  taxIdHash               String?        @unique(map: "uq_referrers_tax_id_hash") @map("tax_id_hash")
+  // Único só entre os não inativos: o índice parcial `uq_referrers_tax_id_hash` fica na
+  // migration (Conta RN16); o hash de quem saiu guarda o prazo fiscal sem barrar o recadastro.
+  taxIdHash               String?        @map("tax_id_hash")
   taxIdHashVersion        Int?           @map("tax_id_hash_version") @db.SmallInt
+  // O e-mail de quem saiu, cifrado, só para avisar do repasse de encerramento (Conta RN15);
+  // apagado quando o repasse de encerramento é pago.
+  closingEmailEncrypted   String?        @map("closing_email_encrypted")
+  // Desde quando o encerramento espera o Admin (conferência ou chave); base do alerta de 30 dias.
+  closingHeldSince        DateTime?      @map("closing_held_since") @db.Timestamptz(3)
 
   user                  User                   @relation("ReferrerUser", fields: [userId], references: [id])
   createdByAdmin        User?                  @relation("ReferrerCreatedByAdmin", fields: [createdByAdminUserId], references: [id])
@@ -1650,6 +1657,8 @@ model Payout {
   gatewayTransferId String?           @map("gateway_transfer_id")
   /// Retido pelo Cancelar da troca do e-mail: não volta sozinho (Conta RN03).
   manualHold        Boolean           @default(false) @map("manual_hold")
+  /// O repasse de encerramento da conta excluída: sem o mínimo e sem os 30 dias (Conta RN15).
+  isClosing         Boolean           @default(false) @map("is_closing")
   idempotencyKey    String            @map("idempotency_key") @db.Uuid
   requestedAt       DateTime          @map("requested_at") @db.Timestamptz(3)
   processingAt      DateTime?         @map("processing_at") @db.Timestamptz(3)
@@ -1756,6 +1765,11 @@ enum AlertType {
   email_change_cancel_blocked
   // Conta RN12: o casamento ficou sem e-mail de contato e tem dinheiro pendente.
   wedding_contact_missing
+  // Conta RN15 e RN16: o repasse de encerramento e o recadastro com o documento de quem saiu.
+  referrer_possible_return
+  closing_adjustment_written_off
+  closing_payout_check
+  closing_payout_stalled
 
   @@map("alert_type")
 }

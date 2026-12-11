@@ -56,6 +56,28 @@ export interface AdminReferrerListQuery {
   page: number;
 }
 
+/** O repasse de encerramento de quem saiu (Conta RN15; contrato 484 v2 g). */
+export interface AdminReferrerClosing {
+  state: 'waiting_commissions' | 'checking' | 'no_pix_key' | 'created' | 'paid';
+  /** Só em `checking`: por que a rotina não criou o repasse. */
+  reason: 'open_payout' | 'recent_pix_key' | null;
+  balanceCents: number;
+  since: Date;
+  /** Parado há 30 dias (L3): desde quando; nulo antes disso. */
+  stalledSince: Date | null;
+}
+
+/** As conferências do encerramento que ainda não têm repasse para listar (aba Repasses). */
+export interface AdminClosingCheck {
+  referrerId: string;
+  /** Nulo na conta excluída (a lápide apaga o nome). */
+  name: string | null;
+  state: 'checking' | 'no_pix_key';
+  reason: 'open_payout' | 'recent_pix_key' | null;
+  balanceCents: number;
+  since: Date;
+}
+
 /** O cabeçalho do detalhe, igual em todas as abas. */
 export interface AdminReferrerProfile extends AdminReferrerRow {
   userId: string;
@@ -74,6 +96,8 @@ export interface AdminReferrerProfile extends AdminReferrerRow {
   taxIdEncrypted: string | null;
   /** A chave Pix vigente, mascarada; só para o Admin (decisão 69). */
   pixKeyMasked?: string | null;
+  /** O encerramento de quem saiu; nulo se a conta não está em encerramento. Só para o Admin. */
+  closing?: AdminReferrerClosing | null;
   block: {
     blockedAt: Date;
     blockedBy: { userId: string; name: string | null } | null;

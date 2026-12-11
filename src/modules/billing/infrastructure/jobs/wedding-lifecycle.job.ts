@@ -4,6 +4,7 @@ import type { Queue } from 'bullmq';
 import { upsertDailyScheduler } from '@/shared/jobs/daily-scheduler';
 import { AdvanceWeddingLifecycle } from '@/modules/billing/application/wedding-lifecycle/advance-wedding-lifecycle.use-case';
 import { PurgeRetainedWeddings } from '@/modules/billing/application/wedding-lifecycle/purge-retained-weddings.use-case';
+import { CreateClosingPayouts } from '@/modules/billing/application/payouts/create-closing-payouts.use-case';
 import { ReleaseCommissions } from '@/modules/billing/application/payouts/release-commissions.use-case';
 
 export const WEDDING_LIFECYCLE_QUEUE = 'wedding-lifecycle';
@@ -24,6 +25,7 @@ export class WeddingLifecycleProcessor extends WorkerHost {
   constructor(
     private readonly advance: AdvanceWeddingLifecycle,
     private readonly commissions: ReleaseCommissions,
+    private readonly closing: CreateClosingPayouts,
     private readonly retention: PurgeRetainedWeddings,
   ) {
     super();
@@ -35,6 +37,16 @@ export class WeddingLifecycleProcessor extends WorkerHost {
     // A liberação das comissões na mesma rodada diária (Comissões RN02).
     const { released } = await this.commissions.execute({ now });
     if (released > 0) logger.log(`Comissões liberadas: ${released}.`);
+    // O repasse de encerramento de quem saiu, com as comissões já liberadas (Conta RN15).
+    const closing = await this.closing.execute({ now });
+    if (
+      closing.created + closing.writtenOff + closing.checking + closing.noPixKey + closing.failed >
+      0
+    )
+      logger.log(
+        `Encerramento: ${closing.created} repasses, ${closing.writtenOff} baixas, ` +
+          `${closing.checking} em conferência, ${closing.noPixKey} sem chave, ${closing.failed} falhas.`,
+      );
     // Depois das passagens: o expirado de hoje já tem o purgeAt.
     const purge = await this.retention.execute({ now });
     logger.log(

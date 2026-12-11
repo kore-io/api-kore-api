@@ -45,7 +45,12 @@ export interface AccountOverview {
   profiles: ProfileKind[];
   /** Com perfil de cerimonialista: a assessoria e quantos casamentos (decisão 174). */
   planner: { organization: string; weddingsCount: number } | null;
-  referrer: { kind: 'planner' | 'seller'; referralCode: string } | null;
+  /** `balanceCents`: o saldo guardado, só do vendedor (484(7)); nulo na cerimonialista. */
+  referrer: {
+    kind: 'planner' | 'seller';
+    referralCode: string;
+    balanceCents: number | null;
+  } | null;
 }
 
 /** Perfis da pessoa (RN14 de Login): casal, cerimonialista ou vendedor. */

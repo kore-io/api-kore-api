@@ -18018,6 +18018,144 @@
         ]
       }
     },
+    "/v1/admin/referrers/{id}/closing-pix-key": {
+      "post": {
+        "operationId": "AdminReferrersController_setClosingPixKey_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosingPixKeyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosingPixKeyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaffOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReauthRequiredErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferrerNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotClosingErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ClosingPayoutOpenErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChecksRequiredErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChecksFailedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Cadastrar a chave do saldo guardado de quem saiu (Conta RN15; 484(4)): o Admin confere o\nCPF ou CNPJ informado com o do cadastro; a rotina cria o repasse de encerramento.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/admin/referrers/{id}/adjustments": {
       "post": {
         "operationId": "AdminReferrersController_adjust_v1",
@@ -21871,12 +22009,18 @@
             ],
             "type": "string"
           },
+          "balanceCents": {
+            "type": "number",
+            "nullable": true,
+            "description": "O saldo guardado (disponível + aguardando + ajustes), em centavos, só no vendedor: a tela de\nexcluir a conta mostra o valor e o caminho do privacidade@ (Conta RN08; 484(7))."
+          },
           "referralCode": {
             "type": "string"
           }
         },
         "required": [
           "kind",
+          "balanceCents",
           "referralCode"
         ]
       },
@@ -38039,6 +38183,106 @@
           "taxIdMasked"
         ]
       },
+      "NotClosingErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "NOT_CLOSING"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "ClosingPayoutOpenErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "PAYOUT_OPEN"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "ClosingPixKeyBody": {
+        "type": "object",
+        "properties": {
+          "keyType": {
+            "enum": [
+              "cpf",
+              "cnpj",
+              "email",
+              "phone",
+              "random"
+            ],
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 100,
+            "example": "juliana@pradoassessoria.com.br"
+          },
+          "taxId": {
+            "type": "string",
+            "maxLength": 20,
+            "example": "529.982.247-25",
+            "description": "Conferido com o documento do cadastro."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "keyType",
+          "key",
+          "taxId",
+          "reason"
+        ]
+      },
+      "ClosingPixKeyResponse": {
+        "type": "object",
+        "properties": {
+          "pixKeyMasked": {
+            "type": "string",
+            "description": "\"jul***@pradoassessoria.com.br\"",
+            "example": "jul***@pradoassessoria.com.br"
+          }
+        },
+        "required": [
+          "pixKeyMasked"
+        ]
+      },
       "AdjustmentBody": {
         "type": "object",
         "properties": {
@@ -38364,6 +38608,10 @@
             "type": "string",
             "nullable": true
           },
+          "closing": {
+            "type": "boolean",
+            "description": "O repasse de encerramento, criado pela API para a conta excluída (Conta RN15; C17)."
+          },
           "amountCents": {
             "type": "number"
           },
@@ -38392,9 +38640,54 @@
           "paidAt",
           "rejectedAt",
           "rejectReason",
+          "closing",
           "amountCents",
           "pixKeyMasked",
           "canRetry"
+        ]
+      },
+      "AdminClosingCheckResponse": {
+        "type": "object",
+        "properties": {
+          "referrerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo na conta excluída."
+          },
+          "state": {
+            "enum": [
+              "checking",
+              "no_pix_key"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "nullable": true,
+            "enum": [
+              "open_payout",
+              "recent_pix_key"
+            ],
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "balanceCents": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "referrerId",
+          "name",
+          "state",
+          "reason",
+          "since",
+          "balanceCents"
         ]
       },
       "AdminPayoutsResponse": {
@@ -38404,6 +38697,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AdminPayoutResponse"
+            }
+          },
+          "closingChecks": {
+            "description": "\"Encerramento em conferência\": quem saiu e espera o Admin, em qualquer aba.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminClosingCheckResponse"
             }
           },
           "page": {
@@ -38418,6 +38718,7 @@
         },
         "required": [
           "items",
+          "closingChecks",
           "page",
           "pageSize",
           "total"
@@ -40454,6 +40755,10 @@
               "pix_key_shared",
               "pix_code_flood",
               "pix_key_notice_stuck",
+              "referrer_possible_return",
+              "closing_adjustment_written_off",
+              "closing_payout_check",
+              "closing_payout_stalled",
               "login_abuse",
               "photo_flood",
               "purge_failed",
@@ -40882,6 +41187,51 @@
           "taxIdCheck"
         ]
       },
+      "AdminReferrerClosingResponse": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "waiting_commissions",
+              "checking",
+              "no_pix_key",
+              "created",
+              "paid"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "nullable": true,
+            "description": "Em `checking`: outro repasse aberto ou a chave pedida na janela de uma troca de e-mail.",
+            "enum": [
+              "open_payout",
+              "recent_pix_key"
+            ],
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stalledSince": {
+            "type": "string",
+            "nullable": true,
+            "description": "Parado há 30 dias: desde quando.",
+            "format": "date-time"
+          },
+          "balanceCents": {
+            "type": "number",
+            "description": "O saldo guardado, em centavos."
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "since",
+          "stalledSince",
+          "balanceCents"
+        ]
+      },
       "AdminReferrerBlockedByResponse": {
         "type": "object",
         "properties": {
@@ -41021,6 +41371,16 @@
             "nullable": true,
             "description": "A chave Pix vigente, mascarada; o servidor omite para o suporte (decisão 69).",
             "example": "jul***@prado.com.br"
+          },
+          "closing": {
+            "nullable": true,
+            "description": "O encerramento de quem saiu; nulo se não está em encerramento. Omitido para o suporte.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminReferrerClosingResponse"
+              }
+            ]
           },
           "block": {
             "nullable": true,

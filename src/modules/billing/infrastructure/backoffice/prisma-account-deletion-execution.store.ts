@@ -4,6 +4,7 @@ import {
   OBJECT_STORAGE,
   type ObjectStorage,
 } from '@/shared/storage/application/object-storage.port';
+import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import {
   deleteSiteImageObjects,
@@ -36,6 +37,7 @@ export class PrismaAccountDeletionExecutionStore implements AccountDeletionExecu
   constructor(
     private readonly transaction: BackofficeTransaction,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    @Inject(FIELD_CIPHER) private readonly cipher: FieldCipher,
   ) {}
 
   async dueRequestIds({ today }: { today: string }): Promise<string[]> {
@@ -142,6 +144,16 @@ export class PrismaAccountDeletionExecutionStore implements AccountDeletionExecu
         revokedStaff: row.revoked_staff ?? [],
       };
     return { result: row.result === 'not_found' ? 'not_found' : 'not_due' };
+  }
+
+  async keepClosingEmail({ userId, email }: { userId: string; email: string }): Promise<boolean> {
+    const encrypted = await this.cipher.encrypt({
+      plaintext: email,
+      context: { table: 'referrers', column: 'closing_email_encrypted' },
+    });
+    const [row] = await this.db().$queryRaw<{ kept: boolean }[]>`
+      SELECT keep_closing_email(${userId}::uuid, ${encrypted}) AS kept`;
+    return row.kept;
   }
 
   async pixKeyAudience({

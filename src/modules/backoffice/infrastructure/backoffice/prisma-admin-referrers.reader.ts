@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
+import type { AdminReferrerClosing } from '@/modules/backoffice/application/ports/admin-referrers.reader.port';
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
 import type {
   AdminReferrerBalances,
@@ -112,6 +113,49 @@ const partnerNames = (first: string | null, second: string | null) =>
     .filter((name) => name.length > 0)
     .join(' & ');
 
+const STALLED_AFTER_MS = 30 * 86_400_000;
+
+/**
+ * O encerramento de quem saiu, pelo estado do banco (a mesma função que a rotina usa). O que
+ * a rotina ainda vai fazer (`ready`, `negative`) aparece como a espera de antes.
+ */
+async function closingOf({
+  db,
+  referrerId,
+  now,
+}: {
+  db: BackofficePrismaService;
+  referrerId: string;
+  now: Date;
+}): Promise<AdminReferrerClosing | null> {
+  const [row] = await db.$queryRaw<
+    {
+      state: string;
+      reason: AdminReferrerClosing['reason'];
+      balance_cents: number;
+      since: Date | null;
+      deactivated_at: Date | null;
+    }[]
+  >`SELECT s.state, s.reason, s.balance_cents, s.since, r.deactivated_at
+    FROM referrer_closing_state(${referrerId}::uuid, ${now}::timestamptz) s
+    JOIN referrers r ON r.id = ${referrerId}::uuid`;
+  if (!row || row.state === 'not_closing' || row.state === 'empty') return null;
+  const state: AdminReferrerClosing['state'] =
+    row.state === 'ready' || row.state === 'negative'
+      ? 'waiting_commissions'
+      : (row.state as AdminReferrerClosing['state']);
+  const since = row.since ?? row.deactivated_at ?? now;
+  const waitsOnAdmin = state === 'checking' || state === 'no_pix_key' || state === 'created';
+  return {
+    state,
+    reason: state === 'checking' ? row.reason : null,
+    balanceCents: row.balance_cents,
+    since,
+    stalledSince:
+      waitsOnAdmin && now.getTime() - since.getTime() >= STALLED_AFTER_MS ? since : null,
+  };
+}
+
 /** Pela conexão do backoffice (decisão 180(5)): fora da RLS por casamento. */
 @Injectable()
 export class PrismaAdminReferrersReader implements AdminReferrersReader {
@@ -209,6 +253,10 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
             select: { keyMasked: true },
           })
         : undefined;
+    const closing =
+      role === 'admin' && row.status === 'inactive'
+        ? await closingOf({ db: this.db, referrerId, now })
+        : null;
     const [openCancel, failures] = await Promise.all([
       this.db.emailChange.findFirst({
         where: { userId: row.user_id, canceledAt: null, cancelExpiresAt: { gt: now } },
@@ -233,7 +281,7 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
       ratePercent: row.rate_percent,
       taxIdType: row.tax_id_type,
       taxIdEncrypted: row.tax_id_encrypted,
-      ...(role === 'admin' ? { pixKeyMasked: pixKey?.keyMasked ?? null } : {}),
+      ...(role === 'admin' ? { pixKeyMasked: pixKey?.keyMasked ?? null, closing } : {}),
       block,
     };
   }

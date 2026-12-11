@@ -72,6 +72,7 @@ export class PrismaProfileDirectory implements ProfileDirectory {
       tx.referrer.findUnique({
         where: { userId },
         select: {
+          id: true,
           kind: true,
           status: true,
           referralCode: true,
@@ -109,7 +110,40 @@ export class PrismaProfileDirectory implements ProfileDirectory {
                 .length,
             }
           : null,
-      referrer: referrer ? { kind: referrer.kind, referralCode: referrer.referralCode } : null,
+      referrer: referrer
+        ? {
+            kind: referrer.kind,
+            referralCode: referrer.referralCode,
+            balanceCents:
+              referrer.kind === 'seller'
+                ? await this.sellerBalanceCents({ tx, referrerId: referrer.id })
+                : null,
+          }
+        : null,
     };
+  }
+
+  /**
+   * O saldo do vendedor (Conta RN08; 484(7)): disponível, aguardando e ajustes, que a tela de
+   * excluir mostra como saldo guardado. O vendedor não tem Dados para receber na /conta.
+   */
+  private async sellerBalanceCents({
+    tx,
+    referrerId,
+  }: {
+    tx: Prisma.TransactionClient;
+    referrerId: string;
+  }): Promise<number> {
+    const [commissions, adjustments] = await Promise.all([
+      tx.commission.aggregate({
+        where: { referrerId, status: { in: ['available', 'pending'] }, payoutId: null },
+        _sum: { amountCents: true },
+      }),
+      tx.commissionAdjustment.aggregate({
+        where: { referrerId, payoutId: null },
+        _sum: { amountCents: true },
+      }),
+    ]);
+    return (commissions._sum.amountCents ?? 0) + (adjustments._sum.amountCents ?? 0);
   }
 }

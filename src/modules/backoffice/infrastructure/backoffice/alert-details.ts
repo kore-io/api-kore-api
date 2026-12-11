@@ -8,6 +8,14 @@ interface AlertRow {
   data: unknown;
 }
 
+/** Conta RN15 e RN16: os alertas do encerramento e do recadastro, da entidade `referrer`. */
+const CLOSING_ALERT_TYPES = [
+  'referrer_possible_return',
+  'closing_adjustment_written_off',
+  'closing_payout_check',
+  'closing_payout_stalled',
+];
+
 const record = (data: unknown): Record<string, unknown> =>
   data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -80,6 +88,8 @@ export async function loadAlertDetails({
     if (row.type === 'manual_adjustment') return uuid(record(row.data).referrerId);
     // Decisão 441(1): o alerta de trocas de chave é do indicador (entityType `referrer`).
     if (row.type === 'pix_key_churn' && row.entityType === 'referrer') return uuid(row.entityId);
+    if (CLOSING_ALERT_TYPES.includes(row.type) && row.entityType === 'referrer')
+      return uuid(row.entityId);
     return null;
   };
   const staffIdOf = (row: AlertRow): string | null => {
@@ -135,6 +145,16 @@ export async function loadAlertDetails({
         case 'access_email_changed':
         case 'access_email_unlocked':
           return { ...record(row.data), byName: nameOfStaff(row) };
+        case 'referrer_possible_return':
+        case 'closing_adjustment_written_off':
+        case 'closing_payout_check':
+        case 'closing_payout_stalled':
+          // O indicador (o novo, no possível retorno); sem o documento, que nunca entra no alerta.
+          return {
+            ...record(row.data),
+            referrerId: referrerIdOf(row),
+            referrerName: nameOfReferrer(row),
+          };
         case 'pix_key_shared':
           // A chave de indicador (`source = referrer`) não tem outro casal.
           return record(row.data).source === 'wedding'
