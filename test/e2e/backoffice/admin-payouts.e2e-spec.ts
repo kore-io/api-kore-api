@@ -414,7 +414,7 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
       where: { action: 'payout.rejected', entityId: person.payoutId, actorUserId: admin.userId },
     });
     const user = await db.user.findUniqueOrThrow({ where: { id: person.userId } });
-    const [email] = await waitForInbox({ to: user.email });
+    const [email] = await waitForInbox({ to: user.email! });
     expect(email.Subject).toBe('Repasse recusado');
     expect(
       (

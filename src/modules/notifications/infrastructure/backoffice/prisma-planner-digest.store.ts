@@ -7,6 +7,7 @@ import type {
   PlannerDigestWedding,
 } from '@/modules/notifications/application/ports/planner-digest-store.port';
 import { partnerNamesOf, recipientRole } from './notification-recipient';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /** O envio cabe na transação (o SMTP aceita em segundos). */
 const SEND_TRANSACTION_TIMEOUT_MS = 30_000;
@@ -136,7 +137,7 @@ export class PrismaPlannerDigestStore implements PlannerDigestStore {
         const frequency = (type: string) =>
           preferences.find((preference) => preference.type === type)?.email ?? 'daily';
         const change = await work({
-          email: user.email,
+          email: activeEmail(user),
           firstName: user.name?.trim().split(/\s+/)[0] || null,
           lastDigestDate: state.last_digest_date,
           rsvpFrequency: frequency('rsvp'),

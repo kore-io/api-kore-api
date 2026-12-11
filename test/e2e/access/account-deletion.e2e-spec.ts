@@ -284,7 +284,7 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
           outcome: 'deleted',
         }),
       ]);
-      await ask(cookie, email).expect(200);
+      await ask(cookie, email!).expect(200);
       expect((await wedding(mine.weddingId)).accountDeletionRequestId).not.toBeNull();
       expect((await wedding(notMine.weddingId)).deletionScheduledFor).toBeNull();
       expect(await siteState(mine.weddingId)).not.toBe('live');
@@ -554,7 +554,7 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
       await db.membership.deleteMany({ where: { weddingId: orphan.weddingId } });
       const cookie = await openSession({ app, userId: planner.userId });
       const email = (await db.user.findUniqueOrThrow({ where: { id: planner.userId } })).email;
-      await ask(cookie, email).expect(200);
+      await ask(cookie, email!).expect(200);
       await db.wedding.update({
         where: { id: orphan.weddingId },
         data: { lastActivityAt: new Date(Date.now() - 400 * DAY) },

@@ -1,0 +1,293 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
+import {
+  OBJECT_STORAGE,
+  type ObjectStorage,
+} from '@/shared/storage/application/object-storage.port';
+import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
+import {
+  deleteSiteImageObjects,
+  purgeWeddingData,
+} from '@/modules/access/infrastructure/backoffice/wedding-purge';
+import { plannerLeftNoticesOf } from '@/modules/access/infrastructure/persistence/planner-left-notices';
+import { pixKeyOwners } from '@/modules/gifts/infrastructure/persistence/pix-key-owners';
+import type {
+  AccountDeletionExecutionStore,
+  AccountDeletionRequestHold,
+  DroppedKey,
+  LeftWedding,
+  LockedTombstone,
+  RemovedAccess,
+  RevokedStaffAccess,
+} from '@/modules/billing/application/ports/account-deletion-execution.store.port';
+import type { AccountDeletionHoldKind } from '@/modules/billing/application/ports/account-deletion-preview.reader.port';
+
+export const WEDDING_PURGED_ACTION = 'wedding.purged';
+
+const day = (value: Date) => value.toISOString().slice(0, 10);
+const firstName = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] ?? '';
+
+/**
+ * Pela conexão do backoffice: o job atravessa as contas, e o que muda passa pelas
+ * funções do banco (a ordem de trava e a RLS das tabelas novas são delas).
+ */
+@Injectable()
+export class PrismaAccountDeletionExecutionStore implements AccountDeletionExecutionStore {
+  constructor(
+    private readonly transaction: BackofficeTransaction,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+  ) {}
+
+  async dueRequestIds({ today }: { today: string }): Promise<string[]> {
+    const rows = await this.transaction.run(
+      (tx) =>
+        tx.$queryRaw<{ id: string }[]>`SELECT account_deletion_due(${today}::date)::text AS id`,
+    );
+    return rows.map((row) => row.id);
+  }
+
+  async eveRequestIds({ today }: { today: string }): Promise<string[]> {
+    const rows = await this.transaction.run(
+      (tx) =>
+        tx.$queryRaw<{ id: string }[]>`SELECT account_deletion_eve_due(${today}::date)::text AS id`,
+    );
+    return rows.map((row) => row.id);
+  }
+
+  async markEve({
+    requestId,
+    now,
+  }: {
+    requestId: string;
+    now: Date;
+  }): Promise<{ email: string; firstName: string; accessEndsOn: string } | null> {
+    const [{ marked }] = await this.db().$queryRaw<{ marked: boolean }[]>`
+      SELECT mark_account_deletion_eve(${requestId}::uuid, ${now}::timestamptz) AS marked`;
+    if (!marked) return null;
+    const request = await this.db().accountDeletionRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      select: { accessEndsOn: true, user: { select: { email: true, name: true } } },
+    });
+    if (!request.user.email) return null;
+    return {
+      email: request.user.email,
+      firstName: firstName(request.user.name),
+      accessEndsOn: day(request.accessEndsOn),
+    };
+  }
+
+  async plannerLeftNotices({
+    requestId,
+  }: {
+    requestId: string;
+  }): Promise<{ weddingId: string; notices: Awaited<ReturnType<typeof plannerLeftNoticesOf>> }[]> {
+    const request = await this.db().accountDeletionRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      select: { userId: true },
+    });
+    const collaborating = await this.db().membership.findMany({
+      where: {
+        userId: request.userId,
+        role: 'collaborator',
+        removedAt: null,
+        // Casamento bloqueado: o e-mail "a cerimonialista saiu" não sai (Bloqueado RN06).
+        wedding: { blockedAt: null },
+      },
+      orderBy: { weddingId: 'asc' },
+      select: { weddingId: true },
+    });
+    const result = [];
+    for (const { weddingId } of collaborating)
+      result.push({
+        weddingId,
+        notices: await plannerLeftNoticesOf({
+          client: this.db(),
+          weddingId,
+          userId: request.userId,
+        }),
+      });
+    return result;
+  }
+
+  async removeAccess({
+    requestId,
+    now,
+    today,
+  }: {
+    requestId: string;
+    now: Date;
+    today: string;
+  }): Promise<RemovedAccess> {
+    const [row] = await this.db().$queryRaw<
+      {
+        result: string;
+        user_id: string | null;
+        email: string | null;
+        name: string | null;
+        left_weddings: LeftWedding[] | null;
+        dropped_keys: DroppedKey[] | null;
+        revoked_staff: RevokedStaffAccess[] | null;
+      }[]
+    >`SELECT result, user_id::text AS user_id, email, name, left_weddings, dropped_keys,
+             revoked_staff
+      FROM remove_account_access(${requestId}::uuid, ${now}::timestamptz, ${today}::date)`;
+    if (row.result === 'ok')
+      return {
+        result: 'ok',
+        userId: row.user_id!,
+        email: row.email,
+        name: row.name,
+        leftWeddings: row.left_weddings ?? [],
+        droppedKeys: row.dropped_keys ?? [],
+        revokedStaff: row.revoked_staff ?? [],
+      };
+    return { result: row.result === 'not_found' ? 'not_found' : 'not_due' };
+  }
+
+  async pixKeyAudience({
+    weddingId,
+  }: {
+    weddingId: string;
+  }): Promise<{ owners: Awaited<ReturnType<typeof pixKeyOwners>>; timezone: string }> {
+    const wedding = await this.db().wedding.findUniqueOrThrow({
+      where: { id: weddingId },
+      select: { timezone: true },
+    });
+    return {
+      owners: await pixKeyOwners({ client: this.db(), weddingId }),
+      timezone: wedding.timezone ?? 'America/Sao_Paulo',
+    };
+  }
+
+  async addPixKeyNotice({
+    notice,
+  }: Parameters<AccountDeletionExecutionStore['addPixKeyNotice']>[0]): Promise<void> {
+    await this.db().pixKeyNotice.createMany({ data: [notice] });
+  }
+
+  async lockTombstone({ requestId }: { requestId: string }): Promise<LockedTombstone> {
+    const [row] = await this.db().$queryRaw<
+      {
+        result: string;
+        user_id: string | null;
+        wedding_ids: string[] | null;
+        email: string | null;
+        name: string | null;
+      }[]
+    >`SELECT result, user_id::text AS user_id, wedding_ids::text[] AS wedding_ids, email, name
+      FROM lock_account_tombstone(${requestId}::uuid)`;
+    if (row.result !== 'ok' || !row.email) return { result: 'not_pending' };
+    return {
+      result: 'ok',
+      userId: row.user_id!,
+      weddingIds: row.wedding_ids ?? [],
+      email: row.email,
+      name: row.name,
+    };
+  }
+
+  async holds({
+    requestId,
+    now,
+  }: {
+    requestId: string;
+    now: Date;
+  }): Promise<AccountDeletionRequestHold[]> {
+    const rows = await this.db().$queryRaw<
+      { kind: AccountDeletionHoldKind; wedding_id: string | null; until: Date | null }[]
+    >`SELECT kind, wedding_id::text AS wedding_id, until
+      FROM account_deletion_request_holds(${requestId}::uuid, ${now}::timestamptz)`;
+    return rows.map((row) => ({ kind: row.kind, weddingId: row.wedding_id, until: row.until }));
+  }
+
+  async setHold({
+    requestId,
+    kind,
+    until,
+  }: {
+    requestId: string;
+    kind: AccountDeletionHoldKind;
+    until: Date | null;
+  }): Promise<boolean> {
+    const [{ first }] = await this.db().$queryRaw<{ first: boolean }[]>`
+      SELECT set_account_deletion_hold(${requestId}::uuid, ${kind}, ${until}::timestamptz) AS first`;
+    return first;
+  }
+
+  async purgeWedding({
+    weddingId,
+    requestId,
+    now,
+  }: {
+    weddingId: string;
+    requestId: string;
+    now: Date;
+  }): Promise<boolean> {
+    const tx = this.db();
+    // Já travado pela função (a ordem única); confere de novo que o casamento é do pedido.
+    const [wedding] = await tx.$queryRaw<{ status: string; request: string | null }[]>`
+      SELECT status::text AS status, account_deletion_request_id::text AS request
+      FROM weddings WHERE id = ${weddingId}::uuid FOR UPDATE`;
+    if (!wedding || wedding.status === 'purged' || wedding.request !== requestId) return false;
+    const imageKeyTokens = await purgeWeddingData({ tx, weddingId, now });
+    // Dentro da transação, com o casamento travado: se o armazenamento falhar, o erro
+    // desfaz o expurgo e a rotina tenta de novo no dia seguinte (como a retenção).
+    await deleteSiteImageObjects({ storage: this.storage, imageKeyTokens });
+    await tx.applicationLog.create({
+      data: {
+        id: uuidV7({ now: now.getTime() }),
+        createdAt: now,
+        action: WEDDING_PURGED_ACTION,
+        actorKind: 'system',
+        weddingId,
+        entityType: 'wedding',
+        entityId: weddingId,
+        data: { reason: 'account_deletion', status: wedding.status },
+      },
+    });
+    return true;
+  }
+
+  async tombstone({ requestId, now }: { requestId: string; now: Date }): Promise<void> {
+    await this.db().$executeRaw`
+      SELECT tombstone_account(${requestId}::uuid, ${now}::timestamptz)`;
+  }
+
+  async log({
+    action,
+    weddingId,
+    entityType,
+    entityId,
+    data,
+    now,
+  }: Parameters<AccountDeletionExecutionStore['log']>[0]): Promise<void> {
+    await this.db().applicationLog.create({
+      data: {
+        id: uuidV7({ now: now.getTime() }),
+        createdAt: now,
+        action,
+        actorKind: 'system',
+        ...(weddingId ? { weddingId } : {}),
+        entityType,
+        entityId,
+        data: data as never,
+      },
+    });
+  }
+
+  async openFailedAlert({ requestId, error }: { requestId: string; error: string }): Promise<void> {
+    // Fora das transações do job (a que falhou foi desfeita): a sua própria.
+    await this.transaction.run(
+      (tx) =>
+        tx.$executeRaw`
+        INSERT INTO alerts (id, type, entity_type, entity_id, data)
+        VALUES (${uuidV7()}::uuid, 'purge_failed'::alert_type, 'account_deletion_request',
+                ${requestId}, ${JSON.stringify({ error })}::jsonb)
+        ON CONFLICT (type, entity_type, entity_id) WHERE status = 'open' DO NOTHING`,
+    );
+  }
+
+  private db() {
+    return this.transaction.client();
+  }
+}

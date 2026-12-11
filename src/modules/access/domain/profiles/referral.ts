@@ -1,6 +1,6 @@
 export type ReferrerKind = 'planner' | 'seller';
 export type ReferrerStatus = 'active' | 'blocked' | 'inactive';
-export type AccountStatus = 'active' | 'blocked';
+export type AccountStatus = 'active' | 'blocked' | 'deleted';
 
 /** O indicador de um link de indicação, como está guardado. */
 export interface ReferrerRecord {

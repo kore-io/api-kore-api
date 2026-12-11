@@ -77,12 +77,15 @@ model User {
   id                        String       @id @default(uuid(7)) @db.Uuid
   createdAt                 DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
-  email                     String       @unique(map: "uq_users_email") @db.Citext
+  // Nulo só na lápide da conta excluída (Conta RN11; CHECK chk_users_email_deleted).
+  email                     String?      @unique(map: "uq_users_email") @db.Citext
   // Nulo até a pessoa informar o nome (cadastro do casal ou aceite de convite).
   name                      String?
   avatarKey                 String?      @map("avatar_key")
   platformRole              PlatformRole @default(none) @map("platform_role")
   status                    UserStatus   @default(active)
+  // Quando o acesso saiu, no fim dos 7 dias da exclusão (Conta RN10).
+  deletedAt                 DateTime?    @map("deleted_at") @db.Timestamptz(3)
   lastLoginAt               DateTime?    @map("last_login_at") @db.Timestamptz(3)
   termsVersion              String?      @map("terms_version")
   termsAcceptedAt           DateTime?    @map("terms_accepted_at") @db.Timestamptz(3)
@@ -157,6 +160,8 @@ enum PlatformRole {
 enum UserStatus {
   active
   blocked
+  // O acesso saiu com a exclusão da conta (Conta RN10); sem lápide ainda, o e-mail fica reservado.
+  deleted
 
   @@map("user_status")
 }
@@ -2066,6 +2071,7 @@ enum EventStaffRevokedReason {
   collaborator_left
   became_member
   replaced_by_new_invite
+  account_deleted
 
   @@map("event_staff_revoked_reason")
 }
@@ -2191,6 +2197,12 @@ model AccountDeletionRequest {
   completedAt     DateTime?             @map("completed_at") @db.Timestamptz(3)
   responseDueOn   DateTime?             @map("response_due_on") @db.Date
   answeredAt      DateTime?             @map("answered_at") @db.Timestamptz(3)
+  // O que segura a lápide enquanto dura (Retenção RN06): refund_window, refund_in_progress,
+  // dispute, wedding_blocked ou payout_processing.
+  holdKind        String?               @map("hold_kind")
+  holdUntil       DateTime?             @map("hold_until") @db.Timestamptz(3)
+  // O aviso da véspera já saiu.
+  eveNotifiedAt   DateTime?             @map("eve_notified_at") @db.Timestamptz(3)
 
   user     User      @relation("AccountDeletionUser", fields: [userId], references: [id], onDelete: Cascade)
   admin    User?     @relation("AccountDeletionAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)

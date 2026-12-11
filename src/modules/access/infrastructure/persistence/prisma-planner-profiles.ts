@@ -14,6 +14,7 @@ import {
   nextReferralCode,
   referralCodeBase,
 } from '@/modules/access/domain/invitations/invitation-acceptance';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /**
  * Conflitos seguidos no código antes de desistir. Cada um é outro aceite que
@@ -169,7 +170,7 @@ export class PrismaPlannerProfiles implements PlannerProfiles {
       whatsapp: planner.whatsapp,
       cities: planner.cities,
       creditHidden: planner.creditHiddenAt !== null,
-      user: referrer.user,
+      user: { ...referrer.user, email: activeEmail(referrer.user) },
     };
   }
 

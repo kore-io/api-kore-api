@@ -119,7 +119,7 @@ describe('Conta: trocar o e-mail (Conta RN01 a RN07; banco real)', () => {
     );
   }
   const emailOf = async (userId: string) =>
-    (await db.user.findUniqueOrThrow({ where: { id: userId } })).email;
+    (await db.user.findUniqueOrThrow({ where: { id: userId } })).email!;
   const alertOf = (userId: string, type: 'email_change_canceled' | 'email_change_cancel_blocked') =>
     db.alert.findFirst({ where: { type, entityType: 'user', entityId: userId } });
 

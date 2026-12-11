@@ -174,7 +174,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
           kind: true,
           status: true,
           referralCode: true,
-          user: { select: { name: true, email: true } },
+          user: { select: { name: true, email: true, status: true } },
           planner: { select: { creditName: true } },
         },
       }),
@@ -186,6 +186,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
         kind: referrer.kind,
         name: referrer.planner?.creditName ?? referrer.user.name ?? '',
         email: referrer.user.email,
+        accountDeleted: referrer.user.status === 'deleted',
         referralCode: referrer.referralCode,
         status: referrer.status,
       })),
@@ -249,7 +250,8 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
   }): Promise<{ items: AdminLogActorOption[]; total: number }> {
     const pattern = `%${escapeLike(term)}%`;
     const rows = await this.db.$queryRaw<(AdminLogActorOption & { total: bigint })[]>`
-      SELECT u.id::text AS "userId", u.name, u.email::text AS email, count(*) OVER () AS total
+      SELECT u.id::text AS "userId", u.name, u.email::text AS email, (u.status = 'deleted') AS "accountDeleted",
+             count(*) OVER () AS total
       FROM users u
       WHERE (u.name ILIKE ${pattern} OR u.email::text ILIKE ${pattern})
         AND EXISTS (
@@ -261,7 +263,12 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
       ORDER BY u.name NULLS LAST, u.email, u.id
       LIMIT ${ACTOR_SEARCH_LIMIT}`;
     return {
-      items: rows.map(({ userId, name, email }) => ({ userId, name, email })),
+      items: rows.map(({ userId, name, email, accountDeleted }) => ({
+        userId,
+        name,
+        email,
+        accountDeleted,
+      })),
       total: num(rows[0]?.total),
     };
   }
@@ -294,7 +301,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
     const alertUserIds = [...new Set(rows.flatMap((row) => (row.userId ? [row.userId] : [])))];
     const resolvers = await this.db.user.findMany({
       where: { id: { in: [...resolverIds, ...alertUserIds] } },
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true, email: true, status: true },
     });
     const resolverName = new Map(resolvers.map((user) => [user.id, user.name] as const));
     const userOf = new Map(resolvers.map((user) => [user.id, user] as const));
@@ -313,6 +320,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
           ? {
               name: userOf.get(row.userId)?.name ?? null,
               email: userOf.get(row.userId)?.email ?? null,
+              accountDeleted: userOf.get(row.userId)?.status === 'deleted',
             }
           : null,
         weddingBlocked: details.blocked(row.weddingId),

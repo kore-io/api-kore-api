@@ -120,7 +120,7 @@ describe('Chave Pix do casal: Backoffice e mesma chave num indicador (banco real
     subject = 'Confirme sua chave Pix',
   ) {
     await post('/v1/me/referrer/pix-keys', person.cookie, { keyType: 'email', key }).expect(201);
-    const [latest] = await waitForInbox({ to: person.email, subject });
+    const [latest] = await waitForInbox({ to: person.email!, subject });
     const text = await messageText({ id: latest.ID });
     const token = decodeURIComponent(/confirmar\?token=([\w%-]+)/.exec(text)![1]);
     await post('/v1/me/referrer/pix-keys/confirm', person.cookie, { token }).expect(200);

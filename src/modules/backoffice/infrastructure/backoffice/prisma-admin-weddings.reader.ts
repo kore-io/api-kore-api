@@ -26,6 +26,8 @@ import type {
   Page,
   WeddingOrigin,
 } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
+import { deletionHoldsOf } from '@/modules/access/infrastructure/persistence/wedding-lifecycle';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 export const ADMIN_PAGE_SIZE = 25;
 const LOG_PAGE_SIZE = 50;
@@ -247,7 +249,7 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
         return {
           userId: user.id,
           name: user.name,
-          email: user.email,
+          email: activeEmail(user),
           role: membershipRole,
           accessChangeLockedUntil: until && until > now ? until : null,
           since,
@@ -272,6 +274,10 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
       graceUntil: day(wedding.graceUntil),
       purgeAt: day(wedding.purgeAt),
       deletionScheduledFor: day(wedding.deletionScheduledFor),
+      deletionHold:
+        (
+          await deletionHoldsOf({ client: this.db, weddingIds: [weddingId], now, backoffice: true })
+        ).get(weddingId) ?? null,
       pendingPayment: pending
         ? {
             paymentId: pending.id,

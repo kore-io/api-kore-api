@@ -6,15 +6,23 @@ import type {
   UserAccounts,
 } from '@/modules/access/application/ports/user-accounts.port';
 import { EmailReservedError } from '@/modules/access/domain/account/email-change';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 const ACCOUNT_FIELDS = { id: true, email: true, status: true } as const;
+
+/** Achada pelo e-mail, então o e-mail não é nulo (só a lápide o tem nulo). */
+const toAccount = (row: { id: string; email: string | null; status: UserAccount['status'] }) => ({
+  ...row,
+  email: activeEmail(row),
+});
 
 @Injectable()
 export class PrismaUserAccounts implements UserAccounts {
   constructor(private readonly prisma: PrismaService) {}
 
-  findByEmail({ email }: { email: string }): Promise<UserAccount | null> {
-    return this.prisma.user.findUnique({ where: { email }, select: ACCOUNT_FIELDS });
+  async findByEmail({ email }: { email: string }): Promise<UserAccount | null> {
+    const found = await this.prisma.user.findUnique({ where: { email }, select: ACCOUNT_FIELDS });
+    return found && toAccount(found);
   }
 
   async createOrGet({
@@ -32,12 +40,12 @@ export class PrismaUserAccounts implements UserAccounts {
         // conta criada sem uma troca passar no meio.
         await tx.$queryRaw`SELECT 1 FROM lock_login_email(${email}::citext)`;
         const found = await tx.user.findUnique({ where: { email }, select: ACCOUNT_FIELDS });
-        if (found) return { account: found, created: false };
+        if (found) return { account: toAccount(found), created: false };
         const [{ reserved }] = await tx.$queryRaw<[{ reserved: boolean }]>`
           SELECT email_is_reserved(${email}::citext, ${now}::timestamptz, NULL) AS reserved`;
         if (reserved) throw new EmailReservedError();
         const account = await tx.user.create({ data: { email }, select: ACCOUNT_FIELDS });
-        return { account, created: true };
+        return { account: toAccount(account), created: true };
       });
     } catch (error) {
       // Outro login do mesmo e-mail criou a conta entre a leitura e a escrita.

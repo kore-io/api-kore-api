@@ -247,6 +247,47 @@ describe('RLS e permissões do pedido de exclusão da conta (Conta RN08 e RN09; 
     await as(bruno, async () => expect(await open(bruno)).toBe(false));
   });
 
+  it('RN11 (A1) - a trava sai por função: dono e colaboradora leem, o Ver como lê da sessão, outro casamento não', async () => {
+    const collaborator = (await db.user.create({ data: { email: `${randomUUID()}@kore.local` } }))
+      .id;
+    await db.membership.create({ data: { weddingId, userId: collaborator, role: 'collaborator' } });
+    await owner.query(`UPDATE weddings SET blocked_at = now() WHERE id = $1`, [weddingId]);
+    await owner.query(
+      `UPDATE account_deletion_requests SET status = 'waiting_lock', access_removed_at = now(),
+         hold_kind = 'wedding_blocked' WHERE id = $1`,
+      [marcosRequest],
+    );
+    const hold = async (wedding: string) =>
+      await rows(`SELECT kind, until FROM wedding_account_deletion_hold($1, now())`, [wedding]);
+    try {
+      for (const person of [ana, marcos, collaborator])
+        await as(person, async () =>
+          expect(await hold(weddingId)).toEqual([{ kind: 'wedding_blocked', until: null }]),
+        );
+      // Outro casamento, ou quem não tem vínculo: nada.
+      await as(bruno, async () => expect(await hold(weddingId)).toEqual([]));
+      await as(marcos, async () => expect(await hold(otherWeddingId)).toEqual([]));
+      // A tabela do pedido segue fechada: só a função devolve o motivo.
+      await as(collaborator, async () =>
+        expect(await rows(`SELECT id FROM account_deletion_requests`)).toEqual([]),
+      );
+      // O backoffice lê pela função própria, sem depender do vínculo.
+      const backoffice = await owner.query(
+        `SELECT kind FROM account_deletion_hold_of_wedding($1, now())`,
+        [weddingId],
+      );
+      expect(backoffice.rows).toEqual([{ kind: 'wedding_blocked' }]);
+    } finally {
+      await owner.query(`UPDATE weddings SET blocked_at = NULL WHERE id = $1`, [weddingId]);
+      await owner.query(
+        `UPDATE account_deletion_requests SET status = 'scheduled', access_removed_at = NULL,
+           hold_kind = NULL, hold_until = NULL WHERE id = $1`,
+        [marcosRequest],
+      );
+      await owner.query(`DELETE FROM memberships WHERE user_id = $1`, [collaborator]);
+    }
+  });
+
   describe('as regras da tabela e da lápide', () => {
     it('RN09 - um pedido aberto por pessoa', async () => {
       await expect(
@@ -272,6 +313,32 @@ describe('RLS e permissões do pedido de exclusão da conta (Conta RN08 e RN09; 
       } finally {
         await owner.query('ROLLBACK');
       }
+    });
+
+    it('M2 - e-mail nulo só com a conta deleted, e a lápide não guarda nome nem avatar', async () => {
+      const id = (
+        await db.user.create({ data: { email: `${randomUUID()}@kore.local`, name: 'Ana Moreira' } })
+      ).id;
+      await expect(
+        owner.query(`UPDATE users SET email = NULL WHERE id = $1`, [id]),
+      ).rejects.toThrow(/chk_users_email_deleted/);
+      await expect(
+        owner.query(`UPDATE users SET status = 'deleted' WHERE id = $1`, [id]),
+      ).rejects.toThrow(/chk_users_deleted_at/);
+      await expect(
+        owner.query(
+          `UPDATE users SET status = 'deleted', deleted_at = now(), email = NULL WHERE id = $1`,
+          [id],
+        ),
+      ).rejects.toThrow(/chk_users_tombstone/);
+      await owner.query(
+        `UPDATE users SET status = 'deleted', deleted_at = now(), email = NULL, name = NULL,
+           avatar_key = NULL WHERE id = $1`,
+        [id],
+      );
+      // O e-mail liberado vale para uma conta nova (a unicidade só vê os preenchidos).
+      const again = await db.user.create({ data: { email: `${randomUUID()}@kore.local` } });
+      expect(again.id).not.toBe(id);
     });
 
     it('RN13 - a marca só vale com a data de exclusão agendada', async () => {

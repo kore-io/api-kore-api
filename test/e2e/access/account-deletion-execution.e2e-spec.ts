@@ -1,0 +1,812 @@
+import { INestApplication } from '@nestjs/common';
+import type { TestingModule } from '@nestjs/testing';
+import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
+import request from 'supertest';
+import { ExecuteAccountDeletions } from '@/modules/billing/application/account-deletion/execute-account-deletions.use-case';
+import { PurgeOwnerlessWeddings } from '@/modules/access/application/weddings/purge-ownerless-weddings.use-case';
+import { PurgeRetainedWeddings } from '@/modules/billing/application/wedding-lifecycle/purge-retained-weddings.use-case';
+import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
+import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
+import { createTestApp } from '../support/harness/create-test-app';
+import { createTestWorker } from '../support/harness/create-test-worker';
+import { inbox, waitForInbox } from '../support/harness/mailpit';
+import { seedReferrer } from '../support/factories/referrers';
+import { seedReferrerWedding, seedWedding } from '../support/factories/weddings';
+import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
+
+const ORIGIN = 'http://localhost:5173';
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+const ip = () => `198.53.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+
+const SUBJECT = {
+  eve: 'Amanhã o acesso à sua conta no Kore será encerrado',
+  ended: 'O acesso à sua conta no Kore foi encerrado',
+  completed: 'Sua conta no Kore foi excluída',
+  login: 'Seu código para entrar no Kore',
+};
+
+/**
+ * O fim dos 7 dias da exclusão da conta: o acesso sai, as travas seguram a lápide e a
+ * lápide apaga o que identifica a pessoa (Conta RN10 a RN13; decisões 471 e 484(8)).
+ */
+describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real)', () => {
+  let app: INestApplication;
+  let worker: TestingModule;
+  let db: BackofficePrismaService;
+  /** O dono das tabelas: só para simular a passagem do tempo e ler o que a RLS esconde. */
+  let owner: Client;
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    worker = await createTestWorker();
+    db = app.get(BackofficePrismaService);
+    owner = new Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
+    await owner.connect();
+  });
+
+  afterAll(async () => {
+    await owner?.end();
+    await worker?.close();
+    await app?.close();
+  });
+
+  const http = () => request(app.getHttpServer());
+  const send = (method: 'post' | 'put' | 'patch', url: string, cookie: string, body?: object) =>
+    http()
+      [method](url)
+      .set('Origin', ORIGIN)
+      .set('X-Forwarded-For', ip())
+      .set('Cookie', cookie)
+      .send(body);
+  const ask = (cookie: string, email: string) => send('post', '/v1/me/deletion', cookie, { email });
+  const cancel = (cookie: string) => send('post', '/v1/me/deletion/cancel', cookie);
+  const me = (cookie: string) => http().get('/v1/me').set('Cookie', cookie);
+  const job = (now = new Date()) => worker.get(ExecuteAccountDeletions).execute({ now });
+  /** O e-mail de login mais novo do endereço (a caixa também tem os avisos da exclusão). */
+  const latestLoginEmailOf = async ({ to }: { to: string }) => {
+    const [mail] = await inbox({ to, subject: SUBJECT.login });
+    const { Text } = (await (
+      await fetch(
+        `${process.env.MAILPIT_API_URL ?? 'http://localhost:8025'}/api/v1/message/${mail.ID}`,
+      )
+    ).json()) as { Text: string };
+    return { token: /token=([\w-]+)/.exec(Text)![1] };
+  };
+  const today = () => localDate({ at: new Date(), timezone: DEFAULT_TIMEZONE });
+  const user = (id: string) => db.user.findUniqueOrThrow({ where: { id } });
+  const wedding = (id: string) => db.wedding.findUniqueOrThrow({ where: { id } });
+  const requestOf = (userId: string) =>
+    db.accountDeletionRequest.findFirstOrThrow({ where: { userId } });
+
+  /** Passam os 7 dias: o fim do acesso e a data dos casamentos marcados vão para hoje. */
+  async function due(userId: string) {
+    await owner.query(
+      `UPDATE account_deletion_requests SET access_ends_on = $2::date
+       WHERE user_id = $1 AND status = 'scheduled'`,
+      [userId, today()],
+    );
+    await owner.query(
+      `UPDATE weddings SET deletion_scheduled_for = $2::date
+       WHERE account_deletion_request_id IN
+         (SELECT id FROM account_deletion_requests WHERE user_id = $1)`,
+      [userId, today()],
+    );
+  }
+
+  /** Ana, única dona de um casamento publicado. */
+  async function soleOwnerWedding() {
+    const ana = await signedInUser({ app });
+    const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+    await db.wedding.update({ where: { id: weddingId }, data: { status: 'published' } });
+    return { ana, weddingId };
+  }
+
+  /** Ana e Marcos, os dois donos de um casamento publicado. */
+  async function twoOwners() {
+    const ana = await signedInUser({ app });
+    const marcos = await signedInUser({ app, name: 'Marcos Lima' });
+    const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+    await db.membership.create({ data: { weddingId, userId: marcos.userId, role: 'owner' } });
+    await db.partner.updateMany({ where: { weddingId, slot: 2 }, data: { userId: marcos.userId } });
+    await db.wedding.update({
+      where: { id: weddingId },
+      data: { status: 'published', contactEmail: ana.email },
+    });
+    return { ana, marcos, weddingId };
+  }
+
+  /** Um pagamento do casamento no estado dado, o que segura a lápide (Retenção RN06). */
+  async function seedPayment({
+    weddingId,
+    ownerId,
+    status,
+    paidAt = new Date(Date.now() - 30 * DAY),
+  }: {
+    weddingId: string;
+    ownerId: string;
+    status: 'paid' | 'refund_requested' | 'disputed' | 'refunded';
+    paidAt?: Date;
+  }) {
+    const id = randomUUID();
+    await db.payment.create({
+      data: {
+        id,
+        weddingId,
+        kind: 'extension',
+        status,
+        method: 'card',
+        installments: 1,
+        priceVersion: '2026-11',
+        periodStart: new Date('2027-01-01T00:00:00Z'),
+        periodEnd: new Date('2027-04-01T00:00:00Z'),
+        monthsCovered: 3,
+        activationListCents: 0,
+        monthlyListCents: 2900,
+        amountCents: 8700,
+        gateway: 'local',
+        externalReference: id,
+        gatewayPaymentId: `gw-${id}`,
+        gatewayChargedCents: 8700,
+        payerName: 'Ana Beatriz Moreira',
+        payerTaxIdHash: `hash-${id}`,
+        payerTaxIdHashVersion: 1,
+        payerTaxIdLast4: '4725',
+        idempotencyKey: randomUUID(),
+        requestHash: 'x',
+        createdByUserId: ownerId,
+        paidAt,
+        appliedAt: paidAt,
+        cardLast4: '4242',
+        ...(status === 'refund_requested' || status === 'refunded'
+          ? { refundOrigin: 'couple' as const, refundRequestedAt: paidAt }
+          : {}),
+        ...(status === 'refunded' ? { refundedAt: new Date() } : {}),
+      },
+    });
+    return id;
+  }
+
+  describe('RN10 - o acesso sai no fim dos 7 dias', () => {
+    it('RN10 - a conta fica deleted, sem sessão, método de login, vínculo nem notificação', async () => {
+      const { ana, marcos, weddingId } = await twoOwners();
+      await db.notification.create({
+        data: {
+          userId: ana.userId,
+          weddingId,
+          type: 'rsvp',
+          groupKey: `rsvp:${randomUUID()}`,
+          payload: [],
+        },
+      });
+      await db.notificationPreference.create({
+        data: { userId: ana.userId, weddingId, type: 'rsvp', email: 'off' },
+      });
+      await db.authIdentity.create({
+        data: { userId: ana.userId, provider: 'google', providerSubject: randomUUID() },
+      });
+      await ask(ana.cookie, ana.email).expect(200);
+
+      // Antes do prazo, nada acontece.
+      await job();
+      expect((await user(ana.userId)).status).toBe('active');
+
+      await due(ana.userId);
+      await job();
+
+      const after = await user(ana.userId);
+      expect(after.status).toBe('deleted');
+      expect(after.deletedAt).not.toBeNull();
+      expect(await db.session.count({ where: { userId: ana.userId } })).toBe(0);
+      expect(await db.authIdentity.count({ where: { userId: ana.userId } })).toBe(0);
+      expect(await db.notification.count({ where: { userId: ana.userId } })).toBe(0);
+      expect(await db.notificationPreference.count({ where: { userId: ana.userId } })).toBe(0);
+      expect(await db.membership.count({ where: { userId: ana.userId, removedAt: null } })).toBe(0);
+      // O vínculo fica como histórico, encerrado por ela mesma; o noivo perde o login.
+      const left = await db.membership.findFirstOrThrow({ where: { userId: ana.userId } });
+      expect(left.removedByUserId).toBe(ana.userId);
+      expect(
+        (await db.partner.findFirstOrThrow({ where: { weddingId, slot: 1 } })).userId,
+      ).toBeNull();
+      // O casamento com outro dono continua, e Marcos segue dono.
+      expect((await wedding(weddingId)).status).toBe('published');
+      expect(await db.membership.count({ where: { userId: marcos.userId, removedAt: null } })).toBe(
+        1,
+      );
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+      expect(
+        await db.applicationLog.count({
+          where: { action: 'membership.left', entityId: left.id, weddingId },
+        }),
+      ).toBe(1);
+      expect(
+        await db.applicationLog.count({
+          where: { action: 'user.access_removed', entityId: ana.userId },
+        }),
+      ).toBe(1);
+
+      // Sem sessão, e o login do e-mail não entra mais (a conta é nova depois da lápide).
+      expect((await me(ana.cookie)).status).toBe(401);
+    });
+
+    it('RN10 - a pendência da chave Pix que ela pediu cai e o outro dono é avisado', async () => {
+      const { ana, marcos, weddingId } = await twoOwners();
+      const key = await db.pixKey.create({
+        data: {
+          weddingId,
+          keyType: 'email',
+          kind: 'first',
+          keyEncrypted: 'cifrado',
+          keyHash: randomUUID(),
+          keyMasked: 'ana***@gmail.com',
+          holderName: 'Ana Beatriz Moreira',
+          city: 'Campinas',
+          status: 'pending_confirmation',
+          confirmExpiresAt: new Date(Date.now() + DAY),
+          requestedByUserId: ana.userId,
+        },
+      });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+
+      const dropped = await db.pixKey.findUniqueOrThrow({ where: { id: key.id } });
+      expect(dropped.status).toBe('canceled');
+      expect(dropped.cancelReason).toBe('requester_removed');
+      const notice = await db.pixKeyNotice.findFirst({
+        where: { weddingId, recipientUserId: marcos.userId },
+      });
+      expect(notice).not.toBeNull();
+      expect(
+        await db.applicationLog.count({
+          where: { action: 'pix_key.canceled', entityId: key.id, weddingId },
+        }),
+      ).toBe(1);
+    });
+
+    it('RN10 - a equipe do evento dela encerra e a que ela convidou como colaboradora cai', async () => {
+      const planner = await seedReferrer({ db, kind: 'planner', name: 'Juliana Prado' });
+      const dono = await signedInUser({ app, name: 'Bia Souza' });
+      const { weddingId } = await seedWedding({
+        db,
+        ownerId: dono.userId,
+        collaboratorIds: [planner.userId],
+      });
+      const other = await seedWedding({ db, ownerId: dono.userId });
+      const plannerUser = await user(planner.userId);
+      const staffEmail = `equipe.${randomUUID()}@kore.local`;
+      // A equipe que ela convidou neste casamento (cai) e o acesso dela mesma em outro (encerra).
+      const invited = await db.eventStaffAccess.create({
+        data: {
+          weddingId,
+          email: staffEmail,
+          grantedByUserId: planner.userId,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + DAY),
+        },
+      });
+      const own = await db.eventStaffAccess.create({
+        data: {
+          weddingId: other.weddingId,
+          email: plannerUser.email!,
+          userId: planner.userId,
+          status: 'accepted',
+          acceptedAt: new Date(),
+          grantedByUserId: dono.userId,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + DAY),
+        },
+      });
+      const cookie = await openSession({ app, userId: planner.userId });
+      await ask(cookie, plannerUser.email!).expect(200);
+      await due(planner.userId);
+      await job();
+
+      expect(
+        (await db.eventStaffAccess.findUniqueOrThrow({ where: { id: invited.id } })).revokedReason,
+      ).toBe('collaborator_left');
+      // O acesso dela mesma é apagado com a lápide; antes dela, estava encerrado por `account_deleted`.
+      expect(await db.eventStaffAccess.findUnique({ where: { id: own.id } })).toBeNull();
+      expect(
+        await db.applicationLog.count({
+          where: { action: 'event_staff.revoked', entityId: own.id },
+        }),
+      ).toBe(1);
+      // O Referrer fica, inativo (RN10); o vínculo sai.
+      const referrer = await db.referrer.findUniqueOrThrow({ where: { userId: planner.userId } });
+      expect(referrer.status).toBe('inactive');
+      expect(referrer.deactivatedAt).not.toBeNull();
+    });
+  });
+
+  describe('RN11 - a lápide', () => {
+    it('RN11 - sem trava, o e-mail fica livre e nome, e-mail e avatar viram nulos', async () => {
+      const { ana } = await soleOwnerWedding();
+      await db.user.update({ where: { id: ana.userId }, data: { avatarKey: 'avatars/ana.png' } });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+
+      const after = await user(ana.userId);
+      expect(after).toMatchObject({ status: 'deleted', email: null, name: null, avatarKey: null });
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+      expect((await requestOf(ana.userId)).completedAt).not.toBeNull();
+
+      // O e-mail está livre: o login cria uma conta nova, sem herdar nada.
+      const clientIp = ip();
+      await http()
+        .post('/v1/auth/login-challenges')
+        .set('Origin', ORIGIN)
+        .set('X-Forwarded-For', clientIp)
+        .send({ email: ana.email })
+        .expect(202);
+      await waitForInbox({ to: ana.email, subject: SUBJECT.login });
+      const { token } = await latestLoginEmailOf({ to: ana.email });
+      await http()
+        .post('/v1/auth/login-challenges/verify')
+        .set('X-Forwarded-For', clientIp)
+        .send({ token })
+        .expect(200);
+      const fresh = await db.user.findUniqueOrThrow({ where: { email: ana.email } });
+      expect(fresh.id).not.toBe(ana.userId);
+      expect(await db.membership.count({ where: { userId: fresh.id } })).toBe(0);
+    });
+
+    it('RN11 - antes da lápide o e-mail fica reservado e o login da conta deleted é recusado', async () => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      await seedPayment({ weddingId, ownerId: ana.userId, status: 'refund_requested' });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await user(ana.userId)).email).toBe(ana.email.toLowerCase());
+
+      const clientIp = ip();
+      await http()
+        .post('/v1/auth/login-challenges')
+        .set('Origin', ORIGIN)
+        .set('X-Forwarded-For', clientIp)
+        .send({ email: ana.email })
+        .expect(202);
+      await waitForInbox({ to: ana.email, subject: SUBJECT.login });
+      const { token } = await latestLoginEmailOf({ to: ana.email });
+      const response = await http()
+        .post('/v1/auth/login-challenges/verify')
+        .set('X-Forwarded-For', clientIp)
+        .send({ token })
+        .expect(403);
+      expect(response.body.error).toBe('USER_BLOCKED');
+      expect(response.headers['set-cookie']).toBeUndefined();
+    });
+  });
+
+  describe('RN11 - varredura depois da lápide', () => {
+    /**
+     * O que a lei manda guardar e fica com o nome ou o e-mail (decisão 474 A15). Cada linha é
+     * `tabela.coluna`; fora daqui, nenhuma coluna de texto ou jsonb guarda a pessoa.
+     */
+    const KEPT = [
+      // O nome de quem assina o pagamento fica com o recibo (prova fiscal e do estorno).
+      'payments.payer_name',
+    ];
+
+    it('RN11 - nenhuma coluna de texto nem jsonb guarda o e-mail ou o nome da pessoa', async () => {
+      const unique = `Zeferina ${randomUUID().slice(0, 8)} Quintanilha`;
+      const ana = await signedInUser({ app, name: unique });
+      const marcos = await signedInUser({ app, name: 'Marcos Lima' });
+      const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+      await db.membership.create({ data: { weddingId, userId: marcos.userId, role: 'owner' } });
+      await db.partner.updateMany({
+        where: { weddingId, slot: 2 },
+        data: { userId: marcos.userId },
+      });
+      await db.wedding.update({
+        where: { id: weddingId },
+        data: { status: 'published', contactEmail: ana.email },
+      });
+      // Rastros que carregam o e-mail dela: log, alerta, convite, troca de e-mail e login.
+      await db.applicationLog.create({
+        data: {
+          action: 'access_invitation.sent',
+          actorKind: 'user',
+          actorUserId: ana.userId,
+          weddingId,
+          data: { email: ana.email, nested: { to: ana.email.toUpperCase() } },
+        },
+      });
+      await db.alert.create({
+        data: {
+          type: 'purge_failed',
+          entityType: 'user',
+          entityId: ana.userId,
+          data: { email: ana.email },
+        },
+      });
+      await db.loginChallenge.create({
+        data: {
+          email: ana.email,
+          codeHash: 'x',
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + HOUR),
+        },
+      });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+
+      const columns = (
+        await owner.query<{ table_name: string; column_name: string; data_type: string }>(
+          `SELECT table_name, column_name, data_type FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND data_type IN ('text', 'character varying', 'jsonb', 'json', 'citext', 'ARRAY')
+             AND table_name IN (SELECT table_name FROM information_schema.tables
+                                WHERE table_schema = 'public' AND table_type = 'BASE TABLE')`,
+        )
+      ).rows.filter((column) => !KEPT.includes(`${column.table_name}.${column.column_name}`));
+      const needles = [ana.email.toLowerCase(), unique.toLowerCase()];
+      const found: string[] = [];
+      for (const { table_name, column_name } of columns)
+        for (const needle of needles) {
+          const { rowCount } = await owner.query(
+            `SELECT 1 FROM "${table_name}" WHERE lower("${column_name}"::text) LIKE $1 LIMIT 1`,
+            [`%${needle}%`],
+          );
+          if (rowCount) found.push(`${table_name}.${column_name} ~ ${needle}`);
+        }
+      // O nome fica onde o casamento o mostra a quem ficou: o Partner (decisão 474 A15).
+      expect(found.filter((hit) => !hit.startsWith('partners.display_name'))).toEqual([]);
+    });
+  });
+
+  describe('RN13 - o único dono leva o casamento junto', () => {
+    it('RN13 - o casamento é expurgado depois do acesso, na mesma rodada, sem trava', async () => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+
+      const purged = await wedding(weddingId);
+      expect(purged.status).toBe('purged');
+      expect(purged.accountDeletionRequestId).toBeNull();
+      expect(purged.slug).toBeNull();
+      expect(
+        await db.applicationLog.count({
+          where: { action: 'wedding.purged', weddingId, entityId: weddingId },
+        }),
+      ).toBe(1);
+      expect(await db.partner.count({ where: { weddingId } })).toBe(0);
+    });
+
+    it('RN13 - os casamentos sem dono da cerimonialista saem junto', async () => {
+      const planner = await seedReferrer({ db, kind: 'planner', name: 'Juliana Prado' });
+      const first = await seedReferrerWedding({ db, referrerUserId: planner.userId });
+      const second = await seedReferrerWedding({
+        db,
+        referrerUserId: planner.userId,
+        status: 'awaiting_couple',
+      });
+      const cookie = await openSession({ app, userId: planner.userId });
+      const email = (await user(planner.userId)).email!;
+      await ask(cookie, email).expect(200);
+      await due(planner.userId);
+      await job();
+      for (const { weddingId } of [first, second])
+        expect((await wedding(weddingId)).status).toBe('purged');
+    });
+  });
+
+  describe('RN12 - o casamento com outro dono fica', () => {
+    it('RN12 - o contato do casal passa ao outro dono e o nome dela fica no casamento', async () => {
+      const { ana, marcos, weddingId } = await twoOwners();
+      expect((await wedding(weddingId)).contactEmail).toBe(ana.email.toLowerCase());
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+
+      const kept = await wedding(weddingId);
+      expect(kept.status).toBe('published');
+      expect(kept.contactEmail).toBe(marcos.email.toLowerCase());
+      // O nome de quem saiu fica no site (o do Partner).
+      expect(
+        (await db.partner.findFirstOrThrow({ where: { weddingId, slot: 1 } })).displayName,
+      ).toBe('Ana');
+    });
+  });
+
+  describe('RN11 e RN13 - cada trava segura só a lápide', () => {
+    const cases = [
+      { kind: 'refund_in_progress', status: 'refund_requested' },
+      { kind: 'dispute', status: 'disputed' },
+    ] as const;
+
+    it.each(cases)(
+      'RN11 - $kind: o acesso sai, o nome e o e-mail ficam, e a lápide vem quando a trava acaba',
+      async ({ kind, status }) => {
+        const { ana, weddingId } = await soleOwnerWedding();
+        const paymentId = await seedPayment({ weddingId, ownerId: ana.userId, status });
+        await ask(ana.cookie, ana.email).expect(200);
+        await due(ana.userId);
+        await job();
+
+        const held = await user(ana.userId);
+        expect(held.status).toBe('deleted');
+        expect(held.email).toBe(ana.email.toLowerCase());
+        expect(held.name).toBe('Ana Beatriz Moreira');
+        const request = await requestOf(ana.userId);
+        expect(request).toMatchObject({ status: 'waiting_lock', holdKind: kind });
+        // O casamento espera, marcado, e o expurgo sem dono e o diário não o tocam.
+        const marked = await wedding(weddingId);
+        expect(marked.status).toBe('published');
+        expect(marked.accountDeletionRequestId).toBe(request.id);
+        await worker.get(PurgeRetainedWeddings).execute({ now: new Date(Date.now() + 400 * DAY) });
+        await worker.get(PurgeOwnerlessWeddings).execute({ now: new Date(Date.now() + 400 * DAY) });
+        expect((await wedding(weddingId)).status).toBe('published');
+        // Rodar de novo com a trava não muda nada e não manda outro e-mail.
+        await waitForInbox({ to: ana.email, subject: SUBJECT.ended });
+        await job();
+        expect((await requestOf(ana.userId)).status).toBe('waiting_lock');
+        expect(await inbox({ to: ana.email, subject: SUBJECT.ended })).toHaveLength(1);
+
+        // A trava acaba: a lápide sai na rodada seguinte.
+        await db.payment.update({
+          where: { id: paymentId },
+          data: { status: 'refunded', refundOrigin: 'couple', refundedAt: new Date() },
+        });
+        await job();
+        expect(await user(ana.userId)).toMatchObject({ email: null, name: null });
+        expect((await wedding(weddingId)).status).toBe('purged');
+        expect((await requestOf(ana.userId)).status).toBe('completed');
+      },
+    );
+
+    it('RN11 - casamento bloqueado segura a lápide, e o repasse em processamento também', async () => {
+      const blocked = await soleOwnerWedding();
+      await ask(blocked.ana.cookie, blocked.ana.email).expect(200);
+      await db.wedding.update({
+        where: { id: blocked.weddingId },
+        data: { blockedAt: new Date() },
+      });
+      await due(blocked.ana.userId);
+      await job();
+      expect(await requestOf(blocked.ana.userId)).toMatchObject({
+        status: 'waiting_lock',
+        holdKind: 'wedding_blocked',
+      });
+      await db.wedding.update({ where: { id: blocked.weddingId }, data: { blockedAt: null } });
+      await job();
+      expect((await requestOf(blocked.ana.userId)).status).toBe('completed');
+
+      const planner = await seedReferrer({ db, kind: 'planner', name: 'Juliana Prado' });
+      const referrer = await db.referrer.findUniqueOrThrow({ where: { userId: planner.userId } });
+      const pixKey = await db.referrerPixKey.create({
+        data: {
+          referrerId: referrer.id,
+          keyType: 'email',
+          keyEncrypted: 'cifrado',
+          keyHash: `hash-${randomUUID()}`,
+          keyMasked: 'jul***@gmail.com',
+          status: 'active',
+          confirmedAt: new Date(),
+          activeFrom: new Date(),
+        },
+      });
+      const payout = await db.payout.create({
+        data: {
+          referrerId: referrer.id,
+          amountCents: 6000,
+          status: 'processing',
+          pixKeyId: pixKey.id,
+          pixKeyMasked: pixKey.keyMasked,
+          externalRef: `payout-${randomUUID()}`,
+          idempotencyKey: randomUUID(),
+          requestedAt: new Date(),
+        },
+      });
+      const cookie = await openSession({ app, userId: planner.userId });
+      const email = (await user(planner.userId)).email!;
+      await ask(cookie, email).expect(200);
+      await due(planner.userId);
+      await job();
+      expect(await requestOf(planner.userId)).toMatchObject({
+        status: 'waiting_lock',
+        holdKind: 'payout_processing',
+      });
+      await db.payout.update({
+        where: { id: payout.id },
+        data: { status: 'paid', paidAt: new Date() },
+      });
+      await job();
+      expect((await requestOf(planner.userId)).status).toBe('completed');
+    });
+
+    it('RN11 - a janela do Desistir segura a lápide até o fim dela', async () => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      await seedPayment({ weddingId, ownerId: ana.userId, status: 'paid', paidAt: new Date() });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      const request = await requestOf(ana.userId);
+      expect(request).toMatchObject({ status: 'waiting_lock', holdKind: 'refund_window' });
+      expect(request.holdUntil!.getTime()).toBeGreaterThan(Date.now() + 6 * DAY);
+      // Passada a janela (relógio injetado), a lápide sai.
+      await job(new Date(Date.now() + 10 * DAY));
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+    });
+  });
+
+  describe('S2 - o casamento esperando trava mostra o motivo (deletionHold)', () => {
+    it('RN11 - a cerimonialista, o Admin e quem não tem vínculo leem a trava só pela função', async () => {
+      const planner = await seedReferrer({ db, kind: 'planner', name: 'Juliana Prado' });
+      const stranger = await seedReferrer({ db, kind: 'planner', name: 'Marta Dias' });
+      const ana = await signedInUser({ app });
+      const { weddingId } = await seedWedding({
+        db,
+        ownerId: ana.userId,
+        collaboratorIds: [planner.userId],
+      });
+      await db.wedding.update({ where: { id: weddingId }, data: { status: 'published' } });
+      const paymentId = await seedPayment({
+        weddingId,
+        ownerId: ana.userId,
+        status: 'refund_requested',
+      });
+      const plannerCookie = await openSession({ app, userId: planner.userId });
+      const strangerCookie = await openSession({ app, userId: stranger.userId });
+      const readHold = async (cookie: string) => {
+        const body = (await me(cookie).expect(200)).body as {
+          memberships: { weddingId: string; lifecycle: { deletionHold: unknown } }[];
+        };
+        return body.memberships.find((membership) => membership.weddingId === weddingId)?.lifecycle
+          .deletionHold;
+      };
+      const detail = (cookie: string) =>
+        http().get(`/v1/me/weddings/${weddingId}`).set('Cookie', cookie);
+
+      // Antes do pedido, sem trava, e a lista da cerimonialista já traz o campo.
+      expect(await readHold(plannerCookie)).toBeNull();
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+
+      const expected = { kind: 'refund_in_progress', until: null };
+      expect(await readHold(plannerCookie)).toEqual(expected);
+      const list = (await http().get('/v1/me/weddings').set('Cookie', plannerCookie).expect(200))
+        .body as { weddings: { weddingId: string; deletionHold: unknown }[] };
+      expect(list.weddings.find((row) => row.weddingId === weddingId)?.deletionHold).toEqual(
+        expected,
+      );
+      expect((await detail(plannerCookie).expect(200)).body.deletionHold).toEqual(expected);
+
+      // O Admin lê pelo backoffice; quem não tem vínculo nem enxerga o casamento.
+      const admin = await staffUser({ app, role: 'admin' });
+      const general = await http()
+        .get(`/v1/admin/weddings/${weddingId}`)
+        .set('Cookie', admin.cookie)
+        .expect(200);
+      expect(general.body.general.deletionHold).toEqual(expected);
+      expect(await readHold(strangerCookie)).toBeUndefined();
+      await detail(strangerCookie).expect(404);
+      // Resolvida a trava, o motivo some (a lápide sai e o casamento é expurgado).
+      await db.payment.update({
+        where: { id: paymentId },
+        data: { status: 'refunded', refundOrigin: 'couple', refundedAt: new Date() },
+      });
+      await job();
+      expect((await wedding(weddingId)).status).toBe('purged');
+    });
+
+    it('RN11 - a janela do Desistir leva a data até a qual a trava dura', async () => {
+      const planner = await seedReferrer({ db, kind: 'planner', name: 'Juliana Prado' });
+      const ana = await signedInUser({ app });
+      const { weddingId } = await seedWedding({
+        db,
+        ownerId: ana.userId,
+        collaboratorIds: [planner.userId],
+      });
+      await db.wedding.update({ where: { id: weddingId }, data: { status: 'published' } });
+      await seedPayment({ weddingId, ownerId: ana.userId, status: 'paid', paidAt: new Date() });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      const cookie = await openSession({ app, userId: planner.userId });
+      const { body } = await http()
+        .get(`/v1/me/weddings/${weddingId}`)
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(body.deletionHold.kind).toBe('refund_window');
+      expect(new Date(body.deletionHold.until as string).getTime()).toBeGreaterThan(
+        Date.now() + 6 * DAY,
+      );
+    });
+  });
+
+  describe('os e-mails e a idempotência', () => {
+    it('RN19 - véspera, acesso encerrado e concluído, cada um uma vez', async () => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      const paymentId = await seedPayment({
+        weddingId,
+        ownerId: ana.userId,
+        status: 'refund_requested',
+      });
+      await ask(ana.cookie, ana.email).expect(200);
+      // A véspera: o fim do acesso é amanhã.
+      await owner.query(
+        `UPDATE account_deletion_requests SET access_ends_on = ($2::date + 1) WHERE user_id = $1`,
+        [ana.userId, today()],
+      );
+      await job();
+      await job();
+      expect((await user(ana.userId)).status).toBe('active');
+      await waitForInbox({ to: ana.email, subject: SUBJECT.eve });
+
+      await due(ana.userId);
+      await job();
+      await job();
+      await waitForInbox({ to: ana.email, subject: SUBJECT.ended });
+      await db.payment.update({
+        where: { id: paymentId },
+        data: { status: 'refunded', refundOrigin: 'couple', refundedAt: new Date() },
+      });
+      await job();
+      await waitForInbox({ to: ana.email, subject: SUBJECT.completed });
+      for (const subject of [SUBJECT.eve, SUBJECT.ended, SUBJECT.completed])
+        expect(await inbox({ to: ana.email, subject })).toHaveLength(1);
+    });
+
+    it('RN10 - rodar duas vezes não repete nada', async () => {
+      const { ana } = await twoOwners();
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      const logs = () => db.applicationLog.count({ where: { entityId: ana.userId } });
+      const before = await logs();
+      await job();
+      expect(await logs()).toBe(before);
+    });
+  });
+
+  describe('o Cancelar e o job em paralelo', () => {
+    it('RN09, RN10 - o Cancelar que chega antes do job vence; o job, antes, também vence', async () => {
+      const first = await soleOwnerWedding();
+      await ask(first.ana.cookie, first.ana.email).expect(200);
+      await due(first.ana.userId);
+      await cancel(first.ana.cookie).expect(204);
+      await job();
+      expect((await user(first.ana.userId)).status).toBe('active');
+      expect((await wedding(first.weddingId)).status).toBe('published');
+
+      const second = await soleOwnerWedding();
+      await ask(second.ana.cookie, second.ana.email).expect(200);
+      await due(second.ana.userId);
+      await job();
+      // O acesso já saiu: o Cancelar não desfaz, e a sessão nem vale mais.
+      expect((await cancel(second.ana.cookie)).status).toBe(401);
+      expect((await user(second.ana.userId)).status).toBe('deleted');
+    });
+
+    it('RN09, RN10 - disputados ao mesmo tempo, só um dos dois acontece, nunca meio a meio', async () => {
+      for (let round = 0; round < 3; round++) {
+        const { ana, weddingId } = await soleOwnerWedding();
+        await ask(ana.cookie, ana.email).expect(200);
+        await due(ana.userId);
+        const [canceled] = await Promise.all([cancel(ana.cookie), job()]);
+        const after = await user(ana.userId);
+        if (canceled.status === 204) {
+          // O Cancelar ganhou: nada saiu.
+          expect(after.status).toBe('active');
+          expect((await wedding(weddingId)).accountDeletionRequestId).toBeNull();
+          expect(
+            await db.membership.count({ where: { userId: ana.userId, removedAt: null } }),
+          ).toBe(1);
+        } else {
+          // O job ganhou: o acesso saiu inteiro.
+          expect(after.status).toBe('deleted');
+          expect(
+            await db.membership.count({ where: { userId: ana.userId, removedAt: null } }),
+          ).toBe(0);
+        }
+      }
+    });
+  });
+});

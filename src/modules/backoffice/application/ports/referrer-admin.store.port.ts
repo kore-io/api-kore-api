@@ -4,7 +4,7 @@ export interface LockedReferrer {
   id: string;
   userId: string;
   status: 'active' | 'blocked' | 'inactive';
-  userStatus: 'active' | 'blocked';
+  userStatus: 'active' | 'blocked' | 'deleted';
 }
 
 export interface LockedCommission {

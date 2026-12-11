@@ -1,3 +1,4 @@
+import type { DeletionHold } from '@/shared/kernel/account/deletion-hold';
 import { daysBetween, localDate } from '@/shared/kernel/time/local-date';
 
 /** Os status que a lista mostra (Meus casamentos RN02): os do banco, menos `purged`. */
@@ -38,6 +39,8 @@ export interface CollaborationRow {
   rsvpDeadline: string | null;
   /** A exclusão agendada: a da conta de quem era a única pessoa dona, a do casal, ou nenhuma. */
   deletionSource: 'account' | 'wedding' | null;
+  /** Esperando uma trava: a data de exclusão já passou (Conta RN11). */
+  deletionHold: DeletionHold | null;
   stats: {
     guestsTotal: number;
     confirmed: number;

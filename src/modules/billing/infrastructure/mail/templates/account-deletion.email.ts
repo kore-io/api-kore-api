@@ -5,6 +5,9 @@ import {
   type EmailBlock,
 } from '@/modules/access/infrastructure/mail/templates/email-layout';
 import type {
+  AccountDeletionAccessEndedNotice,
+  AccountDeletionCompletedNotice,
+  AccountDeletionEveNotice,
   AccountDeletionOtherOwnerNotice,
   AccountDeletionRequestedNotice,
 } from '@/modules/billing/application/ports/account-deletion-mailer.port';
@@ -100,6 +103,80 @@ export function accountDeletionOtherOwnerEmail({
       ...(notice.deletedWeddings.length
         ? [{ kind: 'button', text: 'Cancelar a exclusão', href: url } satisfies EmailBlock]
         : []),
+    ],
+  });
+}
+
+/** A véspera: o acesso sai amanhã, e ainda dá para cancelar (Conta RN19; texto da Pena). */
+export function accountDeletionEveEmail({
+  notice,
+  url,
+}: {
+  notice: AccountDeletionEveNotice;
+  url: string;
+}): EmailMessage {
+  const day = formatDay(notice.accessEndsOn);
+  return message({
+    to: notice.to,
+    subject: 'Amanhã o acesso à sua conta no Kore será encerrado',
+    preheader: 'Ainda dá para cancelar a exclusão.',
+    blocks: [
+      paragraph(`Olá, ${notice.firstName}.`),
+      paragraph(`O acesso à sua conta sai em ${day}. Depois disso, não dá mais para voltar.`),
+      paragraph('Se mudou de ideia, cancele a exclusão agora. Entrar de novo não cancela.'),
+      { kind: 'button', text: 'Cancelar a exclusão', href: url },
+      paragraph('Se não foi você, cancele agora e escreva para suporte@kore.com.br.'),
+    ],
+  });
+}
+
+const HOLD_TEXT: Record<AccountDeletionAccessEndedNotice['hold']['kind'], string> = {
+  refund_window:
+    'o prazo de 7 dias para desistir de um pagamento (o casal ainda pode pedir o dinheiro de volta)',
+  refund_in_progress: 'um reembolso em andamento',
+  dispute: 'um pagamento em contestação',
+  wedding_blocked: 'um casamento bloqueado',
+  payout_processing: 'um repasse em processamento',
+};
+
+/** O acesso saiu e a lápide espera a trava (Conta RN11 e RN19; texto da Pena). */
+export function accountDeletionAccessEndedEmail({
+  notice,
+}: {
+  notice: AccountDeletionAccessEndedNotice;
+}): EmailMessage {
+  const until = notice.hold.until ? ` Isso vai até ${formatDay(notice.hold.until)}.` : '';
+  return message({
+    to: notice.to,
+    subject: 'O acesso à sua conta no Kore foi encerrado',
+    preheader: 'O restante é apagado quando a espera acabar.',
+    blocks: [
+      paragraph(`Olá, ${notice.firstName}.`),
+      paragraph('O acesso à sua conta foi encerrado, como você pediu.'),
+      paragraph(
+        `Seu nome e o seu e-mail só são apagados quando acabar ${HOLD_TEXT[notice.hold.kind]}.${until} Avisamos de novo quando a exclusão terminar.`,
+      ),
+      paragraph('Os registros de pagamento ficam guardados pelo prazo da lei.'),
+    ],
+  });
+}
+
+/** A conta foi excluída (Conta RN19; texto da Pena). */
+export function accountDeletionCompletedEmail({
+  notice,
+}: {
+  notice: AccountDeletionCompletedNotice;
+}): EmailMessage {
+  return message({
+    to: notice.to,
+    subject: 'Sua conta no Kore foi excluída',
+    preheader: 'Seu nome e seu e-mail foram apagados.',
+    blocks: [
+      paragraph(`Olá, ${notice.firstName}.`),
+      paragraph('Sua conta foi excluída. Seu nome, seu e-mail e o acesso foram apagados.'),
+      paragraph(
+        'Ficam guardados só os registros que a lei manda guardar, como os de pagamento. Para falar sobre os seus dados, escreva para privacidade@kore.com.br.',
+      ),
     ],
   });
 }

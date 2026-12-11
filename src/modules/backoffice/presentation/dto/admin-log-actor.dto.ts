@@ -13,4 +13,6 @@ export class AdminLogActorResponse {
    * nulo se nada disso. O app escolhe o rótulo.
    */
   @ApiProperty({ enum: ADMIN_LOG_ACTOR_ROLES, nullable: true }) role: AdminLogActorRole | null;
+  /** A conta foi excluída: o nome vem nulo e o texto "conta excluída" sai deste campo. */
+  @ApiProperty() accountDeleted: boolean;
 }

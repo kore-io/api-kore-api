@@ -11,6 +11,7 @@ import type {
 } from '@/modules/notifications/application/ports/notification-email-store.port';
 import type { EmailFrequency } from '@/modules/notifications/application/ports/notification-store.port';
 import { partnerNamesOf, preferenceWhere, recipientRole } from './notification-recipient';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /** O envio de e-mail cabe na transação (o SMTP aceita em segundos). */
 const SEND_TRANSACTION_TIMEOUT_MS = 30_000;
@@ -96,7 +97,7 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
           role,
           // Só os textos da cerimonialista levam o casal.
           partnerNames: role === 'planner' ? await partnerNamesOf({ db: tx, weddingId }) : ['', ''],
-          email: user.email,
+          email: activeEmail(user),
           firstName: user.name?.trim().split(/\s+/)[0] || null,
           frequency: preference?.email ?? 'daily',
           timezone: wedding.timezone ?? DEFAULT_TIMEZONE,

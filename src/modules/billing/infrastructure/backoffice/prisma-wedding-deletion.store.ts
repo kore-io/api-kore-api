@@ -159,11 +159,17 @@ export class PrismaWeddingDeletionStore implements WeddingDeletionStore {
         },
       },
     });
-    return owners.map(({ userId, user }) => ({
-      userId,
-      email: user.email,
-      firstName: firstName(user.partners[0]?.displayName ?? user.name),
-    }));
+    return owners.flatMap(({ userId, user }) =>
+      user.email
+        ? [
+            {
+              userId,
+              email: user.email,
+              firstName: firstName(user.partners[0]?.displayName ?? user.name),
+            },
+          ]
+        : [],
+    );
   }
 
   async lifecycle({ weddingId }: { weddingId: string }): Promise<WeddingLifecycleView> {

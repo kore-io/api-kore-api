@@ -5,6 +5,7 @@ import type { WeddingLifecycle } from '@/modules/access/application/ports/profil
 import type { SupportSessionStore } from '@/modules/access/application/ports/support-session.store.port';
 import {
   WEDDING_LIFECYCLE_SELECT,
+  deletionHoldsOf,
   weddingLifecycle,
 } from '@/modules/access/infrastructure/persistence/wedding-lifecycle';
 import type {
@@ -165,7 +166,15 @@ export class PrismaSupportSessionStore implements SupportSessionStore {
     if (!wedding) return null;
     const name = (slot: number) =>
       firstName(wedding.partners.find((partner) => partner.slot === slot)?.displayName);
-    return { partnerNames: [name(1), name(2)], lifecycle: weddingLifecycle({ wedding }) };
+    const holds = await deletionHoldsOf({
+      client: this.db,
+      weddingIds: [weddingId],
+      backoffice: true,
+    });
+    return {
+      partnerNames: [name(1), name(2)],
+      lifecycle: weddingLifecycle({ wedding, deletionHold: holds.get(weddingId) ?? null }),
+    };
   }
 
   private async close({

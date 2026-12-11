@@ -91,7 +91,7 @@ describe('E-mails da RN09 de Notificações da cerimonialista (banco real e Mail
     await removeMembership(juliana.cookie, weddingId, juliana.membershipId).expect(204);
 
     for (const owner of [ana, marcos]) {
-      const [message] = await waitForInbox({ to: owner.email });
+      const [message] = await waitForInbox({ to: owner.email! });
       expect(message.Subject).toBe('Prado Assessoria saiu do casamento de vocês');
       const text = await textOf(message.ID);
       expect(text).toContain(
@@ -99,8 +99,8 @@ describe('E-mails da RN09 de Notificações da cerimonialista (banco real e Mail
       );
       expect(text).toContain('Abrir Colaboradores: http://localhost:5173/app/colaboradores');
     }
-    expect(await textOf((await inbox({ to: ana.email }))[0].ID)).toContain('Olá, Ana.');
-    expect(await textOf((await inbox({ to: marcos.email }))[0].ID)).toContain('Olá, Marcos.');
+    expect(await textOf((await inbox({ to: ana.email! }))[0].ID)).toContain('Olá, Ana.');
+    expect(await textOf((await inbox({ to: marcos.email! }))[0].ID)).toContain('Olá, Marcos.');
     // Sem notificação na central do casal.
     expect(
       await db.notification.count({
@@ -120,8 +120,8 @@ describe('E-mails da RN09 de Notificações da cerimonialista (banco real e Mail
     ).not.toBeNull();
     // O e-mail sai depois do commit: um tempo para ele chegar, se saísse.
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    expect(await inbox({ to: ana.email })).toHaveLength(0);
-    expect(await inbox({ to: marcos.email })).toHaveLength(0);
+    expect(await inbox({ to: ana.email! })).toHaveLength(0);
+    expect(await inbox({ to: marcos.email! })).toHaveLength(0);
   });
 
   it('RN09 - com o nome da assessoria igual ao dela, os parênteses saem', async () => {
@@ -129,7 +129,7 @@ describe('E-mails da RN09 de Notificações da cerimonialista (banco real e Mail
 
     await removeMembership(juliana.cookie, weddingId, juliana.membershipId).expect(204);
 
-    const [message] = await waitForInbox({ to: ana.email });
+    const [message] = await waitForInbox({ to: ana.email! });
     expect(message.Subject).toBe('Juliana Prado saiu do casamento de vocês');
     expect(await textOf(message.ID)).toContain(
       'Juliana Prado saiu do casamento de Ana e Marcos no Kore.',
@@ -141,7 +141,7 @@ describe('E-mails da RN09 de Notificações da cerimonialista (banco real e Mail
 
     await removeMembership(juliana.cookie, weddingId, juliana.membershipId).expect(204);
 
-    const [message] = await waitForInbox({ to: ana.email });
+    const [message] = await waitForInbox({ to: ana.email! });
     expect(message.Subject).toBe('Juliana Prado saiu do casamento de vocês');
     expect(await textOf(message.ID)).not.toContain('www.prado.com');
   });
@@ -157,15 +157,16 @@ describe('E-mails da RN09 de Notificações da cerimonialista (banco real e Mail
       decoy.weddingId,
       decoy.juliana.membershipId,
     ).expect(204);
-    await waitForInbox({ to: decoy.ana.email });
+    await waitForInbox({ to: decoy.ana.email! });
 
-    expect(await inbox({ to: ana.email })).toEqual([]);
-    expect(await inbox({ to: marcos.email })).toEqual([]);
+    expect(await inbox({ to: ana.email! })).toEqual([]);
+    expect(await inbox({ to: marcos.email! })).toEqual([]);
   });
 
   it('RN09 - Fernanda aceita o convite do casal criado por Juliana: Juliana recebe "Fernanda e João aceitaram o convite"', async () => {
     const juliana = await seedReferrer({ db, kind: 'planner', name: 'Juliana Prado' });
-    const julianaEmail = (await db.user.findUniqueOrThrow({ where: { id: juliana.userId } })).email;
+    const julianaEmail = (await db.user.findUniqueOrThrow({ where: { id: juliana.userId } }))
+      .email!;
     const { weddingId } = await seedReferrerWedding({
       db,
       referrerUserId: juliana.userId,
@@ -199,7 +200,7 @@ describe('E-mails da RN09 de Notificações da cerimonialista (banco real e Mail
 
   it('RN09 - no casamento criado pelo vendedor, o aceite não manda o e-mail', async () => {
     const lucas = await seedReferrer({ db, kind: 'seller', name: 'Lucas Andrade' });
-    const lucasEmail = (await db.user.findUniqueOrThrow({ where: { id: lucas.userId } })).email;
+    const lucasEmail = (await db.user.findUniqueOrThrow({ where: { id: lucas.userId } })).email!;
     const { weddingId } = await seedReferrerWedding({
       db,
       referrerUserId: lucas.userId,
@@ -228,7 +229,7 @@ describe('E-mails da RN09 de Notificações da cerimonialista (banco real e Mail
       decoy.weddingId,
       decoy.juliana.membershipId,
     ).expect(204);
-    await waitForInbox({ to: decoy.ana.email });
+    await waitForInbox({ to: decoy.ana.email! });
 
     expect(await inbox({ to: lucasEmail })).toEqual([]);
   });

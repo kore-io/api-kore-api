@@ -21690,6 +21690,31 @@
           "next"
         ]
       },
+      "DeletionHoldResponse": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "dispute",
+              "refund_in_progress",
+              "wedding_blocked",
+              "refund_window",
+              "payout_processing"
+            ],
+            "type": "string"
+          },
+          "until": {
+            "type": "string",
+            "nullable": true,
+            "description": "Até quando a trava dura, quando se sabe (a janela do Desistir); senão `null`.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "kind",
+          "until"
+        ]
+      },
       "MeLifecycleResponse": {
         "type": "object",
         "properties": {
@@ -21740,6 +21765,16 @@
             ],
             "type": "string"
           },
+          "deletionHold": {
+            "nullable": true,
+            "description": "A lápide da conta espera uma trava: o motivo no lugar da data que já passou (Conta RN11).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeletionHoldResponse"
+              }
+            ]
+          },
           "blocked": {
             "type": "boolean",
             "description": "Bloqueado pelo suporte (Casamento bloqueado RN07): a faixa substitui as outras."
@@ -21753,6 +21788,7 @@
           "paidThrough",
           "deletionScheduledFor",
           "deletionSource",
+          "deletionHold",
           "blocked"
         ]
       },
@@ -34077,6 +34113,16 @@
             ],
             "type": "string"
           },
+          "deletionHold": {
+            "nullable": true,
+            "description": "A lápide da conta espera uma trava: o motivo no lugar da data que já passou.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeletionHoldResponse"
+              }
+            ]
+          },
           "weddingId": {
             "type": "string"
           },
@@ -34105,6 +34151,7 @@
           "origin",
           "eventDayWindow",
           "deletionSource",
+          "deletionHold",
           "weddingId",
           "city",
           "state",
@@ -34263,6 +34310,16 @@
             ],
             "type": "string"
           },
+          "deletionHold": {
+            "nullable": true,
+            "description": "A lápide da conta espera uma trava: o motivo no lugar da data que já passou.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeletionHoldResponse"
+              }
+            ]
+          },
           "slug": {
             "type": "string",
             "nullable": true
@@ -34330,6 +34387,7 @@
           "origin",
           "eventDayWindow",
           "deletionSource",
+          "deletionHold",
           "slug",
           "stats",
           "myMembershipId",
@@ -39176,6 +39234,16 @@
             "type": "string",
             "nullable": true
           },
+          "deletionHold": {
+            "nullable": true,
+            "description": "A lápide da conta espera uma trava: o motivo no lugar da data de exclusão que já passou.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeletionHoldResponse"
+              }
+            ]
+          },
           "pendingPayment": {
             "nullable": true,
             "description": "O Pix pendente: só para o Admin (RN02); para o suporte, sempre nulo.",
@@ -39356,11 +39424,16 @@
               "event_staff"
             ],
             "type": "string"
+          },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída: o nome vem nulo e o texto \"conta excluída\" sai deste campo."
           }
         },
         "required": [
           "name",
-          "role"
+          "role",
+          "accountDeleted"
         ]
       },
       "AdminWeddingLogEntryResponse": {
@@ -40123,6 +40196,14 @@
             ],
             "type": "string"
           },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída: sem e-mail nem nome (Conta RN11)."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -40134,9 +40215,6 @@
           "name": {
             "type": "string"
           },
-          "email": {
-            "type": "string"
-          },
           "referralCode": {
             "type": "string"
           }
@@ -40144,9 +40222,10 @@
         "required": [
           "id",
           "kind",
+          "email",
+          "accountDeleted",
           "status",
           "name",
-          "email",
           "referralCode"
         ]
       },
@@ -40295,13 +40374,19 @@
             "nullable": true
           },
           "email": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
+          },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída: sem e-mail nem nome (Conta RN11)."
           }
         },
         "required": [
           "userId",
           "name",
-          "email"
+          "email",
+          "accountDeleted"
         ]
       },
       "AdminLogActorsResponse": {
@@ -40333,11 +40418,16 @@
           "email": {
             "type": "string",
             "nullable": true
+          },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída (Conta RN11)."
           }
         },
         "required": [
           "name",
-          "email"
+          "email",
+          "accountDeleted"
         ]
       },
       "AdminAlertResponse": {
@@ -40687,6 +40777,14 @@
             "nullable": true,
             "example": "Prado Assessoria"
           },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída: sem e-mail nem nome (Conta RN11)."
+          },
           "cities": {
             "example": [
               "Campinas",
@@ -40716,9 +40814,6 @@
           "payoutRequested": {
             "type": "boolean",
             "description": "A tag \"Repasse pedido\"; o servidor omite para o suporte (decisão 69)."
-          },
-          "email": {
-            "type": "string"
           }
         },
         "required": [
@@ -40726,11 +40821,12 @@
           "kind",
           "name",
           "creditName",
+          "email",
+          "accountDeleted",
           "cities",
           "status",
           "couplesCount",
-          "balances",
-          "email"
+          "balances"
         ]
       },
       "AdminReferrersResponse": {
@@ -40851,6 +40947,14 @@
             "nullable": true,
             "example": "Prado Assessoria"
           },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída: sem e-mail nem nome (Conta RN11)."
+          },
           "cities": {
             "example": [
               "Campinas",
@@ -40929,9 +41033,6 @@
           "rateIsDefault": {
             "type": "boolean",
             "description": "A cerimonialista segue sempre o padrão das Configurações."
-          },
-          "email": {
-            "type": "string"
           }
         },
         "required": [
@@ -40939,6 +41040,8 @@
           "kind",
           "name",
           "creditName",
+          "email",
+          "accountDeleted",
           "cities",
           "status",
           "couplesCount",
@@ -40950,8 +41053,7 @@
           "taxIdType",
           "taxIdMasked",
           "block",
-          "rateIsDefault",
-          "email"
+          "rateIsDefault"
         ]
       },
       "AdminReferrerWeddingsPage": {

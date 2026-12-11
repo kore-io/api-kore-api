@@ -5,6 +5,7 @@ import type {
   PlatformRole,
   ProfileKind,
 } from '@/modules/access/domain/sessions/authenticated-session';
+import { DeletionHoldResponse } from './deletion-hold.dto';
 import { PROFILE_KINDS } from '@/modules/access/domain/profiles/profiles';
 
 class MeUserResponse {
@@ -63,6 +64,9 @@ class MeLifecycleResponse {
   /** Quem pediu a exclusão: a conta da única pessoa dona ou o casal (Conta RN09). */
   @ApiProperty({ enum: ['account', 'wedding'], nullable: true })
   deletionSource: 'account' | 'wedding' | null;
+  /** A lápide da conta espera uma trava: o motivo no lugar da data que já passou (Conta RN11). */
+  @ApiProperty({ type: DeletionHoldResponse, nullable: true })
+  deletionHold: DeletionHoldResponse | null;
 }
 
 class MeMembershipResponse {

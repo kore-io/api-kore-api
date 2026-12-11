@@ -350,6 +350,6 @@ describe('Convites de acesso: envio e cancelamento (banco real, Mailpit)', () =>
 
     await send(cookie, weddingId, { kind: 'couple' }).expect(201);
 
-    expect(await inbox({ to: user.email })).toHaveLength(0);
+    expect(await inbox({ to: user.email! })).toHaveLength(0);
   });
 });

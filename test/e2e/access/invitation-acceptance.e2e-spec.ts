@@ -680,7 +680,7 @@ describe('Convites de acesso: ler, aceitar e recusar (banco real; decisões 168 
   describe('POST /v1/access-invitations/{token}/decline (RN11; decisão 136)', () => {
     it('RN11 - recusa sem login: 204, o link cai e quem convidou recebe o e-mail 5', async () => {
       const { ana, weddingId } = await anaWedding();
-      const anaEmail = (await db.user.findUniqueOrThrow({ where: { id: ana.userId } })).email;
+      const anaEmail = (await db.user.findUniqueOrThrow({ where: { id: ana.userId } })).email!;
       const { token } = await seedInvitation({
         db,
         weddingId,
@@ -702,7 +702,7 @@ describe('Convites de acesso: ler, aceitar e recusar (banco real; decisões 168 
 
     it('Casamento bloqueado RN06 (decisão 282(2)) - com o casamento bloqueado, a recusa vale e o e-mail 5 não sai', async () => {
       const { ana, weddingId } = await anaWedding();
-      const anaEmail = (await db.user.findUniqueOrThrow({ where: { id: ana.userId } })).email;
+      const anaEmail = (await db.user.findUniqueOrThrow({ where: { id: ana.userId } })).email!;
       const admin = (await db.user.create({ data: { email: `${randomUUID()}@kore.local` } })).id;
       await db.wedding.update({
         where: { id: weddingId },
@@ -736,7 +736,7 @@ describe('Convites de acesso: ler, aceitar e recusar (banco real; decisões 168 
     it('RN11 e Cadastro e perfil do cerimonialista RN07 - no convite do casal, o aviso usa o e-mail convidado e leva ao detalhe do casamento', async () => {
       const { referrerUserId, weddingId } = await plannerWedding();
       const julianaEmail = (await db.user.findUniqueOrThrow({ where: { id: referrerUserId } }))
-        .email;
+        .email!;
       const fernanda = `${randomUUID()}@kore.local`;
       const { token } = await seedInvitation({
         db,

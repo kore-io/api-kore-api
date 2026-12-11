@@ -15,7 +15,7 @@ import {
 import { profilesOf } from '@/modules/access/domain/profiles/profiles';
 import { DEFAULT_TIMEZONE } from '@/shared/kernel/time/local-date';
 import { liveWeddingField } from './live-wedding-field';
-import { WEDDING_LIFECYCLE_SELECT, weddingLifecycle } from './wedding-lifecycle';
+import { WEDDING_LIFECYCLE_SELECT, deletionHoldsOf, weddingLifecycle } from './wedding-lifecycle';
 
 /**
  * Perfis e vínculos da pessoa, lidos com a RLS como ela (a própria pessoa vê os
@@ -79,6 +79,10 @@ export class PrismaProfileDirectory implements ProfileDirectory {
         },
       }),
     ]);
+    const holds = await deletionHoldsOf({
+      client: tx,
+      weddingIds: memberships.map(({ wedding }) => wedding.id),
+    });
     const summaries: MembershipSummary[] = memberships.map(({ role, wedding }) => ({
       weddingId: wedding.id,
       role,
@@ -88,7 +92,7 @@ export class PrismaProfileDirectory implements ProfileDirectory {
       state: liveWeddingField({ value: wedding.state, field: 'state' }),
       // Só o expurgado fica sem fuso (chk_weddings_tombstone), e ele não entra aqui.
       timezone: wedding.timezone ?? DEFAULT_TIMEZONE,
-      lifecycle: weddingLifecycle({ wedding }),
+      lifecycle: weddingLifecycle({ wedding, deletionHold: holds.get(wedding.id) ?? null }),
     }));
     const profiles = profilesOf({
       ownsActiveWedding: summaries.some((membership) => membership.role === 'owner'),

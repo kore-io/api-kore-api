@@ -4,6 +4,7 @@ import type {
   CommissionEmailStore,
   LockedCommissionEmail,
 } from '@/modules/notifications/application/ports/commission-email-store.port';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /** O envio cabe na transação (o SMTP aceita em segundos). */
 const SEND_TRANSACTION_TIMEOUT_MS = 30_000;
@@ -61,7 +62,7 @@ export class PrismaCommissionEmailStore implements CommissionEmailStore {
           }),
         ]);
         const cursor = await work({
-          email: user.email,
+          email: activeEmail(user),
           firstName: user.name?.trim().split(/\s+/)[0] || null,
           frequency: preference?.email ?? 'daily',
           newestPendingAt: newest?.createdAt ?? null,

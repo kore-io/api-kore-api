@@ -158,11 +158,17 @@ export class PrismaWeddingRetentionStore implements WeddingRetentionStore {
           skipDuplicates: true,
         });
       return {
-        recipients: owners.map(({ userId, user }) => ({
-          userId,
-          email: user.email,
-          firstName: firstName(user.partners[0]?.displayName ?? user.name),
-        })),
+        recipients: owners.flatMap(({ userId, user }) =>
+          user.email
+            ? [
+                {
+                  userId,
+                  email: user.email,
+                  firstName: firstName(user.partners[0]?.displayName ?? user.name),
+                },
+              ]
+            : [],
+        ),
         partnerNames: [firstName(partners[0]?.displayName), firstName(partners[1]?.displayName)],
       };
     });

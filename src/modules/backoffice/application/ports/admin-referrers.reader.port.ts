@@ -31,7 +31,9 @@ export interface AdminReferrerRow {
   name: string;
   /** O nome da assinatura e do destaque da indicação. */
   creditName: string | null;
-  email: string;
+  /** Nulo na conta excluída (Conta RN11 e C15). */
+  email: string | null;
+  accountDeleted: boolean;
   cities: string[];
   status: AdminReferrerStatus;
   /** Casais trazidos: os casamentos com ela de indicadora, sem a lápide. */

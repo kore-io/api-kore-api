@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { DeletionHoldResponse } from '@/modules/access/presentation/dto/deletion-hold.dto';
 import { Transform, Type } from 'class-transformer';
 import {
   IsIn,
@@ -261,6 +262,9 @@ export class AdminWeddingGeneralResponse {
   @ApiProperty({ type: String, nullable: true, required: false }) purgeAt?: string | null;
   @ApiProperty({ type: String, nullable: true, required: false }) deletionScheduledFor?:
     string | null;
+  /** A lápide da conta espera uma trava: o motivo no lugar da data de exclusão que já passou. */
+  @ApiProperty({ type: DeletionHoldResponse, nullable: true, required: false })
+  deletionHold?: DeletionHoldResponse | null;
   /** O Pix pendente: só para o Admin (RN02); para o suporte, sempre nulo. */
   @ApiProperty({ type: AdminPendingPaymentResponse, nullable: true, required: false })
   pendingPayment?: AdminPendingPaymentResponse | null;
@@ -330,6 +334,7 @@ export class AdminWeddingGeneralResponse {
       graceUntil: wedding.graceUntil,
       purgeAt: wedding.purgeAt,
       deletionScheduledFor: wedding.deletionScheduledFor,
+      deletionHold: wedding.deletionHold,
       pendingPayment: wedding.pendingPayment
         ? { ...wedding.pendingPayment, createdAt: wedding.pendingPayment.createdAt.toISOString() }
         : null,

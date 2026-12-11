@@ -86,7 +86,9 @@ class AdminSearchReferrerResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ enum: ['planner', 'seller'] }) kind: 'planner' | 'seller';
   name: string;
-  email: string;
+  @ApiProperty({ type: String, nullable: true }) email: string | null;
+  @ApiProperty({ description: 'A conta foi excluída: sem e-mail nem nome (Conta RN11).' })
+  accountDeleted: boolean;
   referralCode: string;
   @ApiProperty({ enum: ['active', 'blocked', 'inactive'] }) status: string;
 }
@@ -157,7 +159,9 @@ export class AdminLogActorsQuery {
 class AdminLogActorOptionResponse {
   @ApiProperty({ format: 'uuid' }) userId: string;
   @ApiProperty({ type: String, nullable: true }) name: string | null;
-  email: string;
+  @ApiProperty({ type: String, nullable: true }) email: string | null;
+  @ApiProperty({ description: 'A conta foi excluída: sem e-mail nem nome (Conta RN11).' })
+  accountDeleted: boolean;
 }
 
 export class AdminLogActorsResponse {
@@ -211,6 +215,7 @@ export class AdminAlertsQuery extends PageQuery {
 class AdminAlertUserResponse {
   @ApiProperty({ type: String, nullable: true }) name: string | null;
   @ApiProperty({ type: String, nullable: true }) email: string | null;
+  @ApiProperty({ description: 'A conta foi excluída (Conta RN11).' }) accountDeleted: boolean;
 }
 
 class AdminAlertResponse {
