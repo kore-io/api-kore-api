@@ -7,13 +7,15 @@ import type {
   PreviewCookies,
 } from '@/modules/site/application/ports/preview-cookies.port';
 import { PREVIEW_MODES, type PreviewMode } from '@/modules/site/domain/site-preview';
+import { SITE_PHASES, type SitePhase } from '@/modules/site/domain/event-day-site';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * `<payload>.<assinatura>` em base64url, com o HMAC-SHA256 da
  * PREVIEW_COOKIE_KEY (separada da do grupo). O payload leva o casamento (que
- * também vai no nome), a pessoa, o modo, o grupo e o vencimento.
+ * também vai no nome), a pessoa, o modo, o grupo, a fase
+ * escolhida e o vencimento.
  */
 @Injectable()
 export class HmacPreviewCookies implements PreviewCookies {
@@ -34,6 +36,8 @@ export class HmacPreviewCookies implements PreviewCookies {
         u: claims.userId,
         m: claims.mode,
         p: claims.partyId,
+        // Ausente sem escolha, como nos cookies de antes.
+        f: claims.phase ?? undefined,
         e: claims.expiresAt.getTime(),
       }),
     ).toString('base64url');
@@ -51,15 +55,17 @@ export class HmacPreviewCookies implements PreviewCookies {
         string,
         unknown
       >;
-      const { w, u, m, p, e } = claims;
+      const { w, u, m, p, f, e } = claims;
       if (w !== weddingId || typeof u !== 'string' || !UUID.test(u)) return null;
       if (!PREVIEW_MODES.includes(m as PreviewMode)) return null;
       if (m === 'party' ? typeof p !== 'string' || !UUID.test(p) : p !== null) return null;
+      if (f !== undefined && !SITE_PHASES.includes(f as SitePhase)) return null;
       if (typeof e !== 'number' || !Number.isFinite(e)) return null;
       return {
         userId: u,
         mode: m as PreviewMode,
         partyId: p as string | null,
+        phase: (f as SitePhase | undefined) ?? null,
         expiresAt: new Date(e),
       };
     } catch {

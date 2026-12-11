@@ -48,6 +48,8 @@ export interface SiteBasicsInput {
   coverImageId?: string | null;
   /** A assinatura da assessoria no rodapé (Assinatura RN05): só o dono muda. */
   showPlannerCredit?: boolean;
+  /** Já normalizado (DTO); null volta ao texto do Kore (Agradecimento RN07). */
+  thankYouMessage?: string | null;
 }
 
 const toDate = (value: string | null): Date | null =>
@@ -129,6 +131,7 @@ export class UpdateSiteBasics {
     if (changed.eventDate && changes.eventDate === null && site.endDate)
       issues.push({ path: 'eventDate', code: 'EVENT_DATE_REQUIRED_WHEN_PUBLISHED', params: {} });
     if (input.city !== undefined) changes.city = input.city;
+    if (input.thankYouMessage !== undefined) changes.thankYouMessage = input.thankYouMessage;
     if (changed.state && input.state) {
       changes.state = input.state;
       changes.timezone = timezoneForState({ state: input.state });

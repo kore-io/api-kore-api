@@ -294,6 +294,7 @@ describe('Pré-visualização do site (banco real)', () => {
       as: 'visitor',
       published: false,
       audience: 'planner',
+      phase: 'before',
     });
 
     await db.wedding.update({
@@ -306,6 +307,7 @@ describe('Pré-visualização do site (banco real)', () => {
       as: 'visitor',
       published: true,
       audience: 'couple',
+      phase: 'before',
     });
   });
 
@@ -321,6 +323,7 @@ describe('Pré-visualização do site (banco real)', () => {
     expect(changed.body).toEqual({
       mode: 'party',
       party: { id: wedding.moreira.id, name: 'Família Moreira' },
+      phase: 'before',
     });
     const [rewritten] = cookieOf(changed);
     const asParty = await site(wedding.slug, rewritten.split(';')[0]).expect(200);
@@ -399,6 +402,7 @@ describe('Pré-visualização do site (banco real)', () => {
         userId: wedding.ana.userId,
         mode: 'visitor',
         partyId: null,
+        phase: null,
         expiresAt: new Date(Date.now() - 1000),
       },
     })}`;

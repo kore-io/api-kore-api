@@ -44,7 +44,7 @@ import {
 } from '@/modules/site/presentation/dto/site-error.dto';
 import { toHttpError } from '@/modules/site/presentation/errors/site-http-errors';
 import {
-  PreviewModeBody,
+  PreviewChangeBody,
   PreviewModeResponse,
   PreviewPartiesQuery,
   PreviewPartiesResponse,
@@ -113,7 +113,10 @@ export class PublicSiteController {
     }
   }
 
-  /** Troca o modo da prévia pela barra, sem estender os 30 minutos (Pré-visualização RN06). */
+  /**
+   * Troca o modo ou Antes · Depois pela barra, sem estender os 30 minutos
+   * (Pré-visualização RN06; Agradecimento RN06).
+   */
   @Patch('preview-session')
   @ApiErrorResponses(
     ...commonErrors({ validated: true, write: true }),
@@ -122,7 +125,7 @@ export class PublicSiteController {
   )
   async changePreview(
     @Param('slug') slug: string,
-    @Body() body: PreviewModeBody,
+    @Body() body: PreviewChangeBody,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<PreviewModeResponse> {
@@ -131,12 +134,13 @@ export class PublicSiteController {
       const session = await this.updatePreviewSession.execute({
         slug: slug.toLowerCase(),
         cookies: cookiesOf(request),
-        mode: body.mode,
+        mode: body.mode ?? (body.partyId ? 'party' : null),
         partyId: body.partyId ?? null,
+        phase: body.phase ?? null,
         now: new Date(),
       });
       setPreviewCookie({ response, ...session.cookie });
-      return { mode: session.mode, party: session.party };
+      return { mode: session.mode, party: session.party, phase: session.phase };
     } catch (error) {
       throw toHttpError(error);
     }
