@@ -19,6 +19,7 @@ export class PrismaCommissionEmailStore implements CommissionEmailStore {
       SELECT DISTINCT n.user_id::text AS user_id
       FROM notifications n
       LEFT JOIN notification_digest_states s ON s.user_id = n.user_id
+      JOIN users u ON u.id = n.user_id AND u.status <> 'deleted'
       WHERE n.type = 'commission'
         AND (s.commission_emailed_through IS NULL OR n.created_at > s.commission_emailed_through)
         AND COALESCE((
@@ -46,7 +47,10 @@ export class PrismaCommissionEmailStore implements CommissionEmailStore {
           WHERE user_id = ${userId}::uuid FOR UPDATE`;
         const through = state?.commission_emailed_through ?? null;
         const [user, preference, newest] = await Promise.all([
-          tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, name: true } }),
+          tx.user.findUniqueOrThrow({
+            where: { id: userId },
+            select: { email: true, name: true, status: true },
+          }),
           tx.notificationPreference.findFirst({
             where: { userId, weddingId: null, type: 'commission' },
             select: { email: true },
@@ -61,6 +65,8 @@ export class PrismaCommissionEmailStore implements CommissionEmailStore {
             select: { createdAt: true },
           }),
         ]);
+        // A conta excluída não recebe e-mail, nem esperando a lápide (Conta RN10).
+        if (user.status === 'deleted') return;
         const cursor = await work({
           email: activeEmail(user),
           firstName: user.name?.trim().split(/\s+/)[0] || null,

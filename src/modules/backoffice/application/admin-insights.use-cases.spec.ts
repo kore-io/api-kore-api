@@ -66,6 +66,7 @@ describe('AdminInsights (Backoffice - acesso RN04 e RN12)', () => {
         'access_email_unlocked',
         'email_change_canceled',
         'email_change_cancel_blocked',
+        'wedding_contact_missing',
       ],
     });
   });

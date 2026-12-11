@@ -165,7 +165,8 @@ export class PrismaPlannerProfiles implements PlannerProfiles {
       referralCode: referrer.referralCode,
       referralDiscountEnabled: referrer.referralDiscountEnabled,
       ratePercent: referrer.ratePercent,
-      creditName: planner.creditName,
+      // Nulo só na conta excluída, que já não entra (484(14)).
+      creditName: planner.creditName ?? '',
       phone: planner.phone,
       whatsapp: planner.whatsapp,
       cities: planner.cities,

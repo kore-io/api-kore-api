@@ -8,6 +8,15 @@ export interface LeftWedding {
   weddingId: string;
   membershipId: string;
   role: 'owner' | 'collaborator';
+  /**
+   * O contato do casal era o e-mail dela (484(14)): passou ao outro dono (`repointed`) ou
+   * ficou nulo por não sobrar dono (`cleared`, com o aviso de dinheiro pendente).
+   */
+  contact?: 'repointed' | 'cleared';
+  contactToUserId?: string;
+  contactToEmail?: string;
+  contactToName?: string | null;
+  moneyPending?: boolean;
 }
 
 /** O pedido de chave Pix que a pessoa fez e caiu com a saída dela (Chave Pix RN11). */
@@ -97,6 +106,8 @@ export interface AccountDeletionExecutionStore {
     now: Date;
   }): Promise<void>;
   openFailedAlert(input: { requestId: string; error: string }): Promise<void>;
+  /** O casamento ficou sem contato e tem Pix ou reembolso pendente: Alert só do Admin. */
+  openContactMissingAlert(input: { weddingId: string }): Promise<void>;
 }
 
 export const ACCOUNT_DELETION_EXECUTION_STORE = Symbol('AccountDeletionExecutionStore');

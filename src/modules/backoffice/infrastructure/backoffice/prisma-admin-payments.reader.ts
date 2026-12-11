@@ -60,7 +60,7 @@ function toRow(payment: RowSource): AdminPaymentRow {
 
 const referrerName = (referrer: {
   user: { name: string | null };
-  planner: { creditName: string } | null;
+  planner: { creditName: string | null } | null;
 }) => referrer.planner?.creditName ?? referrer.user.name ?? '';
 
 /** Pela conexão do backoffice (decisão 180(5)). */

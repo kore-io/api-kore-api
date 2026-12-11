@@ -53,7 +53,7 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
         const [user, wedding, preference, stats, notifications] = [
           await tx.user.findUniqueOrThrow({
             where: { id: userId },
-            select: { email: true, name: true },
+            select: { email: true, name: true, status: true },
           }),
           await tx.wedding.findUniqueOrThrow({
             where: { id: weddingId },
@@ -79,6 +79,8 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
             select: { payload: true },
           }),
         ];
+        // A conta excluída não recebe e-mail, nem esperando a lápide (Conta RN10).
+        if (user.status === 'deleted') return;
         const gifts = await this.gifts({
           db: tx,
           owner: role === 'owner',
@@ -233,6 +235,7 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
     return this.prisma.$queryRaw<EmailCandidate[]>`
       SELECT DISTINCT n.user_id::text AS "userId", n.wedding_id::text AS "weddingId"
       FROM notifications n
+      JOIN users du ON du.id = n.user_id AND du.status <> 'deleted'
       JOIN memberships m
         ON m.user_id = n.user_id AND m.wedding_id = n.wedding_id AND m.removed_at IS NULL
       JOIN weddings w ON w.id = n.wedding_id AND w.blocked_at IS NULL

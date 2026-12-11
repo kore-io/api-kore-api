@@ -104,7 +104,7 @@ export class PrismaProfileDirectory implements ProfileDirectory {
       planner:
         profiles.includes('planner') && referrer?.planner
           ? {
-              organization: referrer.planner.creditName,
+              organization: referrer.planner.creditName ?? '',
               weddingsCount: summaries.filter((membership) => membership.role === 'collaborator')
                 .length,
             }

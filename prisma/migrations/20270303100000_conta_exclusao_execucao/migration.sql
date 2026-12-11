@@ -15,6 +15,44 @@ ALTER TABLE "users" ADD CONSTRAINT "chk_users_deleted_at"
 ALTER TABLE "users" ADD CONSTRAINT "chk_users_tombstone"
   CHECK ("email" IS NOT NULL OR ("name" IS NULL AND "avatar_key" IS NULL));
 
+-- O nome da assessoria sai com a lápide (484(14)): nulo só com o Referrer inativo, e o
+-- Referrer não volta a ativo sem nome.
+ALTER TABLE "planners" ALTER COLUMN "credit_name" DROP NOT NULL;
+CREATE FUNCTION planners_credit_name_guard() RETURNS trigger
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  BEGIN
+    IF NEW.credit_name IS NULL AND NOT EXISTS (
+         SELECT 1 FROM public.referrers r WHERE r.id = NEW.referrer_id AND r.status = 'inactive') THEN
+      RAISE EXCEPTION 'credit_name nulo só com o Referrer inativo'
+        USING ERRCODE = '23514', CONSTRAINT = 'chk_planners_credit_name_deleted';
+    END IF;
+    RETURN NEW;
+  END
+  $$;
+CREATE TRIGGER trg_planners_credit_name_guard
+  BEFORE INSERT OR UPDATE OF credit_name ON "planners"
+  FOR EACH ROW EXECUTE FUNCTION planners_credit_name_guard();
+CREATE FUNCTION referrers_credit_name_guard() RETURNS trigger
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  BEGIN
+    IF NEW.status <> 'inactive' AND EXISTS (
+         SELECT 1 FROM public.planners p WHERE p.referrer_id = NEW.id AND p.credit_name IS NULL) THEN
+      RAISE EXCEPTION 'o Referrer sem nome da assessoria não volta a ativo'
+        USING ERRCODE = '23514', CONSTRAINT = 'chk_planners_credit_name_deleted';
+    END IF;
+    RETURN NEW;
+  END
+  $$;
+CREATE TRIGGER trg_referrers_credit_name_guard
+  BEFORE UPDATE OF status ON "referrers"
+  FOR EACH ROW EXECUTE FUNCTION referrers_credit_name_guard();
+
 -- O pedido: a trava que segura a lápide e o aviso da véspera ----------------------
 ALTER TABLE "account_deletion_requests"
   ADD COLUMN "hold_kind" TEXT,
@@ -45,7 +83,7 @@ GRANT SELECT, DELETE ON "access_invitations" TO kore_rls;
 GRANT UPDATE ("email", "accepted_for_email", "revoked_at", "token_encrypted")
   ON "access_invitations" TO kore_rls;
 GRANT SELECT ("id", "data"), UPDATE ("data") ON "application_logs" TO kore_rls;
-GRANT UPDATE ("phone", "whatsapp", "updated_at") ON "planners" TO kore_rls;
+GRANT UPDATE ("credit_name", "phone", "whatsapp", "updated_at") ON "planners" TO kore_rls;
 GRANT SELECT ON "payments", "payouts" TO kore_rls;
 GRANT UPDATE ("hold_kind", "hold_until", "eve_notified_at", "status", "access_removed_at",
               "completed_at") ON "account_deletion_requests" TO kore_rls;
@@ -225,6 +263,10 @@ CREATE FUNCTION remove_account_access(p_request uuid, p_now timestamptz, p_today
     v_membership record;
     v_key record;
     v_other_email public.citext;
+    v_other_user uuid;
+    v_other_name text;
+    v_contact jsonb;
+    v_rows int;
     v_left jsonb := '[]';
     v_keys jsonb := '[]';
     v_staff jsonb := '[]';
@@ -251,6 +293,20 @@ CREATE FUNCTION remove_account_access(p_request uuid, p_now timestamptz, p_today
         NULL::jsonb, NULL::jsonb; RETURN;
     END IF;
 
+    -- Reconferido sob a trava (RN13): o casamento em que ela ficou como última dona (o outro
+    -- dono saiu nos 7 dias) sai junto, como o que o pedido marcou, e segue para as travas.
+    UPDATE public.weddings w
+    SET deletion_scheduled_for = p_today, deletion_requested_by_user_id = v_user,
+        account_deletion_request_id = p_request, updated_at = now()
+    WHERE w.status <> 'purged' AND w.account_deletion_request_id IS NULL
+      AND w.deletion_scheduled_for IS NULL
+      AND w.id IN (SELECT m.wedding_id FROM public.memberships m
+                   WHERE m.user_id = v_user AND m.role = 'owner' AND m.removed_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM public.memberships o
+                      JOIN public.users ou ON ou.id = o.user_id
+                      WHERE o.wedding_id = w.id AND o.role = 'owner' AND o.removed_at IS NULL
+                        AND o.user_id <> v_user AND ou.status = 'active');
+
     -- Cada vínculo sai pelo caminho de sair do casamento (471(3)): o vínculo, o
     -- pedido de chave Pix que ela fez, o login do noivo e a equipe que convidou.
     FOR v_membership IN
@@ -273,8 +329,10 @@ CREATE FUNCTION remove_account_access(p_request uuid, p_now timestamptz, p_today
       IF v_membership.role = 'owner' THEN
         UPDATE public.partners SET user_id = NULL
         WHERE wedding_id = v_membership.wedding_id AND user_id = v_user;
-        -- O contato do casal é o e-mail dela: passa ao outro dono (RN12; 470(3)).
-        SELECT u.email INTO v_other_email
+        -- O contato do casal é o e-mail dela: passa ao e-mail de login do outro dono, nunca
+        -- fica nulo havendo dono (RN12; 470(3); 484(14)). Sem dono, fica nulo até o expurgo.
+        v_contact := '{}'::jsonb;
+        SELECT u.email, u.id, u.name INTO v_other_email, v_other_user, v_other_name
         FROM public.memberships o JOIN public.users u ON u.id = o.user_id
         WHERE o.wedding_id = v_membership.wedding_id AND o.role = 'owner'
           AND o.removed_at IS NULL AND o.user_id <> v_user AND u.status = 'active'
@@ -282,6 +340,23 @@ CREATE FUNCTION remove_account_access(p_request uuid, p_now timestamptz, p_today
         IF v_other_email IS NOT NULL THEN
           UPDATE public.weddings SET contact_email = v_other_email, updated_at = now()
           WHERE id = v_membership.wedding_id AND contact_email = v_email;
+          GET DIAGNOSTICS v_rows = ROW_COUNT;
+          IF v_rows > 0 THEN
+            v_contact := jsonb_build_object('contact', 'repointed',
+              'contactToUserId', v_other_user, 'contactToEmail', v_other_email::text,
+              'contactToName', v_other_name);
+          END IF;
+        ELSE
+          UPDATE public.weddings SET contact_email = NULL, updated_at = now()
+          WHERE id = v_membership.wedding_id AND contact_email = v_email;
+          GET DIAGNOSTICS v_rows = ROW_COUNT;
+          IF v_rows > 0 THEN
+            v_contact := jsonb_build_object('contact', 'cleared',
+              'moneyPending', EXISTS (
+                SELECT 1 FROM public.payments p
+                WHERE p.wedding_id = v_membership.wedding_id
+                  AND p.status IN ('pending', 'refund_requested')));
+          END IF;
         END IF;
       ELSE
         -- A equipe do evento que a colaboradora convidou cai com ela (RN10 da Equipe).
@@ -296,9 +371,10 @@ CREATE FUNCTION remove_account_access(p_request uuid, p_now timestamptz, p_today
                                        'reason', 'collaborator_left')), '[]')
         INTO v_staff FROM revoked;
       END IF;
-      v_left := v_left || jsonb_build_object(
+      v_left := v_left || (jsonb_build_object(
         'weddingId', v_membership.wedding_id, 'membershipId', v_membership.id,
-        'role', v_membership.role);
+        'role', v_membership.role) || coalesce(v_contact, '{}'::jsonb));
+      v_contact := '{}'::jsonb;
     END LOOP;
 
     -- Os acessos de equipe do evento dela encerram; a chegada que ela marcou fica
@@ -420,23 +496,32 @@ CREATE FUNCTION tombstone_account(p_request uuid, p_now timestamptz) RETURNS voi
       UNION ALL SELECT c.new_email::text FROM public.email_changes c WHERE c.user_id = v_user) x
     WHERE e IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM public.users o
-                      WHERE o.id <> v_user AND lower(o.email::text) = lower(x.e));
+                      WHERE o.id <> v_user AND lower(o.email::text) = lower(x.e))
+      -- Um endereço que aparece na troca de e-mail de outra conta também foi dela.
+      AND NOT EXISTS (SELECT 1 FROM public.email_changes o
+                      WHERE o.user_id <> v_user
+                        AND (lower(o.old_email::text) = lower(x.e)
+                             OR lower(o.new_email::text) = lower(x.e)));
     IF v_emails IS NULL THEN RETURN; END IF;
 
     DELETE FROM public.login_challenges WHERE lower(email::text) = ANY (v_emails);
     DELETE FROM public.email_change_requests WHERE user_id = v_user;
     DELETE FROM public.email_changes WHERE user_id = v_user;
-    -- O convite que ela recebeu e não aceitou perde o endereço (cai); o aceito perde só o endereço.
+    -- O convite que ela recebeu e não aceitou perde o endereço (cai); o aceito só é dela
+    -- quando foi ela quem aceitou: linha ligada a outra conta fica, seja qual for o endereço.
     DELETE FROM public.access_invitations
     WHERE lower(email::text) = ANY (v_emails) AND accepted_at IS NULL;
     UPDATE public.access_invitations SET email = NULL
-    WHERE lower(email::text) = ANY (v_emails) AND accepted_at IS NOT NULL AND kind = 'couple';
+    WHERE lower(email::text) = ANY (v_emails) AND accepted_at IS NOT NULL AND kind = 'couple'
+      AND accepted_by_user_id = v_user;
     DELETE FROM public.access_invitations
-    WHERE lower(email::text) = ANY (v_emails) AND accepted_at IS NOT NULL;
+    WHERE lower(email::text) = ANY (v_emails) AND accepted_at IS NOT NULL
+      AND accepted_by_user_id = v_user;
     UPDATE public.access_invitations SET accepted_for_email = NULL
-    WHERE lower(accepted_for_email::text) = ANY (v_emails);
+    WHERE lower(accepted_for_email::text) = ANY (v_emails) AND accepted_by_user_id = v_user;
     DELETE FROM public.event_staff_accesses
-    WHERE user_id = v_user OR lower(email::text) = ANY (v_emails);
+    WHERE user_id = v_user
+       OR (user_id IS NULL AND lower(email::text) = ANY (v_emails));
     -- Só os casamentos dela (os marcados já foram expurgados; os de que saiu, a etapa 1 travou).
     UPDATE public.weddings SET contact_email = NULL, updated_at = now()
     WHERE lower(contact_email::text) = ANY (v_emails)
@@ -454,7 +539,8 @@ CREATE FUNCTION tombstone_account(p_request uuid, p_now timestamptz) RETURNS voi
     SET data = regexp_replace(data::text, v_pattern, '[excluído]', 'gi')::jsonb
     WHERE data IS NOT NULL AND data::text ~* v_pattern;
 
-    UPDATE public.planners SET phone = NULL, whatsapp = NULL, updated_at = now()
+    UPDATE public.planners SET credit_name = NULL, phone = NULL, whatsapp = NULL,
+      updated_at = now()
     WHERE referrer_id IN (SELECT id FROM public.referrers WHERE user_id = v_user);
     UPDATE public.users
     SET email = NULL, name = NULL, avatar_key = NULL, updated_at = now()
@@ -480,7 +566,9 @@ BEGIN
     'remove_account_access(uuid, timestamptz, date)',
     'lock_account_tombstone(uuid)',
     'set_account_deletion_hold(uuid, text, timestamptz)',
-    'tombstone_account(uuid, timestamptz)'] LOOP
+    'tombstone_account(uuid, timestamptz)',
+    'planners_credit_name_guard()',
+    'referrers_credit_name_guard()'] LOOP
     EXECUTE format('ALTER FUNCTION %s OWNER TO kore_rls', f);
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
   END LOOP;

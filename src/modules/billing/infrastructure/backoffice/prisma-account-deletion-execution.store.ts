@@ -287,6 +287,14 @@ export class PrismaAccountDeletionExecutionStore implements AccountDeletionExecu
     );
   }
 
+  async openContactMissingAlert({ weddingId }: { weddingId: string }): Promise<void> {
+    await this.db().$executeRaw`
+      INSERT INTO alerts (id, type, wedding_id, entity_type, entity_id)
+      VALUES (${uuidV7()}::uuid, 'wedding_contact_missing'::alert_type, ${weddingId}::uuid,
+              'wedding', ${weddingId})
+      ON CONFLICT (type, entity_type, entity_id) WHERE status = 'open' DO NOTHING`;
+  }
+
   private db() {
     return this.transaction.client();
   }

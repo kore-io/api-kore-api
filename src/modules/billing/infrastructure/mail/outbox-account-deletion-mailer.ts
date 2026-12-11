@@ -3,6 +3,7 @@ import { AppConfigService } from '@/shared/config/app-config.service';
 import { EMAIL_OUTBOX, type EmailOutbox } from '@/shared/email/application/email-outbox.port';
 import type {
   AccountDeletionAccessEndedNotice,
+  AccountDeletionContactMovedNotice,
   AccountDeletionCompletedNotice,
   AccountDeletionEveNotice,
   AccountDeletionMailer,
@@ -10,6 +11,7 @@ import type {
   AccountDeletionRequestedNotice,
 } from '@/modules/billing/application/ports/account-deletion-mailer.port';
 import {
+  accountDeletionContactMovedEmail,
   accountDeletionAccessEndedEmail,
   accountDeletionCompletedEmail,
   accountDeletionEveEmail,
@@ -62,6 +64,13 @@ export class OutboxAccountDeletionMailer implements AccountDeletionMailer {
   completed({ notice }: { notice: AccountDeletionCompletedNotice }): Promise<void> {
     return this.outbox.enqueue({
       message: accountDeletionCompletedEmail({ notice }),
+      priority: 'default',
+    });
+  }
+
+  contactMoved({ notice }: { notice: AccountDeletionContactMovedNotice }): Promise<void> {
+    return this.outbox.enqueue({
+      message: accountDeletionContactMovedEmail({ notice }),
       priority: 'default',
     });
   }

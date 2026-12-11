@@ -4,11 +4,18 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import request from 'supertest';
+import { CommissionEmails } from '@/modules/notifications/application/commission-emails.use-case';
+import { PlannerDigest } from '@/modules/notifications/application/planner-digest.use-case';
+import { RsvpEmails } from '@/modules/notifications/application/rsvp-emails.use-cases';
 import { ExecuteAccountDeletions } from '@/modules/billing/application/account-deletion/execute-account-deletions.use-case';
 import { PurgeOwnerlessWeddings } from '@/modules/access/application/weddings/purge-ownerless-weddings.use-case';
 import { PurgeRetainedWeddings } from '@/modules/billing/application/wedding-lifecycle/purge-retained-weddings.use-case';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
+import {
+  COMMISSION_EMAIL_STORE,
+  type CommissionEmailStore,
+} from '@/modules/notifications/application/ports/commission-email-store.port';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { inbox, waitForInbox } from '../support/harness/mailpit';
@@ -22,9 +29,9 @@ const DAY = 24 * HOUR;
 const ip = () => `198.53.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
 
 const SUBJECT = {
-  eve: 'Amanhã o acesso à sua conta no Kore será encerrado',
-  ended: 'O acesso à sua conta no Kore foi encerrado',
-  completed: 'Sua conta no Kore foi excluída',
+  eve: 'Amanhã você perde o acesso ao Kore',
+  ended: 'Seu acesso ao Kore terminou',
+  completed: 'Sua conta do Kore foi excluída',
   login: 'Seu código para entrar no Kore',
 };
 
@@ -615,6 +622,318 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
         joana: `jo${ana.email}`,
         other: `${ana.email}.br`,
       });
+    });
+  });
+
+  describe('484(14) - o contato do casamento e o nome da assessoria', () => {
+    it('RN12 - o contato passa ao e-mail de login do outro dono, que é avisado; sem dono, fica nulo e o Admin é avisado', async () => {
+      const { ana, marcos, weddingId } = await twoOwners();
+      // Dinheiro pendente: um reembolso pedido (segura também a lápide do último a sair).
+      await seedPayment({ weddingId, ownerId: ana.userId, status: 'refund_requested' });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await wedding(weddingId)).contactEmail).toBe(marcos.email.toLowerCase());
+      await waitForInbox({
+        to: marcos.email,
+        subject: 'O contato do seu casamento no Kore agora é o seu e-mail',
+      });
+      expect(
+        await db.applicationLog.count({
+          where: { action: 'wedding.contact_repointed', weddingId },
+        }),
+      ).toBe(1);
+      expect(await db.alert.count({ where: { weddingId, type: 'wedding_contact_missing' } })).toBe(
+        0,
+      );
+
+      // Marcos também sai: não sobra dono, o contato fica nulo e o casamento espera o expurgo.
+      await ask(marcos.cookie, marcos.email).expect(200);
+      await due(marcos.userId);
+      await job();
+      const waiting = await wedding(weddingId);
+      expect(waiting.status).toBe('published');
+      expect(waiting.contactEmail).toBeNull();
+      expect(await requestOf(marcos.userId)).toMatchObject({ status: 'waiting_lock' });
+      expect(
+        await db.alert.count({
+          where: { weddingId, type: 'wedding_contact_missing', status: 'open' },
+        }),
+      ).toBe(1);
+      expect(
+        await db.applicationLog.count({ where: { action: 'wedding.contact_cleared', weddingId } }),
+      ).toBe(1);
+    });
+
+    it('RN12 - sem dinheiro pendente, o contato nulo não abre Alert', async () => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      await db.wedding.update({ where: { id: weddingId }, data: { contactEmail: ana.email } });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect(await db.alert.count({ where: { weddingId, type: 'wedding_contact_missing' } })).toBe(
+        0,
+      );
+    });
+
+    it('RN12 - o site e o RSVP com contactEmail nulo respondem, sem o e-mail de contato', async () => {
+      const ana = await signedInUser({ app, name: 'Ana' });
+      const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+      const slug = `ana-e-marcos-${randomUUID().slice(0, 8)}`;
+      await db.wedding.update({
+        where: { id: weddingId },
+        data: {
+          slug,
+          status: 'published',
+          publishedAt: new Date(Date.now() - 10 * DAY),
+          eventDate: new Date(Date.now() + 60 * DAY),
+          endDate: new Date(Date.now() + 90 * DAY),
+          publicationSource: 'courtesy',
+          contactWhatsapp: '+5519998764521',
+          contactEmail: null,
+        },
+      });
+      const created = await send('post', `/v1/weddings/${weddingId}/parties`, ana.cookie, {
+        name: 'Família Moreira',
+        guests: [{ name: 'Célia Moreira', ageGroup: 'adult' }],
+      }).expect(201);
+      const party = await db.party.findUniqueOrThrow({ where: { id: created.body.id } });
+      const session = await http()
+        .post(`/v1/sites/${slug}/party-session`)
+        .set('Origin', 'http://localhost:5174')
+        .set('X-Forwarded-For', ip())
+        .send({ token: party.linkToken })
+        .expect(200);
+      const cookie = ([] as string[]).concat(session.headers['set-cookie'])[0].split(';')[0];
+      const site = await http()
+        .get(`/v1/sites/${slug}`)
+        .set('Origin', 'http://localhost:5174')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(site.body.contact).toEqual({ whatsapp: '+5519998764521', email: null });
+      const rsvp = await http()
+        .get(`/v1/sites/${slug}/rsvp`)
+        .set('Origin', 'http://localhost:5174')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(rsvp.body.contact).toEqual({ whatsapp: '+5519998764521', email: null });
+    });
+
+    it('RN11 - o nome da assessoria sai com a lápide e o Referrer só volta a ativo com nome', async () => {
+      const unique = `Assessoria ${randomUUID().slice(0, 8)} Prado`;
+      const planner = await seedReferrer({ db, kind: 'planner', name: unique });
+      await owner.query(
+        `UPDATE planners SET credit_name = $2 WHERE referrer_id = (
+        SELECT id FROM referrers WHERE user_id = $1)`,
+        [planner.userId, unique],
+      );
+      const cookie = await openSession({ app, userId: planner.userId });
+      const email = (await user(planner.userId)).email!;
+      await ask(cookie, email).expect(200);
+      await due(planner.userId);
+      await job();
+      const referrer = await db.referrer.findUniqueOrThrow({
+        where: { userId: planner.userId },
+        include: { planner: true },
+      });
+      expect(referrer.status).toBe('inactive');
+      expect(referrer.planner?.creditName).toBeNull();
+      // O nome nulo só existe com o Referrer inativo (CHECK por gatilho).
+      await expect(
+        owner.query(`UPDATE referrers SET status = 'active' WHERE id = $1`, [referrer.id]),
+      ).rejects.toThrow(/não volta a ativo/);
+      const other = await seedReferrer({ db, kind: 'planner', name: 'Marta Dias' });
+      const otherReferrer = await db.referrer.findUniqueOrThrow({
+        where: { userId: other.userId },
+      });
+      await expect(
+        owner.query(`UPDATE planners SET credit_name = NULL WHERE referrer_id = $1`, [
+          otherReferrer.id,
+        ]),
+      ).rejects.toThrow(/nulo só com o Referrer inativo/);
+    });
+  });
+
+  describe('revisão do Crivo no #316', () => {
+    it('RN11 - o endereço velho que passou por outra conta não leva os dados dela', async () => {
+      const bia = await signedInUser({ app, name: 'Bia Souza' });
+      const biaWedding = await seedWedding({ db, ownerId: bia.userId });
+      const ursula = await signedInUser({ app, name: 'Úrsula Prado' });
+      const shared = `contato.${randomUUID()}@assessoria.local`;
+      // O endereço foi da Ana, depois da Úrsula, que o trocou: hoje não é de ninguém.
+      const { ana } = await soleOwnerWedding();
+      for (const [userId, to] of [
+        [ana.userId, ana.email],
+        [ursula.userId, ursula.email],
+      ])
+        await owner.query(
+          `INSERT INTO email_changes (id, user_id, old_email, new_email, cancel_token_hash,
+                                      changed_at, cancel_expires_at)
+           VALUES ($1, $2, $3, $4, $5, now() - interval '30 days', now() - interval '29 days')`,
+          [uuidV7(), userId, shared, to, randomUUID()],
+        );
+      const staff = await db.eventStaffAccess.create({
+        data: {
+          weddingId: biaWedding.weddingId,
+          email: shared,
+          userId: ursula.userId,
+          status: 'accepted',
+          acceptedAt: new Date(),
+          grantedByUserId: bia.userId,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + DAY),
+        },
+      });
+      const invitation = await db.accessInvitation.create({
+        data: {
+          weddingId: biaWedding.weddingId,
+          kind: 'planner',
+          role: 'collaborator',
+          email: shared,
+          acceptedAt: new Date(),
+          acceptedByUserId: ursula.userId,
+          tokenHash: randomUUID(),
+          invitedByUserId: bia.userId,
+          expiresAt: new Date(Date.now() + DAY),
+        },
+      });
+      const log = await db.applicationLog.create({
+        data: {
+          action: 'access_invitation.sent',
+          actorKind: 'user',
+          actorUserId: bia.userId,
+          weddingId: biaWedding.weddingId,
+          data: { email: shared },
+        },
+      });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+
+      expect(await db.eventStaffAccess.findUnique({ where: { id: staff.id } })).not.toBeNull();
+      expect(await db.accessInvitation.findUnique({ where: { id: invitation.id } })).toMatchObject({
+        email: shared,
+      });
+      expect((await db.applicationLog.findUniqueOrThrow({ where: { id: log.id } })).data).toEqual({
+        email: shared,
+      });
+    });
+
+    it('RN13 - o outro dono sai nos 7 dias: o casamento em que ela ficou como última dona sai junto', async () => {
+      const { ana, marcos, weddingId } = await twoOwners();
+      await ask(ana.cookie, ana.email).expect(200);
+      // Ana não é a única dona hoje: o casamento não foi marcado.
+      expect((await wedding(weddingId)).accountDeletionRequestId).toBeNull();
+      const membership = await db.membership.findFirstOrThrow({
+        where: { weddingId, userId: marcos.userId },
+      });
+      await http()
+        .delete(`/v1/weddings/${weddingId}/memberships/${membership.id}`)
+        .set('Cookie', marcos.cookie)
+        .set('Origin', ORIGIN)
+        .expect(204);
+      await due(ana.userId);
+      await job();
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+      const purged = await wedding(weddingId);
+      expect(purged.status).toBe('purged');
+      expect(purged.contactEmail).toBeNull();
+    });
+
+    it('RN13 - o mesmo, com uma trava de dinheiro: o casamento espera marcado, sem dono, e o expurgo não o toca', async () => {
+      const { ana, marcos, weddingId } = await twoOwners();
+      const paymentId = await seedPayment({
+        weddingId,
+        ownerId: ana.userId,
+        status: 'refund_requested',
+      });
+      await ask(ana.cookie, ana.email).expect(200);
+      const membership = await db.membership.findFirstOrThrow({
+        where: { weddingId, userId: marcos.userId },
+      });
+      await http()
+        .delete(`/v1/weddings/${weddingId}/memberships/${membership.id}`)
+        .set('Cookie', marcos.cookie)
+        .set('Origin', ORIGIN)
+        .expect(204);
+      await due(ana.userId);
+      await job();
+      const request = await requestOf(ana.userId);
+      expect(request).toMatchObject({ status: 'waiting_lock', holdKind: 'refund_in_progress' });
+      expect((await wedding(weddingId)).accountDeletionRequestId).toBe(request.id);
+      await worker.get(PurgeOwnerlessWeddings).execute({ now: new Date(Date.now() + 400 * DAY) });
+      expect((await wedding(weddingId)).status).toBe('published');
+      await db.payment.update({
+        where: { id: paymentId },
+        data: { status: 'refunded', refundedAt: new Date() },
+      });
+      await job();
+      expect((await wedding(weddingId)).status).toBe('purged');
+    });
+
+    it('RN10, RN11 - quatro jobs ao mesmo tempo: cada conta sai uma vez só, em várias rodadas', async () => {
+      for (let round = 0; round < 4; round++) {
+        const people = await Promise.all([1, 2, 3].map(() => soleOwnerWedding()));
+        for (const { ana } of people) {
+          await ask(ana.cookie, ana.email).expect(200);
+          await due(ana.userId);
+        }
+        await Promise.all([job(), job(), job(), job()]);
+        for (const { ana, weddingId } of people) {
+          expect((await requestOf(ana.userId)).status).toBe('completed');
+          const count = (where: object) => db.applicationLog.count({ where });
+          expect(await count({ action: 'user.access_removed', entityId: ana.userId })).toBe(1);
+          expect(await count({ action: 'user.deleted', entityId: ana.userId })).toBe(1);
+          expect(await count({ action: 'wedding.purged', entityId: weddingId })).toBe(1);
+          expect(await count({ action: 'membership.left', weddingId })).toBe(1);
+        }
+        for (const { ana } of people) {
+          await waitForInbox({ to: ana.email, subject: SUBJECT.completed });
+          expect(await inbox({ to: ana.email, subject: SUBJECT.completed })).toHaveLength(1);
+        }
+      }
+    });
+
+    it('RN10 - a conta excluída, ainda esperando a trava, não recebe e-mail de comissão, resumo nem RSVP', async () => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      await seedPayment({ weddingId, ownerId: ana.userId, status: 'refund_requested' });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await requestOf(ana.userId)).status).toBe('waiting_lock');
+      // A comissão que libera depois da saída gera notificação para a conta excluída.
+      await db.notification.create({
+        data: {
+          userId: ana.userId,
+          weddingId,
+          type: 'commission',
+          groupKey: `commission:${randomUUID()}`,
+          payload: [],
+        },
+      });
+      const store = worker.get<CommissionEmailStore>(COMMISSION_EMAIL_STORE);
+      expect(await store.dailyCandidates()).not.toContain(ana.userId);
+      expect(await worker.get(CommissionEmails).send({ userId: ana.userId, mode: 'daily' })).toBe(
+        false,
+      );
+      expect(await worker.get(PlannerDigest).send({ userId: ana.userId, now: new Date() })).toBe(
+        false,
+      );
+      expect(
+        await worker
+          .get(RsvpEmails)
+          .send({ userId: ana.userId, weddingId, mode: 'immediate', now: new Date() }),
+      ).toEqual({ kind: 'skipped' });
+      expect(await inbox({ to: ana.email, subject: 'Você tem comissão disponível' })).toHaveLength(
+        0,
+      );
+      // Nenhuma falha gravada para ela: o job pulou a conta, não tentou e quebrou.
+      expect(
+        await db.applicationLog.count({
+          where: { action: 'notification.email_failed', entityId: ana.userId },
+        }),
+      ).toBe(0);
     });
   });
 

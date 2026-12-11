@@ -37,6 +37,12 @@ export interface AccountDeletionAccessEndedNotice {
   };
 }
 
+/** O contato do casamento passou para o e-mail de login de quem ficou (Conta RN12; 484(14)). */
+export interface AccountDeletionContactMovedNotice {
+  to: string;
+  firstName: string;
+}
+
 /** A conta foi excluída: o que saiu e o que a lei manda guardar (Conta RN19). */
 export interface AccountDeletionCompletedNotice {
   to: string;
@@ -49,6 +55,7 @@ export interface AccountDeletionMailer {
   eve({ notice }: { notice: AccountDeletionEveNotice }): Promise<void>;
   accessEnded({ notice }: { notice: AccountDeletionAccessEndedNotice }): Promise<void>;
   completed({ notice }: { notice: AccountDeletionCompletedNotice }): Promise<void>;
+  contactMoved({ notice }: { notice: AccountDeletionContactMovedNotice }): Promise<void>;
 }
 
 export const ACCOUNT_DELETION_MAILER = Symbol('AccountDeletionMailer');

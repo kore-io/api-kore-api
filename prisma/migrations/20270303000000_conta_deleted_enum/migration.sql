@@ -3,3 +3,4 @@
 -- o valor na transação que o cria, e a seguinte já os usa.
 ALTER TYPE "user_status" ADD VALUE 'deleted';
 ALTER TYPE "event_staff_revoked_reason" ADD VALUE 'account_deleted';
+ALTER TYPE "alert_type" ADD VALUE 'wedding_contact_missing';

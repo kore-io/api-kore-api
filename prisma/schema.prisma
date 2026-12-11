@@ -596,7 +596,8 @@ model Planner {
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   referrerId         String    @unique(map: "uq_planners_referrer_id") @map("referrer_id") @db.Uuid
   // Nome na assinatura do site e no destaque da indicação.
-  creditName         String    @map("credit_name")
+  // Nulo só depois da lápide, com o Referrer inativo (Conta RN11; 484(14)).
+  creditName         String?   @map("credit_name")
   phone              String?
   whatsapp           String?
   cities             String[]  @default([])
@@ -1753,6 +1754,8 @@ enum AlertType {
   // Conta RN03: o Cancelar da troca do e-mail, feito ou sem como fazer.
   email_change_canceled
   email_change_cancel_blocked
+  // Conta RN12: o casamento ficou sem e-mail de contato e tem dinheiro pendente.
+  wedding_contact_missing
 
   @@map("alert_type")
 }
