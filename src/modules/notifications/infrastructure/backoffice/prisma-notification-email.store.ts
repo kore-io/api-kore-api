@@ -11,6 +11,7 @@ import type {
 } from '@/modules/notifications/application/ports/notification-email-store.port';
 import type { EmailFrequency } from '@/modules/notifications/application/ports/notification-store.port';
 import { partnerNamesOf, preferenceWhere, recipientRole } from './notification-recipient';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /** O envio de e-mail cabe na transação (o SMTP aceita em segundos). */
 const SEND_TRANSACTION_TIMEOUT_MS = 30_000;
@@ -52,7 +53,7 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
         const [user, wedding, preference, stats, notifications] = [
           await tx.user.findUniqueOrThrow({
             where: { id: userId },
-            select: { email: true, name: true },
+            select: { email: true, name: true, status: true },
           }),
           await tx.wedding.findUniqueOrThrow({
             where: { id: weddingId },
@@ -78,6 +79,8 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
             select: { payload: true },
           }),
         ];
+        // A conta excluída não recebe e-mail, nem esperando a lápide (Conta RN10).
+        if (user.status === 'deleted') return;
         const gifts = await this.gifts({
           db: tx,
           owner: role === 'owner',
@@ -96,7 +99,7 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
           role,
           // Só os textos da cerimonialista levam o casal.
           partnerNames: role === 'planner' ? await partnerNamesOf({ db: tx, weddingId }) : ['', ''],
-          email: user.email,
+          email: activeEmail(user),
           firstName: user.name?.trim().split(/\s+/)[0] || null,
           frequency: preference?.email ?? 'daily',
           timezone: wedding.timezone ?? DEFAULT_TIMEZONE,
@@ -232,6 +235,7 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
     return this.prisma.$queryRaw<EmailCandidate[]>`
       SELECT DISTINCT n.user_id::text AS "userId", n.wedding_id::text AS "weddingId"
       FROM notifications n
+      JOIN users du ON du.id = n.user_id AND du.status <> 'deleted'
       JOIN memberships m
         ON m.user_id = n.user_id AND m.wedding_id = n.wedding_id AND m.removed_at IS NULL
       JOIN weddings w ON w.id = n.wedding_id AND w.blocked_at IS NULL

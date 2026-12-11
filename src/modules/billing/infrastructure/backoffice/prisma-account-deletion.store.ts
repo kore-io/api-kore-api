@@ -12,6 +12,7 @@ import type {
   OtherOwnerOfRequester,
   RequestedAccountDeletion,
 } from '@/modules/billing/application/ports/account-deletion.store.port';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 const day = (value: Date) => value.toISOString().slice(0, 10);
 const firstName = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] ?? '';
@@ -21,11 +22,12 @@ const firstName = (name: string | null | undefined) => (name ?? '').trim().split
 export class PrismaAccountDeletionStore implements AccountDeletionStore {
   constructor(private readonly transaction: BackofficeTransaction) {}
 
-  account({ userId }: { userId: string }): Promise<AccountDeletionAccount> {
-    return this.db().user.findUniqueOrThrow({
+  async account({ userId }: { userId: string }): Promise<AccountDeletionAccount> {
+    const user = await this.db().user.findUniqueOrThrow({
       where: { id: userId },
       select: { email: true, name: true, platformRole: true },
     });
+    return { ...user, email: activeEmail(user) };
   }
 
   async request({
@@ -120,11 +122,9 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore {
       where: { id: { in: userIds } },
       select: { id: true, email: true, name: true },
     });
-    return users.map((user) => ({
-      userId: user.id,
-      email: user.email,
-      firstName: firstName(user.name),
-    }));
+    return users.flatMap((user) =>
+      user.email ? [{ userId: user.id, email: user.email, firstName: firstName(user.name) }] : [],
+    );
   }
 
   async log({

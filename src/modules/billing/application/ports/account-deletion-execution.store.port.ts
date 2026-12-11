@@ -1,0 +1,113 @@
+import type { PlannerLeftNotice } from '@/modules/access/application/ports/collaboration-notice-mailer.port';
+import type { PixKeyNoticeRow } from '@/modules/gifts/application/ports/pix-key-notice-outbox.port';
+import type { PixKeyOwner } from '@/modules/gifts/application/ports/pix-key-store.port';
+import type { PixKeyKind } from '@/modules/gifts/domain/pix-key-view';
+import type { AccountDeletionHoldKind } from './account-deletion-preview.reader.port';
+
+export interface LeftWedding {
+  weddingId: string;
+  membershipId: string;
+  role: 'owner' | 'collaborator';
+  /**
+   * O contato do casal era o e-mail dela (484(14)): passou ao outro dono (`repointed`) ou
+   * ficou nulo por não sobrar dono (`cleared`, com o aviso de dinheiro pendente).
+   */
+  contact?: 'repointed' | 'cleared';
+  contactToUserId?: string;
+  contactToEmail?: string;
+  contactToName?: string | null;
+  moneyPending?: boolean;
+}
+
+/** O pedido de chave Pix que a pessoa fez e caiu com a saída dela (Chave Pix RN11). */
+export interface DroppedKey {
+  weddingId: string;
+  pixKeyId: string;
+  kind: PixKeyKind;
+  keyMasked: string;
+}
+
+export interface RevokedStaffAccess {
+  weddingId: string;
+  id: string;
+  reason: 'collaborator_left' | 'account_deleted';
+}
+
+export type RemovedAccess =
+  | {
+      result: 'ok';
+      userId: string;
+      email: string | null;
+      name: string | null;
+      leftWeddings: LeftWedding[];
+      droppedKeys: DroppedKey[];
+      revokedStaff: RevokedStaffAccess[];
+    }
+  | { result: 'not_due' | 'not_found' };
+
+export type LockedTombstone =
+  | {
+      result: 'ok';
+      userId: string;
+      weddingIds: string[];
+      email: string;
+      name: string | null;
+    }
+  | { result: 'not_pending' };
+
+export interface AccountDeletionRequestHold {
+  kind: AccountDeletionHoldKind;
+  weddingId: string | null;
+  until: Date | null;
+}
+
+/** A conexão do backoffice: o job atravessa as contas (Conta RN10 e RN11). */
+export interface AccountDeletionExecutionStore {
+  /** Os pedidos de que o job do dia cuida (`today` em Brasília, AAAA-MM-DD). */
+  dueRequestIds(input: { today: string }): Promise<string[]>;
+  /** Os pedidos cuja véspera ainda não foi avisada. */
+  eveRequestIds(input: { today: string }): Promise<string[]>;
+  /** Marca a véspera como avisada; nulo se outro job já marcou ou o pedido caiu. */
+  markEve(input: {
+    requestId: string;
+    now: Date;
+  }): Promise<{ email: string; firstName: string; accessEndsOn: string } | null>;
+
+  /** Os avisos "a cerimonialista saiu", lidos antes de o Referrer ficar inativo. */
+  plannerLeftNotices(input: {
+    requestId: string;
+    now: Date;
+  }): Promise<{ weddingId: string; notices: PlannerLeftNotice[] }[]>;
+  removeAccess(input: { requestId: string; now: Date; today: string }): Promise<RemovedAccess>;
+  /** As pessoas donas que ficam, para o aviso da chave Pix que caiu. */
+  pixKeyAudience(input: {
+    weddingId: string;
+  }): Promise<{ owners: PixKeyOwner[]; timezone: string }>;
+  addPixKeyNotice(input: { notice: PixKeyNoticeRow }): Promise<void>;
+
+  lockTombstone(input: { requestId: string }): Promise<LockedTombstone>;
+  holds(input: { requestId: string; now: Date }): Promise<AccountDeletionRequestHold[]>;
+  /** Verdadeiro na primeira vez que a lápide espera (o e-mail sai uma vez). */
+  setHold(input: {
+    requestId: string;
+    kind: AccountDeletionHoldKind;
+    until: Date | null;
+  }): Promise<boolean>;
+  /** Expurga o casamento marcado e apaga os arquivos do site; devolve false se já saiu. */
+  purgeWedding(input: { weddingId: string; requestId: string; now: Date }): Promise<boolean>;
+  tombstone(input: { requestId: string; now: Date }): Promise<void>;
+
+  log(input: {
+    action: string;
+    weddingId?: string;
+    entityType: string;
+    entityId: string;
+    data: Record<string, unknown>;
+    now: Date;
+  }): Promise<void>;
+  openFailedAlert(input: { requestId: string; error: string }): Promise<void>;
+  /** O casamento ficou sem contato e tem Pix ou reembolso pendente: Alert só do Admin. */
+  openContactMissingAlert(input: { weddingId: string }): Promise<void>;
+}
+
+export const ACCOUNT_DELETION_EXECUTION_STORE = Symbol('AccountDeletionExecutionStore');

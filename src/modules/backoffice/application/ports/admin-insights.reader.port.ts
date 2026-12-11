@@ -40,7 +40,9 @@ export interface AdminSearchReferrer {
   id: string;
   kind: 'planner' | 'seller';
   name: string;
-  email: string;
+  /** Nulo na conta excluída (Conta RN11 e C15). */
+  email: string | null;
+  accountDeleted: boolean;
   referralCode: string;
   status: string;
 }
@@ -49,7 +51,9 @@ export interface AdminSearchReferrer {
 export interface AdminLogActorOption {
   userId: string;
   name: string | null;
-  email: string;
+  /** Nulo na conta excluída. */
+  email: string | null;
+  accountDeleted: boolean;
 }
 
 export interface AdminSearchResult {
@@ -88,7 +92,11 @@ export interface AdminLogRow {
    * casamento da linha (`owner`, `collaborator`), `event_staff` no que a equipe
    * do evento fez ou, sem vínculo, o do indicador (`planner`, `seller`).
    */
-  actor: { name: string | null; role: AdminLogActorRole | null } | null;
+  actor: {
+    name: string | null;
+    role: AdminLogActorRole | null;
+    accountDeleted: boolean;
+  } | null;
   /** O casal da linha ("Ana & Marcos"), para a coluna Casamento; nulo sem casamento. */
   coupleNames: string | null;
 }
@@ -114,7 +122,7 @@ export interface AdminAlertRow {
   coupleNames: string | null;
   userId: string | null;
   /** A pessoa do alerta de usuário (o nome e o e-mail, para a tela 19). */
-  user: { name: string | null; email: string | null } | null;
+  user: { name: string | null; email: string | null; accountDeleted: boolean } | null;
   /** Falso sem casamento: o app não oferece Bloquear num já bloqueado. */
   weddingBlocked: boolean;
   entityType: string;

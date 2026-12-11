@@ -168,7 +168,7 @@ describe('Backoffice: equipe do evento (banco real)', () => {
 
     const expected = expect.objectContaining({
       action: 'event_staff.accepted',
-      actor: { name: `Carla ${mark}`, role: 'event_staff' },
+      actor: { name: `Carla ${mark}`, role: 'event_staff', accountDeleted: false },
     });
     const log = await get(support.cookie, '/logs', { userId: carla.userId }).expect(200);
     expect(log.body.items).toEqual([expected]);

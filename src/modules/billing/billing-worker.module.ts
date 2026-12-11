@@ -8,6 +8,25 @@ import { PurgeRetainedWeddings } from './application/wedding-lifecycle/purge-ret
 import { PrismaWeddingRetentionStore } from './infrastructure/backoffice/prisma-wedding-retention.store';
 import { PurgeSoonGiveUpHandler } from './infrastructure/jobs/purge-soon-give-up.handler';
 import { Module } from '@nestjs/common';
+import { COLLABORATION_NOTICE_MAILER } from '@/modules/access/application/ports/collaboration-notice-mailer.port';
+import { OutboxCollaborationNoticeMailer } from '@/modules/access/infrastructure/mail/outbox-collaboration-notice-mailer';
+import { PIX_KEY_EMAILS } from '@/modules/gifts/application/ports/pix-key-emails.port';
+import { PIX_KEY_NOTICE_SIGNAL } from '@/modules/gifts/application/ports/pix-key-notice-outbox.port';
+import { PixKeyDropNotices } from '@/modules/gifts/application/pix-key/pix-key-drop-notices.service';
+import { PixKeyNoticeSealer } from '@/modules/gifts/application/pix-key/pix-key-notice-sealer.service';
+import { BullmqPixKeyNoticeSignal } from '@/modules/gifts/infrastructure/jobs/bullmq-pix-key-notice-signal';
+import { PIX_KEY_NOTICES_QUEUE } from '@/modules/gifts/infrastructure/jobs/pix-key-notices.queue';
+import { TemplatePixKeyEmails } from '@/modules/gifts/infrastructure/mail/template-pix-key-emails';
+import { ACCOUNT_DELETION_EXECUTION_STORE } from './application/ports/account-deletion-execution.store.port';
+import { ACCOUNT_DELETION_MAILER } from './application/ports/account-deletion-mailer.port';
+import { ExecuteAccountDeletions } from './application/account-deletion/execute-account-deletions.use-case';
+import { PrismaAccountDeletionExecutionStore } from './infrastructure/backoffice/prisma-account-deletion-execution.store';
+import {
+  ACCOUNT_DELETION_QUEUE,
+  AccountDeletionProcessor,
+  AccountDeletionScheduler,
+} from './infrastructure/jobs/account-deletion.job';
+import { OutboxAccountDeletionMailer } from './infrastructure/mail/outbox-account-deletion-mailer';
 import { NOTIFICATIONS_QUEUE } from '@/modules/notifications/infrastructure/jobs/notifications-queue';
 import { GATEWAY_EVENT_QUEUE } from './application/ports/gateway-event.queue.port';
 import { GATEWAY_EVENT_STORE } from './application/ports/gateway-event.store.port';
@@ -69,6 +88,9 @@ import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/pr
     BullModule.registerQueue({ name: PAYMENT_REFUNDS_QUEUE }),
     BullModule.registerQueue({ name: PAYOUT_TRANSFERS_QUEUE }),
     BullModule.registerQueue({ name: WEDDING_LIFECYCLE_QUEUE }),
+    BullModule.registerQueue({ name: ACCOUNT_DELETION_QUEUE }),
+    // O aviso da chave Pix que cai com a saída da pessoa entra na fila dos avisos da chave.
+    BullModule.registerQueue({ name: PIX_KEY_NOTICES_QUEUE }),
     // O e-mail do pagamento confirmado entra na fila de e-mail, como na API.
     EmailQueuesModule,
   ],
@@ -108,6 +130,17 @@ import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/pr
     WeddingLifecycleProcessor,
     PayoutTransfersProcessor,
     WeddingLifecycleScheduler,
+    // O fim dos 7 dias da exclusão da conta (Conta RN10 a RN13).
+    { provide: ACCOUNT_DELETION_EXECUTION_STORE, useClass: PrismaAccountDeletionExecutionStore },
+    { provide: ACCOUNT_DELETION_MAILER, useClass: OutboxAccountDeletionMailer },
+    { provide: COLLABORATION_NOTICE_MAILER, useClass: OutboxCollaborationNoticeMailer },
+    { provide: PIX_KEY_EMAILS, useClass: TemplatePixKeyEmails },
+    { provide: PIX_KEY_NOTICE_SIGNAL, useClass: BullmqPixKeyNoticeSignal },
+    PixKeyNoticeSealer,
+    PixKeyDropNotices,
+    ExecuteAccountDeletions,
+    AccountDeletionProcessor,
+    AccountDeletionScheduler,
   ],
 })
 export class BillingWorkerModule {}

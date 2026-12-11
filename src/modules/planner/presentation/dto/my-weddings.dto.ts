@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { DeletionHoldResponse } from '@/modules/access/presentation/dto/deletion-hold.dto';
 import { IsIn, IsOptional } from 'class-validator';
 import type {
   CoupleInvitationView,
@@ -82,6 +83,9 @@ class MyWeddingItemResponse {
   /** A exclusão agendada: a da conta da única pessoa dona (`account`) ou a do casal. */
   @ApiProperty({ enum: ['account', 'wedding'], nullable: true })
   deletionSource: 'account' | 'wedding' | null;
+  /** A lápide da conta espera uma trava: o motivo no lugar da data que já passou. */
+  @ApiProperty({ type: DeletionHoldResponse, nullable: true })
+  deletionHold: DeletionHoldResponse | null;
 }
 
 const windowOf = (window: MyWeddingItem['eventDayWindow']): EventDayWindowResponse | null =>

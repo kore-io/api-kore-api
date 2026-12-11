@@ -1,7 +1,7 @@
 export interface UserAccount {
   id: string;
   email: string;
-  status: 'active' | 'blocked';
+  status: 'active' | 'blocked' | 'deleted';
 }
 
 export interface UserAccounts {

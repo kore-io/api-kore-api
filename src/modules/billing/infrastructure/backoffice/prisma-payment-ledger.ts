@@ -236,11 +236,17 @@ export class PrismaPaymentLedger implements PaymentLedger {
       },
       orderBy: { createdAt: 'asc' },
     });
-    return owners.map(({ userId, user }) => ({
-      userId,
-      email: user.email,
-      firstName: firstName(user.partners[0]?.displayName ?? user.name),
-    }));
+    return owners.flatMap(({ userId, user }) =>
+      user.email
+        ? [
+            {
+              userId,
+              email: user.email,
+              firstName: firstName(user.partners[0]?.displayName ?? user.name),
+            },
+          ]
+        : [],
+    );
   }
 
   async partnerNames({ weddingId }: { weddingId: string }): Promise<[string, string]> {

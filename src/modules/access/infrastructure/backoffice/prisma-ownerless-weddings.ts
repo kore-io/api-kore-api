@@ -64,7 +64,9 @@ export class PrismaOwnerlessWeddings implements OwnerlessWeddings {
         status: wedding.status as OwnerlessWedding['status'],
         lastActivityAt: wedding.lastActivityAt,
         noticeSentAt: wedding.purgeNoticeSentAt,
-        creator: wedding.createdBy,
+        creator: wedding.createdBy?.email
+          ? { email: wedding.createdBy.email, name: wedding.createdBy.name }
+          : null,
         partnerNames: [name(1), name(2)],
       };
     });

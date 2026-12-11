@@ -21,6 +21,9 @@ export interface MembershipSummary {
   lifecycle: WeddingLifecycle;
 }
 
+import type { DeletionHold } from '@/shared/kernel/account/deletion-hold';
+export type { DeletionHold };
+
 export interface WeddingLifecycle {
   status: string;
   /** Casamento bloqueado (Casamento bloqueado RN07): a faixa do bloqueio. */
@@ -33,6 +36,8 @@ export interface WeddingLifecycle {
   deletionScheduledFor: string | null;
   /** A exclusão agendada vem da conta da pessoa dona (`account`) ou do casal (`wedding`). */
   deletionSource: 'account' | 'wedding' | null;
+  /** Esperando uma trava: a data de exclusão já passou (S2). */
+  deletionHold: DeletionHold | null;
 }
 
 export interface AccountOverview {

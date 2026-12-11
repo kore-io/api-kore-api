@@ -6,6 +6,7 @@ import type {
 } from '@/modules/referral/application/ports/payout-data-store.port';
 import type { PixKeyType } from '@/shared/kernel/pix/pix-key';
 import type { TaxIdType } from '@/shared/kernel/pix/tax-id';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /** Na transação da requisição, com a RLS ligada (o kore_app só lê; grava pelas funções). */
 @Injectable()
@@ -141,7 +142,7 @@ export class PrismaPayoutDataStore implements PayoutDataStore {
       where: { id: userId },
       select: { email: true, name: true },
     });
-    return { email: user.email, firstName: user.name?.trim().split(/\s+/)[0] || null };
+    return { email: activeEmail(user), firstName: user.name?.trim().split(/\s+/)[0] || null };
   }
 
   async accessEmailChangedAt({ userId }: { userId: string }): Promise<Date | null> {

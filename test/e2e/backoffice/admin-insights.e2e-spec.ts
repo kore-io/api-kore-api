@@ -439,17 +439,17 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       { action: 'wedding.expired', actor: null, coupleNames: 'Ana & Marcos' },
       {
         action: 'guest.updated',
-        actor: { name: 'Juliana Prado', role: 'collaborator' },
+        actor: { name: 'Juliana Prado', role: 'collaborator', accountDeleted: false },
         coupleNames: 'Ana & Marcos',
       },
       {
         action: 'guest.created',
-        actor: { name: 'Ana Beatriz Moreira', role: 'owner' },
+        actor: { name: 'Ana Beatriz Moreira', role: 'owner', accountDeleted: false },
         coupleNames: 'Ana & Marcos',
       },
       {
         action: 'wedding.blocked',
-        actor: { name: 'Bruno Tavares', role: 'support' },
+        actor: { name: 'Bruno Tavares', role: 'support', accountDeleted: false },
         coupleNames: 'Ana & Marcos',
       },
     ]);
@@ -466,7 +466,7 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     }).expect(200);
     expect(byUser.body.items).toEqual([
       expect.objectContaining({
-        actor: { name: 'Juliana Prado', role: 'planner' },
+        actor: { name: 'Juliana Prado', role: 'planner', accountDeleted: false },
         coupleNames: null,
       }),
     ]);
@@ -684,6 +684,7 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
         userId: user.userId,
         name: `${['Ana', 'Bruno', 'Carla'][index]} ${mark}`,
         email: user.email,
+        accountDeleted: false,
       })),
       total: 3,
     });

@@ -1,3 +1,4 @@
+import type { DeletionHold } from '@/shared/kernel/account/deletion-hold';
 import type { AdminLogRow } from './admin-insights.reader.port';
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
 
@@ -105,6 +106,8 @@ export interface AdminWeddingGeneral extends AdminWeddingRow {
   graceUntil: string | null;
   purgeAt: string | null;
   deletionScheduledFor: string | null;
+  /** A lápide da conta espera uma trava: o motivo no lugar da data que já passou (S2). */
+  deletionHold: DeletionHold | null;
   /** O Pix pendente (só para o Admin; RN02 e RN06). */
   pendingPayment: {
     paymentId: string;

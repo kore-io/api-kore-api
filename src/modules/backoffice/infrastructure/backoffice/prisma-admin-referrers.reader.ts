@@ -35,7 +35,8 @@ interface RowSource {
   kind: 'planner';
   name: string | null;
   credit_name: string | null;
-  email: string;
+  email: string | null;
+  account_deleted: boolean;
   cities: string[] | null;
   status: AdminReferrerStatus;
   couples_count: bigint;
@@ -54,7 +55,7 @@ interface RowSource {
  * ajustes pelo estado do repasse em que estão.
  */
 const ROW_COLUMNS = Prisma.sql`
-  r.id, r.kind, u.name, pl.credit_name, u.email::text AS email, pl.cities, r.status,
+  r.id, r.kind, u.name, pl.credit_name, u.email::text AS email, (u.status = 'deleted') AS account_deleted, pl.cities, r.status,
   (SELECT count(*) FROM weddings w WHERE w.referrer_id = r.id AND w.status <> 'purged') AS couples_count,
   (SELECT coalesce(sum(c.amount_cents), 0) FROM commissions c
      WHERE c.referrer_id = r.id AND c.status = 'available' AND c.payout_id IS NULL)
@@ -95,6 +96,7 @@ function toRowOf({ row, role }: { row: RowSource; role: StaffRole }): AdminRefer
     name: row.name ?? '',
     creditName: row.credit_name,
     email: row.email,
+    accountDeleted: row.account_deleted,
     cities: row.cities ?? [],
     status: row.status,
     couplesCount: Number(row.couples_count),

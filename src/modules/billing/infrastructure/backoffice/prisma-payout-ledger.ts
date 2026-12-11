@@ -7,6 +7,7 @@ import type {
   LockedPayout,
   PayoutLedger,
 } from '@/modules/billing/application/ports/payout-ledger.port';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /** As escritas do repasse, na transação corrente do backoffice (fora da RLS). */
 @Injectable()
@@ -297,6 +298,6 @@ export class PrismaPayoutLedger implements PayoutLedger {
       where: { id: userId },
       select: { email: true, name: true },
     });
-    return { email: user.email, firstName: user.name?.trim().split(/\s+/)[0] || null };
+    return { email: activeEmail(user), firstName: user.name?.trim().split(/\s+/)[0] || null };
   }
 }

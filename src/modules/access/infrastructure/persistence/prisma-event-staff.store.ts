@@ -9,6 +9,7 @@ import type {
   EventStaffStore,
   EventStaffWedding,
 } from '@/modules/access/application/ports/event-staff-store.port';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 type Json = Omit<EventStaffInvitation, 'expiresAt' | 'revokedAt' | 'eventDate'> & {
   expiresAt: string;
@@ -223,7 +224,11 @@ export class PrismaEventStaffStore implements EventStaffStore {
     });
     if (!user) return null;
     const { eventStaffTermsVersion, ...account } = user;
-    return { ...account, confidentialityVersion: eventStaffTermsVersion };
+    return {
+      ...account,
+      email: activeEmail(account),
+      confidentialityVersion: eventStaffTermsVersion,
+    };
   }
 
   async isMember({ weddingId, userId }: { weddingId: string; userId: string }): Promise<boolean> {

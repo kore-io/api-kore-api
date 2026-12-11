@@ -227,6 +227,7 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
       couplesCount: 2,
       balances: { availableCents: 0, pendingCents: total, receivedCents: 0, inPayoutCents: 0 },
       payoutRequested: false,
+      accountDeleted: false,
     });
   });
 

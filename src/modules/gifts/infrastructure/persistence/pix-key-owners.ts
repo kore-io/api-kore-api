@@ -21,14 +21,18 @@ export async function pixKeyOwners({
     orderBy: { slot: 'asc' },
     select: { userId: true, displayName: true },
   });
-  return members.map(({ userId, user }) => {
+  return members.flatMap(({ userId, user }) => {
+    // Quem foi excluído já saiu do casamento; o e-mail nulo é só da lápide.
+    if (user.email === null) return [];
     const firstName = firstWord(user.name);
     const partner = partners.find((item) => item.userId === userId) ?? partners[0];
-    return {
-      userId,
-      email: user.email,
-      firstName,
-      displayName: firstName ?? firstWord(partner?.displayName ?? null) ?? user.email,
-    };
+    return [
+      {
+        userId,
+        email: user.email,
+        firstName,
+        displayName: firstName ?? firstWord(partner?.displayName ?? null) ?? user.email,
+      },
+    ];
   });
 }

@@ -7,6 +7,7 @@ import type {
   PlannerDigestWedding,
 } from '@/modules/notifications/application/ports/planner-digest-store.port';
 import { partnerNamesOf, recipientRole } from './notification-recipient';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /** O envio cabe na transação (o SMTP aceita em segundos). */
 const SEND_TRANSACTION_TIMEOUT_MS = 30_000;
@@ -26,6 +27,7 @@ export class PrismaPlannerDigestStore implements PlannerDigestStore {
     const rows = await this.prisma.$queryRaw<{ user_id: string }[]>`
       SELECT DISTINCT n.user_id::text AS user_id
       FROM notifications n
+      JOIN users du ON du.id = n.user_id AND du.status <> 'deleted'
       JOIN referrers r ON r.user_id = n.user_id AND r.kind = 'planner' AND r.status = 'active'
       JOIN planners p ON p.referrer_id = r.id
       LEFT JOIN notification_email_states s
@@ -74,8 +76,10 @@ export class PrismaPlannerDigestStore implements PlannerDigestStore {
           FROM notification_digest_states WHERE user_id = ${userId}::uuid FOR UPDATE`;
         const user = await tx.user.findUniqueOrThrow({
           where: { id: userId },
-          select: { email: true, name: true },
+          select: { email: true, name: true, status: true },
         });
+        // A conta excluída não recebe e-mail, nem esperando a lápide (Conta RN10).
+        if (user.status === 'deleted') return;
         const preferences = await tx.notificationPreference.findMany({
           where: { userId, weddingId: null, type: { in: ['rsvp', 'wedding_published'] } },
           select: { type: true, email: true },
@@ -136,7 +140,7 @@ export class PrismaPlannerDigestStore implements PlannerDigestStore {
         const frequency = (type: string) =>
           preferences.find((preference) => preference.type === type)?.email ?? 'daily';
         const change = await work({
-          email: user.email,
+          email: activeEmail(user),
           firstName: user.name?.trim().split(/\s+/)[0] || null,
           lastDigestDate: state.last_digest_date,
           rsvpFrequency: frequency('rsvp'),

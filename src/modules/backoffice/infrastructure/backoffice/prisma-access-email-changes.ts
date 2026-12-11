@@ -21,6 +21,7 @@ import {
 } from '@/modules/backoffice/domain/access-email-change';
 import { maskEmail } from '@/shared/kernel/text/mask-email';
 import type { StaffMember } from '@/modules/backoffice/domain/staff';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 export const ACCESS_EMAIL_CHANGED_ACTION = 'user.access_email_changed';
 export const ACCESS_EMAIL_CHECKS_FAILED_ACTION = 'user.access_email_checks_failed';
@@ -160,7 +161,7 @@ export class PrismaAccessEmailChanges implements AccessEmailChanges {
       if (await this.emailTaken({ tx, email: input.newEmail, userId, now }))
         return { result: 'email_in_use' };
 
-      const oldEmail = owner.user.email;
+      const oldEmail = activeEmail(owner.user);
       await this.replaceEmail({ tx, userId, newEmail: input.newEmail, now });
       await this.openAlert({
         tx,
@@ -314,7 +315,7 @@ export class PrismaAccessEmailChanges implements AccessEmailChanges {
         now,
       });
       await input.onChanged({ weddingIds: weddings.map((wedding) => wedding.id) });
-      return { result: 'changed', oldEmail: user.email, newEmail: input.newEmail };
+      return { result: 'changed', oldEmail: activeEmail(user), newEmail: input.newEmail };
     });
   }
 

@@ -98,7 +98,9 @@ export class AdminReferrerRowResponse {
   @ApiProperty({ example: 'Juliana Prado' }) name: string;
   @ApiProperty({ type: String, nullable: true, example: 'Prado Assessoria' })
   creditName: string | null;
-  email: string;
+  @ApiProperty({ type: String, nullable: true }) email: string | null;
+  @ApiProperty({ description: 'A conta foi excluída: sem e-mail nem nome (Conta RN11).' })
+  accountDeleted: boolean;
   @ApiProperty({ type: [String], example: ['Campinas', 'Valinhos'] }) cities: string[];
   @ApiProperty({ enum: ADMIN_REFERRER_STATUSES }) status: AdminReferrerStatus;
   /** Casais trazidos (sem os casamentos apagados). */
@@ -114,6 +116,7 @@ export class AdminReferrerRowResponse {
       name: row.name,
       creditName: row.creditName,
       email: row.email,
+      accountDeleted: row.accountDeleted,
       cities: [...row.cities],
       status: row.status,
       couplesCount: row.couplesCount,

@@ -9,6 +9,7 @@ import type {
   EmailChangeStore,
   OpenEmailChangeRequest,
 } from '@/modules/access/application/ports/email-change-store.port';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /** Pela conexão do backoffice; as tabelas da troca só são escritas pelas funções. */
 @Injectable()
@@ -20,11 +21,12 @@ export class PrismaEmailChangeStore implements EmailChangeStore {
       .$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`email_change:${userId}`}, 0))`;
   }
 
-  account({ userId }: { userId: string }): Promise<EmailChangeAccount> {
-    return this.db().user.findUniqueOrThrow({
+  async account({ userId }: { userId: string }): Promise<EmailChangeAccount> {
+    const user = await this.db().user.findUniqueOrThrow({
       where: { id: userId },
       select: { email: true, name: true, platformRole: true },
     });
+    return { ...user, email: activeEmail(user) };
   }
 
   async lastOwnChangeAt({ userId }: { userId: string }): Promise<Date | null> {
@@ -129,7 +131,7 @@ export class PrismaEmailChangeStore implements EmailChangeStore {
       weddingIds: row.wedding_ids,
       revokedInvitations: row.revoked_invitations.flatMap((item) => {
         const inviter = inviters.find((user) => user.id === item.invitedByUserId);
-        return inviter ? [{ to: inviter.email, inviterName: inviter.name }] : [];
+        return inviter?.email ? [{ to: inviter.email, inviterName: inviter.name }] : [];
       }),
     };
   }

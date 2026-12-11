@@ -19,9 +19,43 @@ export interface AccountDeletionOtherOwnerNotice {
   keptWeddings: string[];
 }
 
+/** A véspera do fim dos 7 dias: ainda dá para cancelar (Conta RN19). */
+export interface AccountDeletionEveNotice {
+  to: string;
+  firstName: string;
+  accessEndsOn: string;
+}
+
+/** O acesso saiu e a lápide espera a trava (Conta RN11 e RN19). */
+export interface AccountDeletionAccessEndedNotice {
+  to: string;
+  firstName: string;
+  hold: {
+    kind:
+      'refund_window' | 'refund_in_progress' | 'dispute' | 'wedding_blocked' | 'payout_processing';
+    until: string | null;
+  };
+}
+
+/** O contato do casamento passou para o e-mail de login de quem ficou (Conta RN12; 484(14)). */
+export interface AccountDeletionContactMovedNotice {
+  to: string;
+  firstName: string;
+}
+
+/** A conta foi excluída: o que saiu e o que a lei manda guardar (Conta RN19). */
+export interface AccountDeletionCompletedNotice {
+  to: string;
+  firstName: string;
+}
+
 export interface AccountDeletionMailer {
   requested({ notice }: { notice: AccountDeletionRequestedNotice }): Promise<void>;
   otherOwner({ notice }: { notice: AccountDeletionOtherOwnerNotice }): Promise<void>;
+  eve({ notice }: { notice: AccountDeletionEveNotice }): Promise<void>;
+  accessEnded({ notice }: { notice: AccountDeletionAccessEndedNotice }): Promise<void>;
+  completed({ notice }: { notice: AccountDeletionCompletedNotice }): Promise<void>;
+  contactMoved({ notice }: { notice: AccountDeletionContactMovedNotice }): Promise<void>;
 }
 
 export const ACCOUNT_DELETION_MAILER = Symbol('AccountDeletionMailer');

@@ -44,6 +44,7 @@ import {
   SAMPLE_PIX_KEY,
   SAMPLE_TRASHED_GIFT,
 } from './sample-gifts';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /** O seed roda em local, test e homologação; nunca em produção (decisão 181). */
 export const SEED_ALLOWED_ENVS = ['local', 'test', 'homolog'] as const;
@@ -421,7 +422,7 @@ async function upsertWedding({
     where: { slug: wedding.slug },
     select: { createdBy: { select: { email: true } } },
   });
-  if (existing && !existing.createdBy?.email.endsWith(`@${SAMPLE_EMAIL_DOMAIN}`)) {
+  if (existing && !existing.createdBy?.email?.endsWith(`@${SAMPLE_EMAIL_DOMAIN}`)) {
     throw new Error(
       `O endereço ${wedding.slug} é de um casamento que não é de exemplo; o seed não o sobrescreve.`,
     );
@@ -667,7 +668,7 @@ async function upsertEventStaff({
   if (!weddingId)
     throw new Error(`Casamento de exemplo desconhecido: ${SAMPLE_EVENT_STAFF.weddingSlug}`);
   const userId = accountOf(users, SAMPLE_EVENT_STAFF.account);
-  const { email } = await tx.user.update({
+  const account = await tx.user.update({
     where: { id: userId },
     data: {
       termsVersion,
@@ -677,6 +678,7 @@ async function upsertEventStaff({
     },
     select: { email: true },
   });
+  const email = activeEmail(account);
   const accepted = { userId, status: 'accepted' as const, acceptedAt: now };
   const active = await tx.eventStaffAccess.findFirst({
     where: { weddingId, revokedAt: null, OR: [{ userId }, { email }] },
