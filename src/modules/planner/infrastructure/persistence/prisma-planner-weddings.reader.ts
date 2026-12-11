@@ -1,3 +1,4 @@
+import { deletionSourceOf } from '@/modules/access/infrastructure/persistence/wedding-lifecycle';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@/generated/prisma/client';
 import { TenantTransaction } from '@/shared/database/tenant-transaction';
@@ -23,6 +24,8 @@ const WEDDING_SELECT = {
   createdByUserId: true,
   referralSource: true,
   rsvpDeadline: true,
+  deletionScheduledFor: true,
+  accountDeletionRequestId: true,
   referrer: { select: { userId: true } },
   partners: { select: { slot: true, displayName: true }, orderBy: { slot: 'asc' } },
   stats: {
@@ -57,6 +60,7 @@ function toRow(wedding: WeddingRow): CollaborationRow {
     referralSource: wedding.referralSource,
     referrerUserId: wedding.referrer?.userId ?? null,
     rsvpDeadline: day(wedding.rsvpDeadline),
+    deletionSource: deletionSourceOf({ wedding }),
     stats: {
       guestsTotal: wedding.stats?.guestsTotal ?? 0,
       confirmed: wedding.stats?.confirmed ?? 0,

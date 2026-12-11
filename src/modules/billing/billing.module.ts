@@ -54,12 +54,22 @@ import { PrismaBillingViewReader } from './infrastructure/persistence/prisma-bil
 import { PaymentsController } from './presentation/controllers/payments.controller';
 import { REFUND_REQUEST_STORE } from './application/ports/refund-request.store.port';
 import { RequestRefund } from './application/refunds/request-refund.use-case';
+import { ACCOUNT_DELETION_MAILER } from './application/ports/account-deletion-mailer.port';
+import { ACCOUNT_DELETION_PREVIEW_READER } from './application/ports/account-deletion-preview.reader.port';
+import { ACCOUNT_DELETION_STORE } from './application/ports/account-deletion.store.port';
+import { CancelAccountDeletion } from './application/account-deletion/cancel-account-deletion.use-case';
+import { GetAccountDeletionPreview } from './application/account-deletion/get-account-deletion-preview.use-case';
+import { RequestAccountDeletion } from './application/account-deletion/request-account-deletion.use-case';
+import { PrismaAccountDeletionStore } from './infrastructure/backoffice/prisma-account-deletion.store';
+import { OutboxAccountDeletionMailer } from './infrastructure/mail/outbox-account-deletion-mailer';
+import { PrismaAccountDeletionPreviewReader } from './infrastructure/persistence/prisma-account-deletion-preview.reader';
 import { WEDDING_DELETION_STORE } from './application/ports/wedding-deletion.store.port';
 import {
   CancelWeddingDeletion,
   RequestWeddingDeletion,
 } from './application/wedding-lifecycle/wedding-deletion.use-cases';
 import { PrismaWeddingDeletionStore } from './infrastructure/backoffice/prisma-wedding-deletion.store';
+import { MeDeletionController } from './presentation/controllers/me-deletion.controller';
 import { WeddingDeletionController } from './presentation/controllers/wedding-deletion.controller';
 import { ChangeEndDate } from './application/wedding-lifecycle/change-end-date.use-case';
 import { PrismaRefundRequestStore } from './infrastructure/persistence/prisma-refund-request.store';
@@ -86,6 +96,7 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     BillingQuoteController,
     PaymentsController,
     WeddingDeletionController,
+    MeDeletionController,
   ],
   providers: [
     ...PAYMENT_GATEWAY_PROVIDERS,
@@ -115,6 +126,12 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     { provide: WEDDING_DELETION_STORE, useClass: PrismaWeddingDeletionStore },
     RequestWeddingDeletion,
     CancelWeddingDeletion,
+    { provide: ACCOUNT_DELETION_STORE, useClass: PrismaAccountDeletionStore },
+    { provide: ACCOUNT_DELETION_PREVIEW_READER, useClass: PrismaAccountDeletionPreviewReader },
+    { provide: ACCOUNT_DELETION_MAILER, useClass: OutboxAccountDeletionMailer },
+    RequestAccountDeletion,
+    CancelAccountDeletion,
+    GetAccountDeletionPreview,
     AdminRefund,
     AdminPaymentActions,
     ExtendAsCourtesy,

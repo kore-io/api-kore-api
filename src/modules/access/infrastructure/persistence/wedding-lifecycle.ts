@@ -8,6 +8,7 @@ export const WEDDING_LIFECYCLE_SELECT = {
   expiredAt: true,
   paidThrough: true,
   deletionScheduledFor: true,
+  accountDeletionRequestId: true,
   blockedAt: true,
 } as const;
 
@@ -24,6 +25,7 @@ export function weddingLifecycle({
     expiredAt: Date | null;
     paidThrough: Date | null;
     deletionScheduledFor: Date | null;
+    accountDeletionRequestId: string | null;
     blockedAt: Date | null;
   };
 }): WeddingLifecycle {
@@ -35,5 +37,19 @@ export function weddingLifecycle({
     expiredAt: day(wedding.expiredAt),
     paidThrough: day(wedding.paidThrough),
     deletionScheduledFor: day(wedding.deletionScheduledFor),
+    deletionSource: deletionSourceOf({ wedding }),
   };
+}
+
+/**
+ * De onde veio a exclusão agendada (Conta RN09; contrato C10): a da conta de quem
+ * era a única pessoa dona, a do casal, ou nenhuma.
+ */
+export function deletionSourceOf({
+  wedding,
+}: {
+  wedding: { deletionScheduledFor: Date | null; accountDeletionRequestId: string | null };
+}): 'account' | 'wedding' | null {
+  if (wedding.deletionScheduledFor === null) return null;
+  return wedding.accountDeletionRequestId ? 'account' : 'wedding';
 }

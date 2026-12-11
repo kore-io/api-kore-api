@@ -1,3 +1,4 @@
+import { AccountDeletionScheduledErrorBody } from '@/modules/access/presentation/dto/account-deletion-error.dto';
 import { Body, Controller, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
 import { ApiAcceptedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
@@ -89,6 +90,7 @@ export class WeddingDeletionController {
     ActionNotAllowedErrorBody,
     WeddingNotFoundErrorBody,
     NoDeletionScheduledErrorBody,
+    AccountDeletionScheduledErrorBody,
   )
   async cancel(
     @CurrentSession() session: AuthenticatedSession,

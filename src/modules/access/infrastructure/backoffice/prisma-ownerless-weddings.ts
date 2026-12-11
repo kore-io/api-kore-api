@@ -20,6 +20,8 @@ const OWNERLESS_STATUSES = ['awaiting_couple', 'draft'] as const;
 // enquanto o casamento estiver bloqueado; volta na rodada depois do desbloqueio.
 const NO_ACTIVE_OWNER_NOT_BLOCKED: Prisma.WeddingWhereInput = {
   blockedAt: null,
+  // O sem dono que a cerimonialista criou e sai com a conta fica com o pedido dela.
+  accountDeletionRequestId: null,
   memberships: { none: { role: 'owner', removedAt: null } },
 };
 

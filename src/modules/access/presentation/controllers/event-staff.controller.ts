@@ -1,3 +1,5 @@
+import { AccountDeletionScheduledErrorBody } from '@/modules/access/presentation/dto/account-deletion-error.dto';
+import { FrozenDuringAccountDeletion } from '@/modules/access/presentation/http/decorators/frozen-during-account-deletion.decorator';
 import {
   Body,
   Controller,
@@ -86,7 +88,9 @@ export class EventStaffController {
 
   /** Convida pelo e-mail (RN03 e RN04). */
   @Post()
+  @FrozenDuringAccountDeletion()
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
     WeddingNotFoundErrorBody,
@@ -116,8 +120,10 @@ export class EventStaffController {
 
   /** Reenvia o convite com um link novo (RN04). */
   @Post(':id/resend')
+  @FrozenDuringAccountDeletion()
   @HttpCode(HttpStatus.OK)
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ session: true, write: true }),
     ActionNotAllowedErrorBody,
     WeddingNotFoundErrorBody,

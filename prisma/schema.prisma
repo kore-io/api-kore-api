@@ -138,8 +138,10 @@ model User {
   eventStaffInviteSends     EventStaffInviteSend[]
   guestsCheckedIn           Guest[]                  @relation("GuestCheckedInBy")
 
-  emailChangeRequests EmailChangeRequest[]
-  emailChanges        EmailChange[]
+  emailChangeRequests            EmailChangeRequest[]
+  emailChanges                   EmailChange[]
+  accountDeletionRequests        AccountDeletionRequest[] @relation("AccountDeletionUser")
+  accountDeletionRequestsByAdmin AccountDeletionRequest[] @relation("AccountDeletionAdmin")
 
   @@map("users")
 }
@@ -371,6 +373,9 @@ model Wedding {
   // Exclusão agendada pelo dono (Retenção RN05; B5-1): ortogonal ao status.
   deletionScheduledFor      DateTime?          @map("deletion_scheduled_for") @db.Date
   deletionRequestedByUserId String?            @map("deletion_requested_by_user_id") @db.Uuid
+  // O pedido de exclusão da conta que leva este casamento junto (Conta RN08). O
+  // kore_app não grava: só as funções do banco; zera no expurgo.
+  accountDeletionRequestId  String?            @map("account_deletion_request_id") @db.Uuid
   // Dia do evento (Mapa de mesas RN09): o que o convidado vê no site.
   showTableOnSite           Boolean            @default(false) @map("show_table_on_site")
   showQrOnSite              Boolean            @default(false) @map("show_qr_on_site")
@@ -400,6 +405,7 @@ model Wedding {
   notificationEmailStates NotificationEmailState[]
   blockedBy               User?                    @relation("WeddingBlockedBy", fields: [blockedByUserId], references: [id], onDelete: SetNull)
   deletionRequestedBy     User?                    @relation("WeddingDeletionRequestedBy", fields: [deletionRequestedByUserId], references: [id], onDelete: SetNull)
+  accountDeletionRequest  AccountDeletionRequest?  @relation("AccountDeletionWeddings", fields: [accountDeletionRequestId], references: [id], onDelete: SetNull)
   payments                Payment[]
   gatewayCustomers        GatewayCustomer[]
   commissions             Commission[]
@@ -418,6 +424,7 @@ model Wedding {
   @@index([createdByUserId], map: "idx_weddings_created_by_user_id")
   @@index([blockedByUserId], map: "idx_weddings_blocked_by_user_id")
   @@index([deletionRequestedByUserId], map: "idx_weddings_deletion_requested_by_user_id")
+  @@index([accountDeletionRequestId], map: "idx_weddings_account_deletion_request_id")
   @@index([publishedByUserId], map: "idx_weddings_published_by_user_id")
   @@index([referrerId, status], map: "idx_weddings_referrer_id_status")
   @@map("weddings")
@@ -2146,4 +2153,49 @@ model EmailChange {
 
   @@index([userId, changedAt(sort: Desc)], map: "idx_email_changes_user_id_changed_at")
   @@map("email_changes")
+}
+
+enum AccountDeletionOrigin {
+  self
+  admin
+
+  @@map("account_deletion_origin")
+}
+
+enum AccountDeletionStatus {
+  scheduled
+  canceled
+  waiting_lock
+  completed
+
+  @@map("account_deletion_status")
+}
+
+// Conta RN08: o pedido de exclusão da conta, com os 7 dias de carência. O
+// kore_app só lê o próprio; toda escrita passa por função SECURITY DEFINER.
+model AccountDeletionRequest {
+  id              String                @id @db.Uuid
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  userId          String                @map("user_id") @db.Uuid
+  origin          AccountDeletionOrigin
+  adminUserId     String?               @map("admin_user_id") @db.Uuid
+  reason          String?
+  requestedAt     DateTime              @map("requested_at") @db.Timestamptz(3)
+  // O dia em que o pedido chegou, quando o Admin o abre por outro canal.
+  receivedAt      DateTime?             @map("received_at") @db.Date
+  // O dia do fim do acesso, em Brasília (pedido + 7).
+  accessEndsOn    DateTime              @map("access_ends_on") @db.Date
+  status          AccountDeletionStatus @default(scheduled)
+  canceledAt      DateTime?             @map("canceled_at") @db.Timestamptz(3)
+  accessRemovedAt DateTime?             @map("access_removed_at") @db.Timestamptz(3)
+  completedAt     DateTime?             @map("completed_at") @db.Timestamptz(3)
+  responseDueOn   DateTime?             @map("response_due_on") @db.Date
+  answeredAt      DateTime?             @map("answered_at") @db.Timestamptz(3)
+
+  user     User      @relation("AccountDeletionUser", fields: [userId], references: [id], onDelete: Cascade)
+  admin    User?     @relation("AccountDeletionAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
+  weddings Wedding[] @relation("AccountDeletionWeddings")
+
+  @@index([userId, requestedAt(sort: Desc)], map: "idx_account_deletion_requests_user_id")
+  @@map("account_deletion_requests")
 }

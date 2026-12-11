@@ -54,6 +54,8 @@ export class PrismaWeddingRetentionStore implements WeddingRetentionStore {
         ...(weddingId ? { id: weddingId } : {}),
         // Bloqueado: nem aviso, nem expurgo (decisão 86).
         blockedAt: null,
+        // O casamento que sai com a conta é do pedido dela (Conta RN13; decisão 102).
+        accountDeletionRequestId: null,
         status: { not: 'purged' },
         OR: [
           { status: 'expired', deletionScheduledFor: null, purgeAt: { lte: noticeFrom } },

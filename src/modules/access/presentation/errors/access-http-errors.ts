@@ -1,3 +1,9 @@
+import {
+  AccountDeletionNotAllowedError,
+  AccountDeletionScheduledError,
+  EmailConfirmationMismatchError,
+  NoAccountDeletionError,
+} from '@/modules/access/domain/account/account-deletion';
 import { RecentAccessChangeError } from '@/modules/access/domain/members/recent-access-change';
 import { ReauthRequiredError } from '@/modules/access/domain/sessions/recent-session';
 import { ContrastTooLowError } from '@/modules/site/domain/site.errors';
@@ -366,6 +372,35 @@ export function toHttpError(error: unknown): unknown {
       error: 'RECENT_ACCESS_CHANGE',
       message: 'The access e-mail was changed less than 48 hours ago.',
       availableAt: error.availableAt.toISOString(),
+    });
+  }
+  if (error instanceof EmailConfirmationMismatchError) {
+    return new BadRequestException({
+      statusCode: 400,
+      error: 'EMAIL_CONFIRMATION_MISMATCH',
+      message: 'The typed e-mail is not the account e-mail.',
+    });
+  }
+  if (error instanceof AccountDeletionNotAllowedError) {
+    return new ForbiddenException({
+      statusCode: 403,
+      error: 'ACCOUNT_DELETION_NOT_ALLOWED',
+      message: 'Staff accounts are not deleted through the app.',
+    });
+  }
+  if (error instanceof AccountDeletionScheduledError) {
+    return new ConflictException({
+      statusCode: 409,
+      error: 'ACCOUNT_DELETION_SCHEDULED',
+      message: 'The account deletion is scheduled.',
+      accessEndsAt: error.accessEndsAt.toISOString(),
+    });
+  }
+  if (error instanceof NoAccountDeletionError) {
+    return new ConflictException({
+      statusCode: 409,
+      error: 'NO_ACCOUNT_DELETION',
+      message: 'There is no account deletion to cancel.',
     });
   }
   if (error instanceof EmailChangeNotAllowedError) {

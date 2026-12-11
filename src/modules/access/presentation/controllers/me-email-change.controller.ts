@@ -1,3 +1,5 @@
+import { AccountDeletionScheduledErrorBody } from '@/modules/access/presentation/dto/account-deletion-error.dto';
+import { FrozenDuringAccountDeletion } from '@/modules/access/presentation/http/decorators/frozen-during-account-deletion.decorator';
 import { Body, Controller, HttpCode, HttpStatus, Ip, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ConfirmEmailChange } from '@/modules/access/application/account/confirm-email-change.use-case';
@@ -41,10 +43,12 @@ export class MeEmailChangeController {
    * endereço já for de outra conta.
    */
   @Post()
+  @FrozenDuringAccountDeletion()
   @HttpCode(HttpStatus.ACCEPTED)
   @OwnTransactions()
   @AuthRateLimit()
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ReauthRequiredErrorBody,
     EmailChangeNotAllowedErrorBody,
@@ -73,10 +77,12 @@ export class MeEmailChangeController {
 
   /** Confirma o código: a troca vale, e as outras sessões caem. */
   @Post('confirm')
+  @FrozenDuringAccountDeletion()
   @HttpCode(HttpStatus.OK)
   @OwnTransactions()
   @AuthRateLimit()
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     EmailChangeNotAllowedErrorBody,
     EmailChangeTooSoonErrorBody,
