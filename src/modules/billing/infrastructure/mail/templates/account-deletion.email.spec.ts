@@ -2,7 +2,9 @@ import {
   phraseDay,
   accountDeletionAccessEndedEmail,
   accountDeletionCompletedEmail,
+  accountDeletionContactMovedEmail,
   accountDeletionEveEmail,
+  organizationOwnerChangedEmail,
 } from './account-deletion.email';
 
 /** Os três e-mails do fim dos 7 dias, com os textos finais da Pena (Conta RN19). */
@@ -59,5 +61,45 @@ describe('e-mails do fim dos 7 dias da exclusão da conta (RN19)', () => {
     const nextDay = new Date('2027-01-01T03:30:00Z');
     expect(phraseDay({ day: '2027-01-07', now: nextDay })).toBe('7 de jan.');
     expect(phraseDay({ day: '2026-12-31', now: nextDay })).toBe('31 de dez. de 2026');
+  });
+});
+
+const to = 'marcos@kore.local';
+
+describe('o contato do casamento e a saudação sem nome (decisão 488)', () => {
+  it('Conta RN12 e decisão 488 - o contato do casamento passou a quem ficou', () => {
+    const message = accountDeletionContactMovedEmail({ notice: { to, firstName: 'Marcos' } });
+
+    expect(message.subject).toBe('Seu e-mail agora é o contato do casamento');
+    expect(message.text).toBe(
+      [
+        'Olá, Marcos.',
+        'A outra pessoa do casal excluiu a conta. Por isso, o e-mail de contato do site agora é o seu e-mail de login.',
+        'Ele aparece no rodapé do site para quem entra pelo link do convite. Para trocar, abra Site › Editor › Dados básicos.',
+        'Dúvidas? Escreva para suporte@kore.com.br.',
+        'Você recebeu este e-mail porque faz parte deste casamento no Kore.',
+      ].join('\n\n'),
+    );
+    expect(message.html).toContain('A outra pessoa do casal excluiu a conta.');
+  });
+
+  it.each([
+    ['contato do casamento', accountDeletionContactMovedEmail({ notice: { to, firstName: '' } })],
+    ['conta excluída', accountDeletionCompletedEmail({ notice: { to, firstName: '' } })],
+    [
+      'responsável da assessoria',
+      organizationOwnerChangedEmail({
+        notice: {
+          to,
+          firstName: '',
+          role: 'member',
+          organizationName: 'Prado Assessoria',
+          successorFirstName: 'Juliana',
+        },
+      }),
+    ],
+  ])('decisão 488 - sem nome, "Olá!": %s', (_case, message) => {
+    expect(message.text.startsWith('Olá!\n\n')).toBe(true);
+    expect(message.text).not.toContain('Olá, ');
   });
 });

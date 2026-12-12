@@ -58,6 +58,8 @@ function toRow(payment: RowSource): AdminPaymentRow {
   };
 }
 
+const isDeleted = (referrer: { user: { status: string } }) => referrer.user.status === 'deleted';
+
 const referrerName = (referrer: {
   user: { name: string | null };
   planner: { creditName: string | null } | null;
@@ -144,7 +146,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
             referrer: {
               select: {
                 id: true,
-                user: { select: { name: true } },
+                user: { select: { name: true, status: true } },
                 planner: { select: { creditName: true } },
               },
             },
@@ -156,7 +158,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
             referrer: {
               select: {
                 id: true,
-                user: { select: { name: true } },
+                user: { select: { name: true, status: true } },
                 planner: { select: { creditName: true } },
               },
             },
@@ -199,7 +201,9 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       gatewayPaymentId: payment.gatewayPaymentId,
       appliedAt: payment.appliedAt,
       appliedByAdminAt: payment.appliedByAdminAt,
-      referrer: referrer ? { id: referrer.id, name: referrerName(referrer) } : null,
+      referrer: referrer
+        ? { id: referrer.id, name: referrerName(referrer), accountDeleted: isDeleted(referrer) }
+        : null,
       commission: payment.commission
         ? {
             amountCents: payment.commission.amountCents,
@@ -256,7 +260,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
                 },
                 referrer: {
                   select: {
-                    user: { select: { name: true } },
+                    user: { select: { name: true, status: true } },
                     planner: { select: { creditName: true } },
                   },
                 },
@@ -302,6 +306,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
                 paymentId: id,
                 referrerId: commission.referrerId,
                 referrerName: referrerName(commission.referrer),
+                referrerNameAccountDeleted: isDeleted(commission.referrer),
                 amountCents: commission.amountCents,
                 status: commission.status,
                 payoutStatus: commission.payout?.status ?? null,
@@ -393,7 +398,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
               status: true,
               referrer: {
                 select: {
-                  user: { select: { name: true } },
+                  user: { select: { name: true, status: true } },
                   planner: { select: { creditName: true } },
                 },
               },
@@ -427,6 +432,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
               amountCents: payment.commission.amountCents,
               status: payment.commission.status,
               referrerName: referrerName(payment.commission.referrer),
+              referrerNameAccountDeleted: isDeleted(payment.commission.referrer),
             }
           : null,
       })),

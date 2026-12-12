@@ -27,6 +27,7 @@ export interface AdminReferrer {
   id: string;
   kind: 'planner' | 'seller';
   name: string;
+  accountDeleted: boolean;
 }
 
 export interface AdminWeddingRow {
@@ -98,6 +99,7 @@ export interface AdminWeddingGeneral extends AdminWeddingRow {
     window: { start: Date; end: Date } | null;
     timezone: string;
     invitedBy: string | null;
+    invitedByAccountDeleted: boolean;
   }[];
   /**
    * O Dialog da troca do e-mail de acesso (RN09; decisão 316(11)(b)): se pede
@@ -127,7 +129,11 @@ export interface AdminWeddingGeneral extends AdminWeddingRow {
    * A última reatribuição do indicador, com o nome de quem era antes; só para o
    * Admin. Nula sem reatribuição.
    */
-  reassignment: { at: Date; previousName: string | null } | null;
+  reassignment: {
+    at: Date;
+    previousName: string | null;
+    previousNameAccountDeleted: boolean;
+  } | null;
   block: {
     blockedAt: Date;
     blockedBy: { userId: string; name: string | null } | null;

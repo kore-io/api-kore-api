@@ -24397,12 +24397,17 @@
             ],
             "type": "string"
           },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta de quem convidou foi excluída (Conta RN11): o nome vem vazio."
+          },
           "name": {
             "type": "string"
           }
         },
         "required": [
           "role",
+          "accountDeleted",
           "name"
         ]
       },
@@ -24945,6 +24950,10 @@
             "nullable": true,
             "description": "O nome de quem convidou."
           },
+          "invitedByAccountDeleted": {
+            "type": "boolean",
+            "description": "A conta de quem convidou foi excluída (Conta RN11): o nome vem nulo."
+          },
           "invitedByMembershipId": {
             "type": "string",
             "nullable": true,
@@ -24969,6 +24978,7 @@
           "name",
           "status",
           "invitedBy",
+          "invitedByAccountDeleted",
           "invitedByMembershipId",
           "expiresAt",
           "acceptedAt"
@@ -25234,6 +25244,10 @@
             "type": "string",
             "description": "O primeiro nome de quem convidou."
           },
+          "invitedByAccountDeleted": {
+            "type": "boolean",
+            "description": "A conta de quem convidou foi excluída (Conta RN11): o nome vem vazio."
+          },
           "window": {
             "nullable": true,
             "type": "object",
@@ -25258,6 +25272,7 @@
         "required": [
           "wedding",
           "invitedBy",
+          "invitedByAccountDeleted",
           "window",
           "terms",
           "needsName",
@@ -26667,12 +26682,17 @@
             "type": "string",
             "nullable": true,
             "description": "O nome de quem alterou pelo casal."
+          },
+          "actorNameAccountDeleted": {
+            "type": "boolean",
+            "description": "A conta de quem alterou foi excluída (Conta RN11): o nome vem nulo."
           }
         },
         "required": [
           "actor",
           "signedByName",
-          "actorName"
+          "actorName",
+          "actorNameAccountDeleted"
         ]
       },
       "TagSummaryResponse": {
@@ -26774,6 +26794,10 @@
             "description": "Obsoleto: o nome de `lastResponse` (quem assinou ou quem alterou).",
             "deprecated": true
           },
+          "respondedByAccountDeleted": {
+            "type": "boolean",
+            "deprecated": true
+          },
           "tags": {
             "description": "Só as do grupo.",
             "type": "array",
@@ -26802,6 +26826,7 @@
           "respondedAt",
           "lastResponse",
           "respondedBy",
+          "respondedByAccountDeleted",
           "tags",
           "id",
           "name",
@@ -27095,6 +27120,10 @@
             "type": "string",
             "nullable": true,
             "description": "Quem alterou pelo casal."
+          },
+          "actorNameAccountDeleted": {
+            "type": "boolean",
+            "description": "Nas respostas: a conta de quem alterou foi excluída (Conta RN11)."
           },
           "confirmed": {
             "type": "number"
@@ -28617,12 +28646,17 @@
           },
           "isMe": {
             "type": "boolean"
+          },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta de quem pediu foi excluída (Conta RN11): nome e e-mail vêm nulos."
           }
         },
         "required": [
           "firstName",
           "emailMasked",
-          "isMe"
+          "isMe",
+          "accountDeleted"
         ]
       },
       "WeddingPixKeyPending": {
@@ -28751,6 +28785,10 @@
             "type": "string",
             "nullable": true
           },
+          "requestedByNameAccountDeleted": {
+            "type": "boolean",
+            "description": "A conta de quem pediu foi excluída (Conta RN11): o nome vem nulo."
+          },
           "kind": {
             "enum": [
               "first",
@@ -28802,6 +28840,7 @@
           "id",
           "requestedAt",
           "requestedByName",
+          "requestedByNameAccountDeleted",
           "kind",
           "status",
           "previousKeyMasked",
@@ -33367,10 +33406,15 @@
             "type": "string",
             "nullable": true,
             "description": "Nulo quando a conta de quem marcou foi excluída (RN17)."
+          },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta de quem marcou foi excluída (Conta RN11): o nome vem nulo."
           }
         },
         "required": [
-          "name"
+          "name",
+          "accountDeleted"
         ]
       },
       "CheckInGuestResponse": {
@@ -38140,12 +38184,17 @@
             "type": "string",
             "format": "uuid"
           },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída (Conta RN11)."
+          },
           "name": {
             "type": "string"
           }
         },
         "required": [
           "id",
+          "accountDeleted",
           "name"
         ]
       },
@@ -38277,6 +38326,10 @@
       "RefundPreviewCommissionResponse": {
         "type": "object",
         "properties": {
+          "referrerNameAccountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída (Conta RN11)."
+          },
           "referrerName": {
             "type": "string"
           },
@@ -38289,6 +38342,7 @@
           }
         },
         "required": [
+          "referrerNameAccountDeleted",
           "referrerName",
           "totalCents",
           "paidCents"
@@ -39531,6 +39585,10 @@
             ],
             "type": "string"
           },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída (Conta RN11)."
+          },
           "name": {
             "type": "string"
           }
@@ -39538,6 +39596,7 @@
         "required": [
           "id",
           "kind",
+          "accountDeleted",
           "name"
         ]
       },
@@ -39763,6 +39822,10 @@
             "nullable": true,
             "description": "Nulo na conta excluída."
           },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída (Conta RN11)."
+          },
           "state": {
             "enum": [
               "checking",
@@ -39790,6 +39853,7 @@
         "required": [
           "referrerId",
           "name",
+          "accountDeleted",
           "state",
           "reason",
           "since",
@@ -40171,6 +40235,10 @@
             ],
             "type": "string"
           },
+          "accountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída (Conta RN11)."
+          },
           "name": {
             "type": "string"
           }
@@ -40178,6 +40246,7 @@
         "required": [
           "id",
           "kind",
+          "accountDeleted",
           "name"
         ]
       },
@@ -40404,6 +40473,10 @@
           "invitedBy": {
             "type": "string",
             "nullable": true
+          },
+          "invitedByAccountDeleted": {
+            "type": "boolean",
+            "description": "A conta de quem convidou foi excluída (Conta RN11): o nome vem nulo."
           }
         },
         "required": [
@@ -40414,7 +40487,8 @@
           "windowStart",
           "windowEnd",
           "timezone",
-          "invitedBy"
+          "invitedBy",
+          "invitedByAccountDeleted"
         ]
       },
       "AdminAccessEmailChangeResponse": {
@@ -40478,11 +40552,16 @@
             "nullable": true,
             "description": "Nulo quando não havia indicador antes.",
             "example": "Juliana Prado"
+          },
+          "previousNameAccountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída (Conta RN11)."
           }
         },
         "required": [
           "at",
-          "previousName"
+          "previousName",
+          "previousNameAccountDeleted"
         ]
       },
       "AdminBlockResponse": {
@@ -40952,6 +41031,10 @@
       "AdminWeddingPaymentCommissionResponse": {
         "type": "object",
         "properties": {
+          "referrerNameAccountDeleted": {
+            "type": "boolean",
+            "description": "A conta foi excluída (Conta RN11)."
+          },
           "amountCents": {
             "type": "number"
           },
@@ -40964,6 +41047,7 @@
           }
         },
         "required": [
+          "referrerNameAccountDeleted",
           "amountCents",
           "status",
           "referrerName"

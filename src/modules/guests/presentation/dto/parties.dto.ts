@@ -326,6 +326,8 @@ export class PartyHistoryEntryResponse {
   @ApiProperty({ type: String, nullable: true, required: false }) signedBy?: string | null;
   /** Quem alterou pelo casal. */
   @ApiProperty({ type: String, nullable: true, required: false }) actorName?: string | null;
+  /** Nas respostas: a conta de quem alterou foi excluída (Conta RN11). */
+  @ApiProperty({ required: false }) actorNameAccountDeleted?: boolean;
   @ApiProperty({ required: false }) confirmed?: number;
   @ApiProperty({ required: false }) declined?: number;
   /** Na alteração do casal: o convidado e a resposta. */
@@ -383,6 +385,8 @@ export class PartyLastResponseResponse {
   @ApiProperty({ type: String, nullable: true }) signedByName: string | null;
   /** O nome de quem alterou pelo casal. */
   @ApiProperty({ type: String, nullable: true }) actorName: string | null;
+  /** A conta de quem alterou foi excluída (Conta RN11): o nome vem nulo. */
+  @ApiProperty() actorNameAccountDeleted: boolean;
 }
 
 export class PartyListItemResponse {
@@ -404,6 +408,7 @@ export class PartyListItemResponse {
   lastResponse: PartyLastResponseResponse | null;
   /** Obsoleto: o nome de `lastResponse` (quem assinou ou quem alterou). */
   @ApiProperty({ type: String, nullable: true, deprecated: true }) respondedBy: string | null;
+  @ApiProperty({ deprecated: true }) respondedByAccountDeleted: boolean;
   /** Só as do grupo. */
   @ApiProperty({ type: [TagSummaryResponse] }) tags: TagSummaryResponse[];
 }

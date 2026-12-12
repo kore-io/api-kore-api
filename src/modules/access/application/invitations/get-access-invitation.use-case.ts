@@ -30,7 +30,7 @@ export type InviterRole = 'owner' | 'planner' | 'seller';
 export interface AccessInvitationView {
   kind: AccessInvitationKind;
   email: string | null;
-  invitedBy: { name: string; role: InviterRole };
+  invitedBy: { name: string; role: InviterRole; accountDeleted: boolean };
   wedding: {
     names: string;
     eventDate: Date | null;
@@ -107,7 +107,11 @@ export class GetAccessInvitation {
     return {
       kind: invitation.kind,
       email: invitation.email,
-      invitedBy: inviterOf({ invitation }),
+      invitedBy: {
+        ...inviterOf({ invitation }),
+        ...(invitation.inviter.accountDeleted ? { name: '' } : {}),
+        accountDeleted: invitation.inviter.accountDeleted,
+      },
       wedding: {
         names: coupleNames({ partners: wedding.partners }),
         eventDate: wedding.eventDate,

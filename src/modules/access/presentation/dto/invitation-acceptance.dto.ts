@@ -16,6 +16,8 @@ const trim = ({ value }: { value: unknown }): unknown =>
 class InvitedByResponse {
   name: string;
   @ApiProperty({ enum: ['owner', 'planner', 'seller'] }) role: 'owner' | 'planner' | 'seller';
+  /** A conta de quem convidou foi excluída (Conta RN11): o nome vem vazio. */
+  @ApiProperty() accountDeleted: boolean;
 }
 
 class InvitationWeddingResponse {

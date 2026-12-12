@@ -62,6 +62,10 @@ function message({
 
 const list = (names: string[]) => names.join(', ');
 
+/** Conta sem nome: "Olá!", e nunca "Olá, ." (decisão 488). */
+const greeting = (firstName: string): EmailBlock =>
+  paragraph(firstName ? `Olá, ${firstName}.` : 'Olá!');
+
 /** À pessoa que pediu: o que sai, quando, e onde desistir. */
 export function accountDeletionRequestedEmail({
   notice,
@@ -76,7 +80,7 @@ export function accountDeletionRequestedEmail({
     subject: 'Sua conta no Kore será excluída em 7 dias',
     preheader: `Até ${formatShortDay(notice.accessEndsOn)}, dá para desistir.`,
     blocks: [
-      paragraph(`Olá, ${notice.firstName}.`),
+      greeting(notice.firstName),
       paragraph(`Recebemos seu pedido para excluir a conta. O acesso sai em ${day}.`),
       ...(notice.deletedWeddings.length
         ? [
@@ -106,7 +110,7 @@ export function accountDeletionOtherOwnerEmail({
     subject: `${notice.requesterFirstName} pediu para excluir a conta no Kore`,
     preheader: `O acesso dela ou dele sai em ${formatShortDay(notice.accessEndsOn)}.`,
     blocks: [
-      paragraph(`Olá, ${notice.firstName}.`),
+      greeting(notice.firstName),
       paragraph(
         `${notice.requesterFirstName} pediu para excluir a conta no Kore. O acesso sai em ${day}.`,
       ),
@@ -143,7 +147,7 @@ export function accountDeletionEveEmail({
     preheader: 'Hoje ainda dá para cancelar a exclusão.',
     footer: OWN_ACCOUNT_FOOTER,
     blocks: [
-      paragraph(`Olá, ${notice.firstName}.`),
+      greeting(notice.firstName),
       paragraph(
         `Sua conta será excluída, e amanhã, ${phraseDay({ day: notice.accessEndsOn, now })}, você perde o acesso.`,
       ),
@@ -180,7 +184,7 @@ export function accountDeletionAccessEndedEmail({
     footer: OWN_ACCOUNT_FOOTER,
     closing: PRIVACY_LINE,
     blocks: [
-      paragraph(`Olá, ${notice.firstName}.`),
+      greeting(notice.firstName),
       paragraph('Sua conta não entra mais no Kore.'),
       paragraph(
         `Seus dados ainda não foram excluídos porque ${HOLD_TEXT[notice.hold.kind]}. A exclusão acontece ${when}, e avisamos você.`,
@@ -202,7 +206,7 @@ export function accountDeletionCompletedEmail({
     footer: 'Este é o último e-mail sobre esta conta.',
     closing: PRIVACY_LINE,
     blocks: [
-      paragraph(`Olá, ${notice.firstName}.`),
+      greeting(notice.firstName),
       paragraph('Excluímos sua conta e seus dados pessoais.'),
       paragraph('Guardamos só o que a lei manda, como registros de pagamento, pelo prazo legal.'),
       paragraph('Se quiser voltar, é só criar uma conta nova.'),
@@ -210,7 +214,7 @@ export function accountDeletionCompletedEmail({
   });
 }
 
-/** O e-mail de contato do casamento passou a ser o de quem ficou (Conta RN12; texto da Pena). */
+/** O e-mail de contato do casamento passou a ser o de quem ficou (Conta RN12; texto da Pena, decisão 488). */
 export function accountDeletionContactMovedEmail({
   notice,
 }: {
@@ -218,14 +222,17 @@ export function accountDeletionContactMovedEmail({
 }): EmailMessage {
   return message({
     to: notice.to,
-    subject: 'O contato do seu casamento no Kore agora é o seu e-mail',
-    preheader: 'A outra pessoa excluiu a conta.',
+    subject: 'Seu e-mail agora é o contato do casamento',
+    preheader: 'A outra pessoa do casal excluiu a conta.',
+    footer: 'Você recebeu este e-mail porque faz parte deste casamento no Kore.',
     blocks: [
-      paragraph(`Olá, ${notice.firstName}.`),
+      greeting(notice.firstName),
       paragraph(
-        'A outra pessoa do casal excluiu a conta, e o e-mail de contato do casamento passou a ser o seu e-mail de login.',
+        'A outra pessoa do casal excluiu a conta. Por isso, o e-mail de contato do site agora é o seu e-mail de login.',
       ),
-      paragraph('Você pode trocá-lo quando quiser, nas informações do site.'),
+      paragraph(
+        'Ele aparece no rodapé do site para quem entra pelo link do convite. Para trocar, abra Site › Editor › Dados básicos.',
+      ),
     ],
   });
 }
@@ -247,7 +254,7 @@ export function organizationOwnerChangedEmail({
       : `${notice.successorFirstName} agora responde pela assessoria no Kore`,
     preheader: 'Quem respondia por ela excluiu a conta.',
     blocks: [
-      paragraph(`Olá, ${notice.firstName}.`),
+      greeting(notice.firstName),
       paragraph(
         successor
           ? `Quem respondia pela assessoria ${notice.organizationName} excluiu a conta e indicou você. Agora você responde por ela no Kore.`

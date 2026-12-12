@@ -11,6 +11,7 @@ import { publishByPayment, seedPaidExtension } from '../support/factories/paymen
 import { seedReferrer } from '../support/factories/referrers';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const ORIGIN = process.env.ALLOWED_ORIGINS?.split(',')[0] ?? 'http://localhost:5173';
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
@@ -194,7 +195,11 @@ describe('Backoffice: reatribuir o indicador (Backoffice - acesso RN07; banco re
       .expect(200);
     return response.body.general as {
       publicationPaidAt: string | null;
-      reassignment: { at: string; previousName: string | null } | null;
+      reassignment: {
+        at: string;
+        previousName: string | null;
+        previousNameAccountDeleted: boolean;
+      } | null;
     };
   }
 
@@ -213,6 +218,11 @@ describe('Backoffice: reatribuir o indicador (Backoffice - acesso RN07; banco re
     await put(admin.cookie, weddingId, { referrerId: fabiana.referrerId, reason }).expect(200);
     const first = (await general(admin.cookie, weddingId)).reassignment!;
     expect(first.previousName).toBe('Juliana Prado');
+    expect(first.previousNameAccountDeleted).toBe(false);
+    await markAccountDeleted({ db, userId: juliana.userId });
+    expect((await general(admin.cookie, weddingId)).reassignment).toMatchObject({
+      previousNameAccountDeleted: true,
+    });
     expect(new Date(first.at).getTime()).toBeGreaterThanOrEqual(before - 1000);
 
     // A última vale: tirando o indicador e pondo outro, quem era antes é ninguém.

@@ -84,6 +84,8 @@ export class CheckInArrivalsBody extends CheckInSourceBody {
 export class CheckInByResponse {
   /** Nulo quando a conta de quem marcou foi excluída (RN17). */
   @ApiProperty({ type: String, nullable: true }) name: string | null;
+  /** A conta de quem marcou foi excluída (Conta RN11): o nome vem nulo. */
+  @ApiProperty() accountDeleted: boolean;
 }
 
 export class CheckInTableRefResponse {

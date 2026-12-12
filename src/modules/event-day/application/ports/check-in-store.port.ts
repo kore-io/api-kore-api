@@ -7,6 +7,11 @@ import type {
 type RsvpStatus = 'pending' | 'confirmed' | 'declined';
 
 /** Só o que a equipe pode ver (Equipe do evento RN06): nenhum contato. */
+export interface CheckedInBy {
+  name: string | null;
+  accountDeleted: boolean;
+}
+
 export interface CheckInGuestRow {
   id: string;
   name: string | null;
@@ -72,8 +77,8 @@ export interface CheckInStore {
   /** O grupo com as pessoas fora da lixeira; nulo se ele não existe ou está nela. */
   party(input: { weddingId: string; partyId: string }): Promise<CheckInPartyRow | null>;
   search(input: { weddingId: string; pattern: string; limit: number }): Promise<CheckInSearchRow[]>;
-  /** O nome de quem marcou, por pessoa; sem a conta, não há nome (RN17). */
-  checkedInNames(input: { weddingId: string }): Promise<Map<string, string | null>>;
+  /** Quem marcou, por pessoa; a conta excluída vem sem nome e marcada (Conta RN11). */
+  checkedInNames(input: { weddingId: string }): Promise<Map<string, CheckedInBy>>;
   /** As pessoas pedidas, fora da lixeira, travadas até o fim da transação. */
   lockGuests(input: {
     weddingId: string;

@@ -51,6 +51,7 @@ const coupleLink: InvitationSnapshot = {
     userId: 'u-lucas',
     email: 'l@x.com',
     name: 'Lucas',
+    accountDeleted: false,
     partnerName: null,
     referrerKind: 'seller',
     creditName: null,

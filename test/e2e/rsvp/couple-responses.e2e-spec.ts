@@ -7,6 +7,7 @@ import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.ser
 import { createTestApp } from '../support/harness/create-test-app';
 import { signedInUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const APP_ORIGIN = 'http://localhost:5173';
 const SITE_ORIGIN = 'http://localhost:5174';
@@ -277,8 +278,40 @@ describe('Prazo de resposta e respostas pelo casal (banco real)', () => {
       actor: 'couple',
       signedByName: null,
       actorName: 'Juliana Prado',
+      actorNameAccountDeleted: false,
     });
     expect(item.respondedAt).not.toBeNull();
+  });
+
+  it('Conta RN11 - a alteração de quem teve a conta excluída vem sem nome e com a marca; o site do convidado não mostra', async () => {
+    const { ana, juliana, weddingId, createParty, slug } = await scenario();
+    const created = await createParty({ name: 'Família Moreira', guests: [{ name: 'Pedro' }] });
+    await alter(juliana.cookie, weddingId, created.guests[0].id, {
+      version: 1,
+      status: 'confirmed',
+    }).expect(200);
+    await markAccountDeleted({ db, userId: juliana.userId });
+    const get = (path: string) =>
+      http().get(`/v1/weddings/${weddingId}${path}`).set('Cookie', ana.cookie).expect(200);
+
+    const list = await get('/parties');
+    expect(list.body.data[0]).toMatchObject({
+      respondedBy: null,
+      respondedByAccountDeleted: true,
+      lastResponse: { actor: 'couple', actorName: null, actorNameAccountDeleted: true },
+    });
+    const detail = await get(`/parties/${created.id}`);
+    expect(
+      (detail.body.history as { kind: string }[]).find((entry) => entry.kind === 'response'),
+    ).toMatchObject({ actor: 'couple', actorName: null, actorNameAccountDeleted: true });
+
+    const token = (detail.body.link.url as string).split('/').at(-1);
+    const guest = await http()
+      .get(`/v1/sites/${slug}`)
+      .query({ g: token })
+      .set('Origin', SITE_ORIGIN)
+      .expect(200);
+    expect(JSON.stringify(guest.body)).not.toMatch(/Juliana|AccountDeleted|accountDeleted/);
   });
 
   it('RN04 e decisão 217(2) - grupo não enviado, em rascunho: o casal marca e o grupo fica respondido', async () => {
@@ -423,6 +456,7 @@ describe('Prazo de resposta e respostas pelo casal (banco real)', () => {
         actor: 'party',
         signedBy: 'Célia Moreira',
         actorName: null,
+        actorNameAccountDeleted: false,
         confirmed: 2,
         declined: 0,
         guest: null,

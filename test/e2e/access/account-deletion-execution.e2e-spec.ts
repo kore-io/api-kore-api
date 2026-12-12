@@ -703,7 +703,7 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       expect((await wedding(weddingId)).contactEmail).toBe(marcos.email.toLowerCase());
       await waitForInbox({
         to: marcos.email,
-        subject: 'O contato do seu casamento no Kore agora é o seu e-mail',
+        subject: 'Seu e-mail agora é o contato do casamento',
       });
       expect(
         await db.applicationLog.count({

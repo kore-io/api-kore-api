@@ -324,6 +324,7 @@ describe('Backoffice: ações na cerimonialista (Backoffice - cobrança RN08; ba
       amountCents: 60_000,
       adminUserId: admin.userId,
       referrerName,
+      referrerNameAccountDeleted: false,
       adminName,
     });
     const stored = await db.alert.findFirstOrThrow({

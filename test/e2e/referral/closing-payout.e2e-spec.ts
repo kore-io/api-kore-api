@@ -697,11 +697,18 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       balanceCents: 3100,
       stalledSince: null,
     });
+    // Com o nome ainda na linha, como antes da lápide: o nulo vem do status (Conta RN11).
+    const { userId } = await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } });
+    await db.user.update({
+      where: { id: userId },
+      data: { name: 'Juliana Prado', email: `antes.da.lapide.${userId}@kore.local` },
+    });
     const list = await admin(root.cookie, 'get', '/payouts?status=requested').expect(200);
     expect(list.body.closingChecks).toContainEqual(
       expect.objectContaining({
         referrerId: person.referrerId,
         name: null,
+        accountDeleted: true,
         state: 'checking',
         reason: 'recent_pix_key',
         balanceCents: 3100,

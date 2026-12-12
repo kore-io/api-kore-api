@@ -34,7 +34,12 @@ export interface PixKeyScreen {
         activeFrom: Date | null;
         /** A data espera o Cancelar da troca de um e-mail (Conta RN04). */
         cause: 'email_change' | null;
-        requestedBy: { firstName: string | null; emailMasked: string | null; isMe: boolean };
+        requestedBy: {
+          firstName: string | null;
+          emailMasked: string | null;
+          isMe: boolean;
+          accountDeleted: boolean;
+        };
       })
     | null;
   /** A troca confirmada que ainda não vale (decisão 381(10)). */
@@ -139,6 +144,7 @@ export class GetPixKey {
           firstName: pending.requestedByName?.trim().split(/\s+/)[0] || null,
           emailMasked: pending.requestedByEmail && maskEmail(pending.requestedByEmail),
           isMe: pending.requestedByUserId === userId,
+          accountDeleted: pending.requestedByAccountDeleted,
         },
       },
       changeInProgressUntil: pending?.status === 'pending_activation' ? pending.activeFrom : null,
