@@ -437,6 +437,97 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(await alertsOf(created.referrerId, 'closing_payout_stalled')).toHaveLength(1);
   });
 
+  describe('499(6) - o Alert de encerramento parado', () => {
+    const start = new Date();
+    const after = (days: number) => new Date(start.getTime() + days * DAY + 60_000);
+    const stalledOf = (referrerId: string) =>
+      db.alert.findMany({
+        where: { type: 'closing_payout_stalled', entityId: referrerId },
+        orderBy: { createdAt: 'asc' },
+      });
+    const resolve = (referrerId: string) =>
+      db.alert.updateMany({
+        where: { type: 'closing_payout_stalled', entityId: referrerId },
+        data: { status: 'resolved', resolvedAt: new Date() },
+      });
+
+    it('resolvido pelo Admin, não reabre na mesma espera; numa espera nova, abre de novo', async () => {
+      const person = await juliana({ key: 'none' });
+      await run(person.referrerId, after(0));
+      await run(person.referrerId, after(31));
+      expect(await stalledOf(person.referrerId)).toHaveLength(1);
+      await resolve(person.referrerId);
+
+      await run(person.referrerId, after(32));
+      await run(person.referrerId, after(70));
+      expect(await stalledOf(person.referrerId)).toMatchObject([{ status: 'resolved' }]);
+
+      // A espera acaba (a comissão voltou a aguardar) e outra começa.
+      const own = { where: { referrerId: person.referrerId } };
+      await db.commission.updateMany({ ...own, data: { status: 'pending' } });
+      await run(person.referrerId, after(71));
+      await db.commission.updateMany({ ...own, data: { status: 'available' } });
+      await run(person.referrerId, after(72));
+      await run(person.referrerId, after(101));
+      expect(await stalledOf(person.referrerId)).toHaveLength(1);
+      await run(person.referrerId, after(103));
+      expect(await stalledOf(person.referrerId)).toMatchObject([
+        { status: 'resolved' },
+        { status: 'open' },
+      ]);
+    });
+
+    it('o repasse criado e não pago, resolvido pelo Admin, também não reabre', async () => {
+      const person = await juliana();
+      await run(person.referrerId, after(0));
+      await run(person.referrerId, after(31));
+      await resolve(person.referrerId);
+      await run(person.referrerId, after(32));
+      expect(await stalledOf(person.referrerId)).toMatchObject([{ status: 'resolved' }]);
+    });
+
+    it('a comissão bloqueada há mais de 30 dias também abre, uma vez por bloqueio, com o valor parado', async () => {
+      const person = await juliana({ amounts: [3100, 4000] });
+      const { id } = person.commissions[0];
+      const block = () =>
+        db.commission.update({ where: { id }, data: { status: 'blocked', blockReason: 'admin' } });
+      await block();
+
+      await run(person.referrerId, after(29));
+      expect(await stalledOf(person.referrerId)).toHaveLength(0);
+      await run(person.referrerId, after(31));
+      // A bloqueada e o saldo que espera por ela.
+      expect(await stalledOf(person.referrerId)).toMatchObject([
+        { status: 'open', data: { balanceCents: 7100 } },
+      ]);
+      await resolve(person.referrerId);
+      await run(person.referrerId, after(32));
+      expect(await stalledOf(person.referrerId)).toHaveLength(1);
+
+      await db.commission.update({ where: { id }, data: { status: 'pending', blockReason: null } });
+      await block();
+      await run(person.referrerId, after(33));
+      expect(await stalledOf(person.referrerId)).toHaveLength(2);
+    });
+
+    it('a comissão só aguardando a liberação, ou a bloqueada de uma conta ativa, não abre', async () => {
+      const waiting = await juliana();
+      await db.commission.updateMany({
+        where: { referrerId: waiting.referrerId },
+        data: { status: 'pending' },
+      });
+      const active = await juliana({ close: false });
+      await db.commission.updateMany({
+        where: { referrerId: active.referrerId },
+        data: { status: 'blocked', blockReason: 'admin' },
+      });
+      for (const { referrerId } of [waiting, active]) {
+        await run(referrerId, after(40));
+        expect(await stalledOf(referrerId)).toHaveLength(0);
+      }
+    });
+  });
+
   it('RN15 - saldo negativo é baixado, com Alert e log, antes de criar o repasse; sem saldo não cria nada', async () => {
     const person = await juliana({ amounts: [] });
     await db.commissionAdjustment.create({
