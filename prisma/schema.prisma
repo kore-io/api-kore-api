@@ -145,6 +145,7 @@ model User {
   emailChanges                       EmailChange[]
   accountDeletionRequests            AccountDeletionRequest[] @relation("AccountDeletionUser")
   accountDeletionRequestsByAdmin     AccountDeletionRequest[] @relation("AccountDeletionAdmin")
+  dataExportRequests                 DataExportRequest[]
   accountDeletionRequestsAsSuccessor AccountDeletionRequest[] @relation("AccountDeletionSuccessor")
 
   @@map("users")
@@ -2183,6 +2184,22 @@ model EmailChange {
 
   @@index([userId, changedAt(sort: Desc)], map: "idx_email_changes_user_id_changed_at")
   @@map("email_changes")
+}
+
+// O pedido de exportar os dados da conta (Conta RN20 e RN21): só o hash do token e as 24 h; o
+// arquivo nunca é guardado. Escrita só pelas funções request_data_export e cancel_email_change.
+model DataExportRequest {
+  id            String    @id @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  userId        String    @map("user_id") @db.Uuid
+  tokenHash     String    @unique(map: "uq_data_export_requests_token_hash") @map("token_hash")
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  invalidatedAt DateTime? @map("invalidated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)], map: "idx_data_export_requests_user_id_created_at")
+  @@map("data_export_requests")
 }
 
 enum AccountDeletionOrigin {

@@ -71,6 +71,8 @@ export const RESERVED_SLUG_LIST = [
   // A conta e o Cancelar da troca do e-mail (Conta RN01 e RN03).
   'conta',
   'cancelar-troca-email',
+  // A tela do link da exportação dos dados (Conta RN21).
+  'meus-dados',
   'i',
   'termos',
   'privacidade',

@@ -3118,6 +3118,184 @@
         ]
       }
     },
+    "/v1/me/data-export": {
+      "post": {
+        "operationId": "MeDataExportController_request_v1",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportRequestedResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReauthRequiredErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecentAccessChangeErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RateLimitedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TooManyDataExportsErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Pede os dados: login recente; o link de 24 horas vai ao e-mail da conta, nada baixa na tela.",
+        "tags": [
+          "me"
+        ],
+        "x-frozen-during-account-deletion": true,
+        "x-not-in-support-session": true
+      }
+    },
+    "/v1/me/data-export/download": {
+      "post": {
+        "operationId": "MeDataExportController_download_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataExportDownloadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportFileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Abre o link, com a sessão da mesma conta: o JSON sai na hora, sem cache.",
+        "tags": [
+          "me"
+        ],
+        "x-not-in-support-session": true
+      }
+    },
     "/v1/me/referrer/tax-id": {
       "put": {
         "operationId": "PayoutDataController_setTaxId_v1",
@@ -25395,6 +25573,169 @@
           "pixKeyCanceled"
         ]
       },
+      "TooManyDataExportsErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              429
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "TOO_MANY_DATA_EXPORTS"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "availableAt": {
+            "type": "string",
+            "description": "Quando o próximo pedido volta a valer.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "availableAt"
+        ]
+      },
+      "DataExportRequestedResponse": {
+        "type": "object",
+        "properties": {
+          "emailMasked": {
+            "type": "string",
+            "description": "O e-mail da conta, mascarado: o link foi para lá."
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "O link vale 24 horas.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "emailMasked",
+          "expiresAt"
+        ]
+      },
+      "DataExportNotFoundErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              404
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "DATA_EXPORT_NOT_FOUND"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "DataExportExpiredErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              410
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "DATA_EXPORT_EXPIRED"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "DataExportDownloadBody": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "O token do fragmento do link do e-mail.",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "DataExportFileResponse": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "account": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "loginMethods": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "weddings": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "eventStaff": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "referrer": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true
+          },
+          "organizations": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "account",
+          "loginMethods",
+          "weddings",
+          "eventStaff",
+          "referrer",
+          "organizations"
+        ]
+      },
       "TaxIdLockedErrorBody": {
         "type": "object",
         "properties": {
@@ -43150,6 +43491,7 @@
           "entrar",
           "conta",
           "cancelar-troca-email",
+          "meus-dados",
           "i",
           "termos",
           "privacidade",
