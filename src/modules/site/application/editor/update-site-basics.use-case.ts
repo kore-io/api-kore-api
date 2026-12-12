@@ -4,12 +4,14 @@ import {
 } from '@/modules/logs/application/ports/application-log-writer.port';
 import { Inject, Injectable } from '@nestjs/common';
 import { CheckSlugAvailability } from '@/modules/access/application/weddings/check-slug-availability.use-case';
+import { ConfirmPixLikeText } from '@/modules/gifts/application/pix-key/confirm-pix-like-text.use-case';
 import { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
 import {
   timezoneForState,
   type BrazilianState,
 } from '@/modules/access/domain/weddings/wedding-signup';
 import { parsePhone } from '@/modules/guests/domain/parties/phone';
+import { localDate } from '@/shared/kernel/time/local-date';
 import { endDateRange, isEndDateInRange } from '@/modules/site/domain/publication';
 import {
   EndDateOutOfRangeError,
@@ -48,7 +50,17 @@ export interface SiteBasicsInput {
   coverImageId?: string | null;
   /** A assinatura da assessoria no rodapé (Assinatura RN05): só o dono muda. */
   showPlannerCredit?: boolean;
+  /** Já normalizado (DTO); null volta ao texto do Kore (Agradecimento RN07). */
+  thankYouMessage?: string | null;
+  /** A pessoa confirmou o aviso de texto com chave Pix (Agradecimento RN11). */
+  pixKeyWarningConfirmed?: boolean;
 }
+
+/** A resposta do PATCH: o Editor e o prazo do RSVP apagado pela reabertura (RN12), se foi. */
+export type SiteBasicsResult = SiteEditorView & {
+  /** `AAAA-MM-DD`: o prazo vencido que a data nova apagou; nulo = nada apagado. */
+  rsvpDeadlineCleared: string | null;
+};
 
 const toDate = (value: string | null): Date | null =>
   value === null ? null : new Date(`${value}T00:00:00Z`);
@@ -74,6 +86,7 @@ export class UpdateSiteBasics {
     @Inject(SITE_IMAGE_STORE) private readonly images: SiteImageStore,
     @Inject(APPLICATION_LOG_WRITER) private readonly log: ApplicationLogWriter,
     private readonly imageUsage: RecalculateSiteImageUsage,
+    private readonly pixLikeText: ConfirmPixLikeText,
   ) {}
 
   async execute({
@@ -86,12 +99,21 @@ export class UpdateSiteBasics {
     weddingId: string;
     input: SiteBasicsInput;
     now: Date;
-  }): Promise<SiteEditorView> {
+  }): Promise<SiteBasicsResult> {
     const role = await this.authorization.require({ userId, weddingId, action: 'manage_site' });
     // O mesmo lock do limite, da rotina de limpeza e das seções (S4 RN07 e RN08).
     await this.images.lockWedding({ weddingId });
     const site = await this.reader.read({ weddingId });
     if (!site) throw new Error('Casamento sem leitura na transação do vínculo.');
+    // RN11: o aviso confirmado vai ao log e aos outros donos; nas 48 h, 409.
+    // Só o agradecimento é texto do site neste PATCH.
+    if (input.pixKeyWarningConfirmed)
+      await this.pixLikeText.execute({
+        userId,
+        weddingId,
+        fields: typeof input.thankYouMessage === 'string' ? ['thank_you'] : [],
+        now,
+      });
 
     // RN04: só o que muda de verdade pede a ação de identidade.
     const changed = {
@@ -129,6 +151,7 @@ export class UpdateSiteBasics {
     if (changed.eventDate && changes.eventDate === null && site.endDate)
       issues.push({ path: 'eventDate', code: 'EVENT_DATE_REQUIRED_WHEN_PUBLISHED', params: {} });
     if (input.city !== undefined) changes.city = input.city;
+    if (input.thankYouMessage !== undefined) changes.thankYouMessage = input.thankYouMessage;
     if (changed.state && input.state) {
       changes.state = input.state;
       changes.timezone = timezoneForState({ state: input.state });
@@ -227,7 +250,31 @@ export class UpdateSiteBasics {
           data: { fields: identityFields },
         },
       });
+    // RN12 (B10): data nova de hoje em diante num casamento em pós-evento
+    // reabre o site, sem efeito em cobrança; o prazo do RSVP vencido é apagado.
+    let rsvpDeadlineCleared: string | null = null;
+    if (changed.eventDate && changes.eventDate && site.status === 'post_event') {
+      const reopened = await this.store.reopenAfterDateChange({
+        weddingId,
+        today: localDate({ at: now, timezone: changes.timezone ?? site.timezone }),
+        now,
+      });
+      if (reopened) {
+        rsvpDeadlineCleared = reopened.clearedRsvpDeadline;
+        await this.log.record({
+          entry: {
+            action: 'wedding.reopened',
+            actorKind: 'user',
+            actorUserId: userId,
+            weddingId,
+            entityType: 'wedding',
+            entityId: weddingId,
+            data: { previousRsvpDeadline: rsvpDeadlineCleared },
+          },
+        });
+      }
+    }
     await this.imageUsage.execute({ weddingId, now });
-    return this.views.build({ userId, weddingId });
+    return { ...(await this.views.build({ userId, weddingId })), rsvpDeadlineCleared };
   }
 }

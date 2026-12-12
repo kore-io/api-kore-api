@@ -10,6 +10,8 @@ import {
 } from 'class-validator';
 import { PREVIEW_MODES, type PreviewMode } from '@/modules/site/domain/site-preview';
 import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
+import { OptionalNotNull } from '@/shared/http/optional-not-null';
+import { SITE_PHASES, type SitePhase } from '@/modules/site/domain/event-day-site';
 
 class PublicAppearanceResponse {
   fontPairKey: string;
@@ -53,7 +55,7 @@ class PublicViewerPartyResponse {
   /** Só dentro da janela do evento; sempre nulo na prévia. */
   @ApiProperty({ type: PublicEntryQrResponse, nullable: true })
   entryQr: PublicEntryQrResponse | null;
-  /** Só na prévia: a chave do QR está ligada; no lugar dele vai o texto. */
+  /** Só na prévia, até o fim da janela: a chave do QR está ligada; no lugar dele vai o texto. */
   entryQrPreview: boolean;
   /** Só na prévia: por que os convidados não veem a mesa (decisão 459(9)). */
   @ApiProperty({ enum: ['setting_off', 'after_window'], nullable: true })
@@ -66,6 +68,8 @@ class PublicPreviewModeResponse {
   published: boolean;
   /** A voz da barra pelo papel de quem gerou a prévia: dono → couple, colaborador → planner (RN06). */
   @ApiProperty({ enum: ['couple', 'planner'] }) audience: 'couple' | 'planner';
+  /** Antes · Depois: a escolhida na barra ou, sem escolha, a real (Agradecimento RN06). */
+  @ApiProperty({ enum: SITE_PHASES }) phase: SitePhase;
 }
 
 class PublicViewerResponse {
@@ -108,6 +112,12 @@ export class PublicSiteResponse {
   city: string;
   state: string;
   timezone: string;
+  /** `after` ("depois da festa") das 12:00 do dia seguinte em diante; sem data, `before`. */
+  @ApiProperty({ enum: SITE_PHASES }) phase: SitePhase;
+  /** Da véspera às 00:00 ao dia seguinte às 12:00, pelo relógio do servidor. */
+  inEventWindow: boolean;
+  /** Só em `after`; nulo antes e quando vale o texto padrão do Kore. */
+  @ApiProperty({ type: String, nullable: true }) thankYouMessage: string | null;
   @ApiProperty({ type: PublicAppearanceResponse }) appearance: PublicAppearanceResponse;
   @ApiProperty({ type: PublicCoverResponse, nullable: true }) cover: PublicCoverResponse | null;
   @ApiProperty({ type: PublicViewerResponse }) viewer: PublicViewerResponse;
@@ -165,6 +175,35 @@ export class PreviewModeBody {
   partyId?: string;
 }
 
+/**
+ * A troca pela barra: o modo, o grupo e/ou Antes · Depois; pelo menos um
+ * (Pré-visualização RN06; Agradecimento RN06). `partyId` sem `mode` é o modo
+ * party; o que não vier fica como está.
+ */
+export class PreviewChangeBody {
+  @ApiProperty({ enum: PREVIEW_MODES, required: false })
+  @ValidateIf(
+    (body: PreviewChangeBody) =>
+      body.mode !== undefined || (body.partyId === undefined && body.phase === undefined),
+  )
+  @IsIn(PREVIEW_MODES)
+  mode?: PreviewMode;
+
+  /** Obrigatório no modo party. */
+  @ApiProperty({ type: String, format: 'uuid', required: false })
+  @ValidateIf(
+    (body: PreviewChangeBody) =>
+      body.mode === 'party' || (body.mode === undefined && body.partyId !== undefined),
+  )
+  @IsUUID()
+  partyId?: string;
+
+  @ApiProperty({ enum: SITE_PHASES, required: false })
+  @OptionalNotNull()
+  @IsIn(SITE_PHASES)
+  phase?: SitePhase;
+}
+
 export class SitePreviewResponse {
   /** `<SITE_URL>/<slug>?previa=<token>`, para a aba aberta no clique (RN01). */
   url: string;
@@ -192,6 +231,8 @@ export class PreviewSessionResponse {
 export class PreviewModeResponse {
   @ApiProperty({ enum: PREVIEW_MODES }) mode: PreviewMode;
   @ApiProperty({ type: PreviewPartyResponse, nullable: true }) party: PreviewPartyResponse | null;
+  /** A fase que a prévia passa a mostrar. */
+  @ApiProperty({ enum: SITE_PHASES }) phase: SitePhase;
 }
 
 export class PreviewPartiesQuery {

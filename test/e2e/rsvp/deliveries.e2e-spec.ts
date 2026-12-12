@@ -258,6 +258,28 @@ describe('Envios (banco real)', () => {
     expect(stored.deliveryStatus).toBe('sent');
   });
 
+  it('RN12 (Agradecimento) - data nova no futuro reabre os envios: DELIVERIES_CLOSED em post_event, aceitos depois do PATCH da data', async () => {
+    const { ana, weddingId, moreira } = await scenario();
+    await db.wedding.update({
+      where: { id: weddingId },
+      data: { status: 'post_event', eventDate: new Date(`${day(-3)}T00:00:00Z`) },
+    });
+    const body = { partyIds: [moreira.id], kind: 'invite', channel: 'whatsapp' };
+    const closed = await mark(ana.cookie, weddingId, body).expect(409);
+    expect(closed.body).toMatchObject({ error: 'DELIVERIES_CLOSED', reason: 'post_event' });
+    await queue(ana.cookie, weddingId, 'invite', [moreira.id]).expect(409);
+
+    await http()
+      .patch(`/v1/weddings/${weddingId}/site`)
+      .set('Cookie', ana.cookie)
+      .set('Origin', APP_ORIGIN)
+      .send({ eventDate: day(10) })
+      .expect(200);
+
+    await mark(ana.cookie, weddingId, body).expect(200);
+    await queue(ana.cookie, weddingId, 'invite', [moreira.id]).expect(200);
+  });
+
   it('RN01 - antes de publicar, depois do prazo (lembrete) e no pós-evento: DELIVERIES_CLOSED com o motivo', async () => {
     const draft = await scenario({ status: 'draft' });
     const notPublished = await mark(draft.ana.cookie, draft.weddingId, {

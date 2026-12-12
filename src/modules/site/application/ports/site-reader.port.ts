@@ -15,6 +15,8 @@ export interface SiteSnapshot {
   contactWhatsapp: string | null;
   contactEmail: string | null;
   coverImageId: string | null;
+  /** O agradecimento do casal; nulo = o texto do Kore (Agradecimento RN07). */
+  thankYouMessage: string | null;
   /** A pergunta de música (Música RN01); o texto nulo vale o padrão. */
   songQuestion: { enabled: boolean; text: string | null };
   /** A escolha do casal sobre a assinatura da assessoria (Assinatura RN05). */

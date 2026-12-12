@@ -103,6 +103,9 @@ export const SECTION_LIMITS = {
   answer: 1000,
 } as const;
 
+/** O agradecimento do Pós-evento (Agradecimento RN01), em caracteres. */
+export const THANK_YOU_MAX_LENGTH = 600;
+
 /**
  * Texto simples (Seções RN04): trim, `\r\n` → `\n` e sem caracteres de
  * controle (fica só a quebra de linha). A saída é sempre escapada no site.

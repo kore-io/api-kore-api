@@ -110,6 +110,8 @@ export async function purgeWeddingData({
       songQuestionText: null,
       showTableOnSite: false,
       showQrOnSite: false,
+      // Agradecimento do Pós-evento RN13; CHECK chk_weddings_thank_you_tombstone.
+      thankYouMessage: null,
       endDate: null,
       publicationSource: null,
       publishedByUserId: null,

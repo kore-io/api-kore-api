@@ -1,9 +1,12 @@
+import type { SitePhase } from '@/modules/site/domain/event-day-site';
 import type { PreviewMode } from '@/modules/site/domain/site-preview';
 
 export interface PreviewCookieClaims {
   userId: string;
   mode: PreviewMode;
   partyId: string | null;
+  /** A escolha Antes · Depois da barra; nula = a fase real (Agradecimento RN06). */
+  phase: SitePhase | null;
   /** O vencimento fixo (30 minutos da troca), que a troca de modo não estende. */
   expiresAt: Date;
 }

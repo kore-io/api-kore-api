@@ -49,3 +49,32 @@ export function isAfterEventWindow({ now, ...wedding }: EventDate & { now: Date 
   const window = windowOf(wedding);
   return window !== null && now >= window.end;
 }
+
+export const SITE_PHASES = ['before', 'after'] as const;
+export type SitePhase = (typeof SITE_PHASES)[number];
+
+/**
+ * "Depois da festa" começa às 12:00 do dia seguinte, no fuso do casamento, o
+ * fim da janela (Agradecimento RN03). Sem data, nunca (RN10).
+ */
+export function sitePhase(when: EventDate & { now: Date }): SitePhase {
+  return isAfterEventWindow(when) ? 'after' : 'before';
+}
+
+export interface SiteMoment {
+  phase: SitePhase;
+  inEventWindow: boolean;
+}
+
+/**
+ * A fase e a janela do site (RN03). `forced` é a escolha Antes · Depois da
+ * prévia (RN06): vale só com data, e diferente da real não há janela.
+ */
+export function siteMoment({
+  forced = null,
+  ...when
+}: EventDate & { now: Date; forced?: SitePhase | null }): SiteMoment {
+  const real = sitePhase(when);
+  const phase = when.eventDate && forced ? forced : real;
+  return { phase, inEventWindow: phase === real && isWithinEventWindow(when) };
+}
