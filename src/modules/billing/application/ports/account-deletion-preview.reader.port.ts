@@ -41,6 +41,8 @@ export interface AccountDeletionPayout {
 export interface AccountDeletionSuccessorCandidate {
   userId: string;
   name: string | null;
+  /** Só a própria dona lê; separa pessoas de mesmo nome ou sem nome (486(3)). */
+  email: string;
 }
 
 export interface AccountDeletionPreviewData {

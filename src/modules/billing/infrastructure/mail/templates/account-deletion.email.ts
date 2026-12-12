@@ -230,7 +230,10 @@ export function accountDeletionContactMovedEmail({
   });
 }
 
-/** Aos membros da assessoria: a dona excluiu a conta e a sucessora que ela indicou ficou à frente. */
+/**
+ * Aos membros da assessoria: quem respondia por ela excluiu a conta e indicou outra
+ * pessoa (decisão 486(1) e (2): texto sem marca de gênero).
+ */
 export function organizationOwnerChangedEmail({
   notice,
 }: {
@@ -240,15 +243,15 @@ export function organizationOwnerChangedEmail({
   return message({
     to: notice.to,
     subject: successor
-      ? `Você agora é dona da assessoria ${notice.organizationName} no Kore`
-      : `${notice.successorFirstName} agora está à frente da assessoria no Kore`,
-    preheader: 'A dona anterior excluiu a conta.',
+      ? `Você agora responde pela assessoria ${notice.organizationName} no Kore`
+      : `${notice.successorFirstName} agora responde pela assessoria no Kore`,
+    preheader: 'Quem respondia por ela excluiu a conta.',
     blocks: [
       paragraph(`Olá, ${notice.firstName}.`),
       paragraph(
         successor
-          ? `A dona da assessoria ${notice.organizationName} excluiu a conta e indicou você para ficar à frente dela. Agora você é dona da assessoria no Kore.`
-          : `A dona da assessoria ${notice.organizationName} excluiu a conta e indicou ${notice.successorFirstName} para ficar à frente dela. Você segue trabalhando normalmente.`,
+          ? `Quem respondia pela assessoria ${notice.organizationName} excluiu a conta e indicou você. Agora você responde por ela no Kore.`
+          : `Quem respondia pela assessoria ${notice.organizationName} excluiu a conta e indicou ${notice.successorFirstName}. Você segue trabalhando normalmente.`,
       ),
       paragraph(PRIVACY_LINE),
     ],

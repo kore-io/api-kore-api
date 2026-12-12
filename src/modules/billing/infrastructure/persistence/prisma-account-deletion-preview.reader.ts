@@ -96,15 +96,21 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
     const payout = await this.payout();
     if (payout.processing)
       holds.push({ kind: 'payout_processing', weddingName: null, until: null });
-    const candidates = await db.$queryRaw<{ user_id: string; name: string | null }[]>`
-      SELECT user_id::text AS user_id, name FROM account_deletion_successor_candidates()`;
+    const candidates = await db.$queryRaw<
+      { user_id: string; name: string | null; email: string }[]
+    >`
+      SELECT user_id::text AS user_id, name, email FROM account_deletion_successor_candidates()`;
     return {
       platformRole: account.platformRole,
       weddings: items,
       holds,
       refundOffers,
       payout: payout.view,
-      successorCandidates: candidates.map((row) => ({ userId: row.user_id, name: row.name })),
+      successorCandidates: candidates.map((row) => ({
+        userId: row.user_id,
+        name: row.name,
+        email: row.email,
+      })),
     };
   }
 
