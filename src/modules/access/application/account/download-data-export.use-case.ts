@@ -46,7 +46,7 @@ export class DownloadDataExport {
     ip: string;
     now: Date;
   }): Promise<Record<string, unknown>> {
-    const opened = await this.own.open({ tokenHash: this.tokens.hash({ token }), userId, now });
+    const opened = await this.own.open({ tokenHash: this.tokens.hash({ token }), now });
     if (opened === 'not_found') throw new DataExportNotFoundError();
     if (opened === 'expired') throw new DataExportExpiredError();
     const content = await this.own.content({ userId });

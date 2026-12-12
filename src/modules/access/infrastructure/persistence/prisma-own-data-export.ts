@@ -10,11 +10,11 @@ import type {
 export class PrismaOwnDataExport implements OwnDataExport {
   constructor(private readonly tenant: TenantTransaction) {}
 
-  async open({ tokenHash, userId, now }: Parameters<OwnDataExport['open']>[0]) {
+  async open({ tokenHash, now }: Parameters<OwnDataExport['open']>[0]) {
     const [row] = await this.tenant.client().$queryRaw<
       { result: 'ok' | 'expired' | 'not_found' }[]
     >`
-      SELECT data_export_open(${tokenHash}, ${userId}::uuid, ${now}::timestamptz) AS result`;
+      SELECT data_export_open(${tokenHash}, ${now}::timestamptz) AS result`;
     return row.result;
   }
 

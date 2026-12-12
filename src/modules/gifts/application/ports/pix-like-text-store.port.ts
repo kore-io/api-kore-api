@@ -5,10 +5,12 @@ export interface PixLikeTextContext {
   actorFirstName: string | null;
   /** Nulo antes de o casamento ter endereço. */
   slug: string | null;
+  /** O endereço antigo de quem salvou, enquanto o Cancelar da troca valer; senão nulo. */
+  openOldEmail: string | null;
 }
 
 export interface PixLikeTextStore {
-  context(input: { weddingId: string; userId: string }): Promise<PixLikeTextContext>;
+  context(input: { weddingId: string; userId: string; now: Date }): Promise<PixLikeTextContext>;
 }
 
 export const PIX_LIKE_TEXT_STORE = Symbol('PixLikeTextStore');

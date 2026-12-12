@@ -44,11 +44,8 @@ export interface DataExportContent {
 
 /** Abrir o link e ler os dados da própria pessoa, na transação dela (a RLS só mostra os dela). */
 export interface OwnDataExport {
-  open(input: {
-    tokenHash: string;
-    userId: string;
-    now: Date;
-  }): Promise<'ok' | 'expired' | 'not_found'>;
+  /** Só o link da própria pessoa da sessão (a função lê `current_user_id()`). */
+  open(input: { tokenHash: string; now: Date }): Promise<'ok' | 'expired' | 'not_found'>;
   content(input: { userId: string }): Promise<DataExportContent>;
 }
 

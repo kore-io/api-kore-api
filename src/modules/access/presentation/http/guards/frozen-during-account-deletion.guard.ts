@@ -12,13 +12,17 @@ import {
 } from '@/modules/access/application/ports/account-deletion-state.port';
 import { accessEndsAt } from '@/modules/access/domain/account/account-deletion';
 import type { AuthenticatedRequest } from '@/modules/access/presentation/http/authenticated-request';
-import { FROZEN_DURING_ACCOUNT_DELETION } from '@/modules/access/presentation/http/decorators/frozen-during-account-deletion.decorator';
+import {
+  FROZEN_DURING_ACCOUNT_DELETION,
+  type FrozenDuringAccountDeletionRule,
+} from '@/modules/access/presentation/http/decorators/frozen-during-account-deletion.decorator';
 
 /**
  * Recusa as rotas marcadas com `@FrozenDuringAccountDeletion()` a quem tem um
  * pedido de exclusão aberto (Conta RN09). Roda depois da sessão e antes do
  * WeddingWriteGuard e da validação do corpo, então vale também nas rotas com
- * `weddingId` (pagar, convidar).
+ * `weddingId` (pagar, convidar). Na regra por campo, olha o corpo ainda cru:
+ * sem o campo ligado, a rota segue.
  */
 @Injectable()
 export class FrozenDuringAccountDeletionGuard implements CanActivate {
@@ -29,13 +33,16 @@ export class FrozenDuringAccountDeletionGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     if (context.getType() !== 'http') return true;
-    const frozen = this.reflector.getAllAndOverride<boolean>(FROZEN_DURING_ACCOUNT_DELETION, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const frozen = this.reflector.getAllAndOverride<FrozenDuringAccountDeletionRule | undefined>(
+      FROZEN_DURING_ACCOUNT_DELETION,
+      [context.getHandler(), context.getClass()],
+    );
     if (!frozen) return true;
-    const { auth } = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const { auth } = request;
     if (!auth) return true;
+    if (frozen !== true && !(request.body as Record<string, unknown> | undefined)?.[frozen.field])
+      return true;
     const endsOn = await this.state.openEndsOn({ userId: auth.userId });
     if (!endsOn) return true;
     throw new ConflictException({
