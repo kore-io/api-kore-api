@@ -90,6 +90,7 @@ describe('Aviso de chave Pix no texto e a Conta (Agradecimento RN11; Conta RN03 
     userId: string;
     expiresIn?: number;
     canceledAt?: Date | null;
+    daysAgo?: number;
   }) {
     const { oldEmail, changedAt } = await seedEmailChange({ owner, userId, ...change });
     await db.user.update({ where: { id: userId }, data: { accessEmailChangedAt: changedAt } });
@@ -142,6 +143,18 @@ describe('Aviso de chave Pix no texto e a Conta (Agradecimento RN11; Conta RN03 
       expect((await notices(weddingId)).map((notice) => notice.recipientUserId)).toEqual([
         marcos.userId,
       ]);
+    });
+
+    it('RN11 - com duas trocas abertas, a cópia vai ao endereço original (o mais antigo)', async () => {
+      const { ana, weddingId } = await couple();
+      // A mais nova entra primeiro, para a ordem não vir da inserção.
+      const later = await changedEmail({ userId: ana.userId, daysAgo: 1 });
+      const original = await changedEmail({ userId: ana.userId, daysAgo: 5 });
+
+      await thankYou(ana.cookie, weddingId, { pixKeyWarningConfirmed: true }).expect(200);
+
+      await waitForInbox({ to: original, subject: SUBJECT });
+      expect(await inbox({ to: later })).toHaveLength(0);
     });
 
     it('RN11 - a troca de outra pessoa do casamento não gera cópia', async () => {
