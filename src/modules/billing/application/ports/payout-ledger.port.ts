@@ -73,7 +73,12 @@ export interface PayoutLedger {
    * e-mail é o guardado cifrado para o encerramento (Conta RN15); sem ele, nulo, e o aviso não
    * sai (o Pix e o repasse já pagos nunca dependem do e-mail).
    */
-  recipient(input: { userId: string }): Promise<{ email: string | null; firstName: string | null }>;
+  recipient(input: { userId: string }): Promise<{
+    email: string | null;
+    firstName: string | null;
+    /** O acesso já saiu (a exclusão da conta passou dos 7 dias), com ou sem a lápide. */
+    accountClosed: boolean;
+  }>;
   /** O repasse de encerramento pago: o e-mail cifrado do indicador deixa de ser guardado. */
   clearClosingEmail(input: { payoutId: string }): Promise<void>;
 }

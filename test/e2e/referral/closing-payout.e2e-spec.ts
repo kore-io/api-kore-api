@@ -20,7 +20,7 @@ import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
-import { inbox, waitForInbox } from '../support/harness/mailpit';
+import { inbox, messageText, waitForInbox } from '../support/harness/mailpit';
 import {
   devPaymentEvent,
   expectStatus,
@@ -34,6 +34,8 @@ import { seedWedding } from '../support/factories/weddings';
 const ORIGIN = 'http://localhost:5173';
 const DAY = 24 * 60 * 60_000;
 const PIX_KEY_CONTEXT = { table: 'referrer_pix_keys', column: 'key_encrypted' };
+/** O e-mail 12 da Voz: o repasse pago a quem já saiu. */
+const CLOSING_PAID = 'Pagamos o saldo da sua conta do Kore';
 const CLOSING_EMAIL_CONTEXT = { table: 'referrers', column: 'closing_email_encrypted' };
 
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
@@ -218,6 +220,8 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     });
   }
 
+  /** Para provar que um e-mail não sai: o envio é depois do commit. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 1500));
   const staffAdmin = () => staffUser({ app, role: 'admin' });
 
   it('RN15 - R$ 31,00 (abaixo do mínimo) viram o repasse de encerramento, sem o mínimo nem os 30 dias; o Admin paga e o e-mail do encerramento é usado e apagado', async () => {
@@ -272,9 +276,12 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(await db.payout.findUniqueOrThrow({ where: { id: payout.id } })).toMatchObject({
       status: 'paid',
     });
-    // O e-mail "Repasse pago" foi para o endereço guardado, e só o pago de fato o apaga (484(4)).
-    const [mail] = await waitForInbox({ to: person.email, subject: 'Repasse pago' });
-    expect(mail.Subject).toBe('Repasse pago');
+    // 499(1): o e-mail 12, sem botão, foi ao endereço guardado; só o pago o apaga (484(4)).
+    const [mail] = await waitForInbox({ to: person.email, subject: CLOSING_PAID });
+    const text = await messageText({ id: mail.ID });
+    expect(text).toContain('Olá!');
+    expect(text).not.toContain('http');
+    expect(await inbox({ to: person.email, subject: 'Repasse pago' })).toHaveLength(0);
     expect(
       (await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } }))
         .closingEmailEncrypted,
@@ -467,7 +474,7 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(await db.commissionAdjustment.count({ where: { payoutId: payout.id } })).toBe(1);
   });
 
-  it('RN15 - o Pix que falha volta o saldo a guardado (o repasse segue aberto) e o e-mail só sai com o pago de fato; recusar devolve o saldo e avisa', async () => {
+  it('RN15 - o Pix que falha volta o saldo a guardado (o repasse segue aberto) e o e-mail só sai com o pago de fato; recusar devolve o saldo, sem e-mail', async () => {
     const person = await juliana({ amounts: [4000] });
     await run(person.referrerId);
     const [payout] = await payoutsOf(person.referrerId);
@@ -497,8 +504,8 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
         .closingEmailEncrypted,
     ).not.toBeNull();
 
-    // Recusar (pelo Admin, depois da lápide): o saldo volta, o aviso vai ao e-mail guardado e a
-    // transação não desfaz (o `activeEmail` da conta em lápide não derruba mais a recusa).
+    // Recusar (pelo Admin, depois da lápide): o saldo volta, e nenhum e-mail sai (499(2)): não há
+    // o que a pessoa faça no app, e quem resolve é o Admin.
     await app.get(RejectPayout).execute({
       payoutId: payout.id,
       adminUserId: adminId,
@@ -511,12 +518,12 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(
       await db.commission.findUniqueOrThrow({ where: { id: person.commissions[0].id } }),
     ).toMatchObject({ payoutId: null, status: 'available' });
-    const [mail] = await waitForInbox({ to: person.email, subject: 'Repasse recusado' });
-    expect(mail.Subject).toBe('Repasse recusado');
     expect(
       (await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } }))
         .closingEmailEncrypted,
     ).not.toBeNull();
+    await settle(); // o envio é depois do commit
+    expect(await inbox({ to: person.email, subject: 'Repasse recusado' })).toHaveLength(0);
     // A rotina não recria o repasse recusado com a mesma chave, rodada após rodada (RN15).
     expect(await stateOf(person.referrerId)).toMatchObject({
       state: 'checking',
@@ -563,7 +570,104 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(await db.payout.findUniqueOrThrow({ where: { id: payout.id } })).toMatchObject({
       status: 'paid',
     });
-    expect(await inbox({ to: person.email, subject: 'Repasse pago' })).toHaveLength(0);
+    await settle();
+    for (const subject of ['Repasse pago', CLOSING_PAID])
+      expect(await inbox({ to: person.email, subject })).toHaveLength(0);
+  });
+
+  describe('o repasse comum que estava aberto quando a pessoa saiu (499(1) a (3))', () => {
+    const keptEmail = async (referrerId: string) =>
+      (await db.referrer.findUniqueOrThrow({ where: { id: referrerId } })).closingEmailEncrypted;
+
+    /** O Pagar do Admin, até o Pix chegar ao gateway. */
+    async function sendPix({ id, externalRef }: { id: string; externalRef: string }) {
+      await worker.get(PayPayout).execute({
+        payoutId: id,
+        adminUserId: (await staffAdmin()).userId,
+        idempotencyKey: randomUUID(),
+        now: new Date(),
+      });
+      await until(
+        () => app.get(LocalGatewayStore).transferByReference({ externalReference: externalRef }),
+        (value) => value !== null,
+      );
+    }
+
+    /** Juliana com um repasse comum de R$ 60,00 (as comissões dadas) e, depois, a conta excluída. */
+    async function leavingWithPayout({
+      processing,
+      later = [],
+    }: {
+      processing: boolean;
+      /** Comissões fora do repasse, ainda a liberar. */
+      later?: number[];
+    }) {
+      const person = await juliana({ amounts: [6000, ...later], close: false });
+      const [inPayout, ...waiting] = person.commissions;
+      const key = await db.referrerPixKey.findFirstOrThrow({
+        where: { referrerId: person.referrerId },
+      });
+      const payout = await db.payout.create({
+        data: {
+          id: uuidV7(),
+          referrerId: person.referrerId,
+          amountCents: 6000,
+          status: 'requested',
+          requestedAt: new Date(),
+          pixKeyId: key.id,
+          pixKeyMasked: key.keyMasked,
+          externalRef: randomUUID(),
+          idempotencyKey: randomUUID(),
+        },
+      });
+      await db.commission.update({ where: { id: inPayout.id }, data: { payoutId: payout.id } });
+      await db.commission.updateMany({
+        where: { id: { in: waiting.map(({ id }) => id) } },
+        data: { status: 'pending' },
+      });
+      if (processing) await sendPix(payout);
+      await closeAccount({ referrerId: person.referrerId, userId: person.userId, keepEmail: true });
+      return { ...person, payout };
+    }
+    const pixPaid = async (externalRef: string) =>
+      expectStatus(
+        await devPaymentEvent({ app, paymentId: externalRef, event: 'payout-paid' }),
+        200,
+      );
+
+    it('499(1) - pago depois da lápide, o e-mail 12 vai ao endereço guardado, no lugar do "Repasse pago"', async () => {
+      const person = await leavingWithPayout({ processing: true });
+
+      await pixPaid(person.payout.externalRef);
+
+      expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+      expect(await inbox({ to: person.email, subject: 'Repasse pago' })).toHaveLength(0);
+    });
+
+    it('499(2) - recusado, o saldo volta, nenhum e-mail sai, e o encerramento criado em seguida é pago com o e-mail 12', async () => {
+      const person = await leavingWithPayout({ processing: false });
+
+      await app.get(RejectPayout).execute({
+        payoutId: person.payout.id,
+        adminUserId: (await staffAdmin()).userId,
+        reason: 'A conta foi excluída',
+        now: new Date(),
+      });
+
+      await settle();
+      expect(await inbox({ to: person.email, subject: 'Repasse recusado' })).toHaveLength(0);
+      expect(await stateOf(person.referrerId)).toMatchObject({ state: 'ready', balance: 6000 });
+
+      expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+      const closing = await db.payout.findFirstOrThrow({
+        where: { referrerId: person.referrerId, isClosing: true },
+      });
+      expect(closing.amountCents).toBe(6000);
+      await sendPix(closing);
+      await pixPaid(closing.externalRef);
+      expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+      expect(await keptEmail(person.referrerId)).toBeNull();
+    });
   });
 
   it('RN15 - dois jobs ao mesmo tempo criam um repasse só', async () => {
@@ -945,9 +1049,7 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       await devPaymentEvent({ app, paymentId: payout.externalRef, event: 'payout-paid' }),
       200,
     );
-    expect((await waitForInbox({ to: person.email, subject: 'Repasse pago' }))[0].Subject).toBe(
-      'Repasse pago',
-    );
+    expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
     expect(
       (await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } }))
         .closingEmailEncrypted,

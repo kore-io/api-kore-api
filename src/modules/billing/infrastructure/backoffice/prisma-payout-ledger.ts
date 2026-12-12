@@ -309,13 +309,15 @@ export class PrismaPayoutLedger implements PayoutLedger {
   async recipient({ userId }: { userId: string }): Promise<{
     email: string | null;
     firstName: string | null;
+    accountClosed: boolean;
   }> {
     const user = await this.db().user.findUniqueOrThrow({
       where: { id: userId },
       select: {
         email: true,
         name: true,
-        referrer: { select: { closingEmailEncrypted: true } },
+        status: true,
+        referrer: { select: { status: true, closingEmailEncrypted: true } },
       },
     });
     const kept = user.referrer?.closingEmailEncrypted;
@@ -328,6 +330,10 @@ export class PrismaPayoutLedger implements PayoutLedger {
             .decrypt({ ciphertext: kept, context: CLOSING_EMAIL_CONTEXT })
             .catch(() => null)
         : null);
-    return { email, firstName: user.name?.trim().split(/\s+/)[0] || null };
+    return {
+      email,
+      firstName: user.name?.trim().split(/\s+/)[0] || null,
+      accountClosed: user.status === 'deleted' || user.referrer?.status === 'inactive',
+    };
   }
 }

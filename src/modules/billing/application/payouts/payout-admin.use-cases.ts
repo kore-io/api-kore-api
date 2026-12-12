@@ -92,8 +92,9 @@ export class RejectPayout {
         throw new PayoutStatusConflictError(outcome.status, 'requested');
       const recipient = await this.ledger.recipient({ userId: outcome.referrerUserId });
       const to = recipient.email;
-      // Conta em lápide sem e-mail guardado: a recusa vale, só o aviso não sai.
-      if (to)
+      // Quem já saiu não recebe aviso: não há o que fazer no app, e quem resolve é o Admin, pela
+      // conferência do encerramento (499(2)).
+      if (to && !recipient.accountClosed)
         this.transaction.schedule(() =>
           this.outbox.enqueue({
             message: payoutRejectedEmail({
