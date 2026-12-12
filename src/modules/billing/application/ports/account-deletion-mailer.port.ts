@@ -52,8 +52,15 @@ export interface AccountDeletionCompletedNotice {
 export interface AccountDeletionMailer {
   requested({ notice }: { notice: AccountDeletionRequestedNotice }): Promise<void>;
   otherOwner({ notice }: { notice: AccountDeletionOtherOwnerNotice }): Promise<void>;
-  eve({ notice }: { notice: AccountDeletionEveNotice }): Promise<void>;
-  accessEnded({ notice }: { notice: AccountDeletionAccessEndedNotice }): Promise<void>;
+  /** `now`: o relógio injetado, que decide se o dia leva o ano (Brasília). */
+  eve({ notice, now }: { notice: AccountDeletionEveNotice; now: Date }): Promise<void>;
+  accessEnded({
+    notice,
+    now,
+  }: {
+    notice: AccountDeletionAccessEndedNotice;
+    now: Date;
+  }): Promise<void>;
   completed({ notice }: { notice: AccountDeletionCompletedNotice }): Promise<void>;
   contactMoved({ notice }: { notice: AccountDeletionContactMovedNotice }): Promise<void>;
 }

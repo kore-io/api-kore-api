@@ -38,6 +38,9 @@ import { ProcessRefund } from './application/refunds/process-refund.use-case';
 import { AdvanceWeddingLifecycle } from './application/wedding-lifecycle/advance-wedding-lifecycle.use-case';
 import { COMMISSION_RELEASE } from './application/ports/commission-release.port';
 import { ReleaseCommissions } from './application/payouts/release-commissions.use-case';
+import { CLOSING_PAYOUT_STORE } from './application/ports/closing-payout.store.port';
+import { CreateClosingPayouts } from './application/payouts/create-closing-payouts.use-case';
+import { PrismaClosingPayoutStore } from './infrastructure/backoffice/prisma-closing-payout.store';
 import { PrismaCommissionRelease } from './infrastructure/backoffice/prisma-commission-release';
 import { WEDDING_LIFECYCLE_STORE } from './application/ports/wedding-lifecycle.port';
 import { PrismaWeddingLifecycleStore } from './infrastructure/backoffice/prisma-wedding-lifecycle.store';
@@ -124,6 +127,8 @@ import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/pr
     { provide: COMMISSION_RELEASE, useClass: PrismaCommissionRelease },
     { provide: COMMISSION_NOTICES, useClass: BullmqCommissionNotices },
     ReleaseCommissions,
+    { provide: CLOSING_PAYOUT_STORE, useClass: PrismaClosingPayoutStore },
+    CreateClosingPayouts,
     { provide: WEDDING_RETENTION_STORE, useClass: PrismaWeddingRetentionStore },
     PurgeRetainedWeddings,
     PurgeSoonGiveUpHandler,

@@ -79,6 +79,11 @@ export interface AccountDeletionExecutionStore {
     now: Date;
   }): Promise<{ weddingId: string; notices: PlannerLeftNotice[] }[]>;
   removeAccess(input: { requestId: string; now: Date; today: string }): Promise<RemovedAccess>;
+  /**
+   * Guarda o e-mail de quem saiu, cifrado, só para o aviso do repasse de encerramento (Conta
+   * RN15), e só quando ainda há saldo, comissão ou repasse a pagar. Antes da lápide apagá-lo.
+   */
+  keepClosingEmail(input: { userId: string; email: string }): Promise<boolean>;
   /** As pessoas donas que ficam, para o aviso da chave Pix que caiu. */
   pixKeyAudience(input: {
     weddingId: string;

@@ -70,18 +70,23 @@ export class SyncPayout {
       if (!payout) return 'not_found';
       if (payout.status !== 'processing') return 'unchanged';
       if (transfer.status === 'paid') {
-        await this.ledger.markPaid({ payoutId, transferId: transfer.gatewayTransferId, now });
+        // O destinatário antes do pago: o repasse de encerramento apaga o e-mail guardado.
+        // Sem e-mail (a conta em lápide, sem o guardado), o aviso não sai, e o pago fica:
+        // o Pix já saiu, e nada daqui desfaz o repasse (Conta RN15; Crivo, C3).
         const recipient = await this.ledger.recipient({ userId: payout.referrerUserId });
-        this.transaction.schedule(() =>
-          this.outbox.enqueue({
-            message: payoutPaidEmail({
-              to: recipient.email,
-              firstName: recipient.firstName,
-              url: `${this.appUrl}${PLANNER_COMMISSIONS_PATH}`,
+        await this.ledger.markPaid({ payoutId, transferId: transfer.gatewayTransferId, now });
+        const to = recipient.email;
+        if (to)
+          this.transaction.schedule(() =>
+            this.outbox.enqueue({
+              message: payoutPaidEmail({
+                to,
+                firstName: recipient.firstName,
+                url: `${this.appUrl}${PLANNER_COMMISSIONS_PATH}`,
+              }),
+              priority: 'default',
             }),
-            priority: 'default',
-          }),
-        );
+          );
         return 'paid';
       }
       if (transfer.status === 'failed') {
@@ -141,7 +146,11 @@ export class PayPayout {
         if (await this.ledger.paidWithKey({ payoutId, idempotencyKey })) return payout.status;
         throw new PayoutStatusConflictError(payout.status, 'requested');
       }
-      if (payout.referrerStatus !== 'active') throw new PayoutReferrerBlockedError();
+      // O repasse de encerramento é de quem saiu: o indicador está inativo (Conta RN15).
+      const open =
+        payout.referrerStatus === 'active' ||
+        (payout.isClosing && payout.referrerStatus === 'inactive');
+      if (!open) throw new PayoutReferrerBlockedError();
       if (payout.pixKeyChangePending) throw new PayoutPixKeyChangePendingError();
       // Defesa em profundidade (RN05; Repasse RN06): a bloqueada ou retida não sai no Pix.
       if (payout.heldCommissions > 0) throw new PayoutHasHeldCommissionError();

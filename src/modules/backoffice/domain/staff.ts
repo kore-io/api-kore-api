@@ -51,6 +51,11 @@ export const MONEY_ALERT_TYPES = [
   'pix_code_flood',
   // Um aviso da chave que não saiu em 15 minutos (decisão 389): só do Admin.
   'pix_key_notice_stuck',
+  // Conta RN15 e RN16: o repasse de encerramento e o recadastro do mesmo documento: só do Admin.
+  'referrer_possible_return',
+  'closing_adjustment_written_off',
+  'closing_payout_check',
+  'closing_payout_stalled',
 ] as const;
 
 export function visibleAlertTypes({

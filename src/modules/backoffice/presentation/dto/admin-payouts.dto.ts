@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 import {
   PAYOUT_QUEUE_TABS,
+  type ClosingCheckRow,
   type PayoutQueueRow,
   type PayoutQueueTab,
 } from '@/modules/billing/application/ports/payout-admin.store.port';
@@ -62,6 +63,8 @@ class AdminPayoutReleaseBlockResponse {
 class AdminPayoutResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ enum: ['requested', 'held', 'processing', 'paid', 'rejected'] }) status: string;
+  /** O repasse de encerramento, criado pela API para a conta excluída (Conta RN15; C17). */
+  closing: boolean;
   @ApiProperty({ type: AdminPayoutReferrerResponse }) referrer: AdminPayoutReferrerResponse;
   amountCents: number;
   pixKeyMasked: string;
@@ -95,10 +98,28 @@ class AdminPayoutResponse {
   @ApiProperty({ type: String, nullable: true }) rejectReason: string | null;
 }
 
+/** O encerramento de quem saiu que espera o Admin e ainda não tem repasse (Conta RN15). */
+class AdminClosingCheckResponse {
+  @ApiProperty({ format: 'uuid' }) referrerId: string;
+  /** Nulo na conta excluída. */
+  @ApiProperty({ type: String, nullable: true }) name: string | null;
+  @ApiProperty({ enum: ['checking', 'no_pix_key'] }) state: 'checking' | 'no_pix_key';
+  @ApiProperty({
+    type: String,
+    enum: ['open_payout', 'recent_pix_key', 'rejected_payout'],
+    nullable: true,
+  })
+  reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
+  balanceCents: number;
+  @ApiProperty({ format: 'date-time' }) since: string;
+}
+
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
 export class AdminPayoutsResponse {
   @ApiProperty({ type: [AdminPayoutResponse] }) items: AdminPayoutResponse[];
+  /** "Encerramento em conferência": quem saiu e espera o Admin, em qualquer aba. */
+  @ApiProperty({ type: [AdminClosingCheckResponse] }) closingChecks: AdminClosingCheckResponse[];
   page: number;
   pageSize: number;
   total: number;
@@ -108,9 +129,18 @@ export class AdminPayoutsResponse {
     result,
   }: {
     page: number;
-    result: { items: PayoutQueueRow[]; total: number; pageSize: number };
+    result: {
+      items: PayoutQueueRow[];
+      total: number;
+      pageSize: number;
+      closingChecks: ClosingCheckRow[];
+    };
   }): AdminPayoutsResponse {
     return {
+      closingChecks: result.closingChecks.map((check) => ({
+        ...check,
+        since: check.since.toISOString(),
+      })),
       page,
       pageSize: result.pageSize,
       total: result.total,

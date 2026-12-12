@@ -94,6 +94,11 @@ class MePlannerResponse {
 class MeReferrerResponse {
   @ApiProperty({ enum: ['planner', 'seller'] }) kind: 'planner' | 'seller';
   referralCode: string;
+  /**
+   * O saldo guardado (disponível + aguardando + ajustes), em centavos, só no vendedor: a tela de
+   * excluir a conta mostra o valor e o caminho do privacidade@ (Conta RN08; 484(7)).
+   */
+  @ApiProperty({ type: Number, nullable: true }) balanceCents: number | null;
 }
 
 /** GET /v1/me (decisões 163, 174 e 177). */

@@ -159,6 +159,24 @@ class AdminReferrerAccessEmailChangeResponse {
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) adminOnlyUntil: string | null;
 }
 
+/** O repasse de encerramento de quem saiu (Conta RN15), só para o Admin. */
+class AdminReferrerClosingResponse {
+  @ApiProperty({ enum: ['waiting_commissions', 'checking', 'no_pix_key', 'created', 'paid'] })
+  state: 'waiting_commissions' | 'checking' | 'no_pix_key' | 'created' | 'paid';
+  /** Em `checking`: outro repasse aberto ou a chave pedida na janela de uma troca de e-mail. */
+  @ApiProperty({
+    type: String,
+    enum: ['open_payout', 'recent_pix_key', 'rejected_payout'],
+    nullable: true,
+  })
+  reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
+  /** O saldo guardado, em centavos. */
+  balanceCents: number;
+  @ApiProperty({ format: 'date-time' }) since: string;
+  /** Parado há 30 dias: desde quando. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) stalledSince: string | null;
+}
+
 class AdminReferrerHeaderResponse extends AdminReferrerRowResponse {
   /** A conta da pessoa indicadora. */
   @ApiProperty({ format: 'uuid' }) userId: string;
@@ -175,6 +193,9 @@ class AdminReferrerHeaderResponse extends AdminReferrerRowResponse {
   /** A chave Pix vigente, mascarada; o servidor omite para o suporte (decisão 69). */
   @ApiProperty({ type: String, nullable: true, required: false, example: 'jul***@prado.com.br' })
   pixKeyMasked?: string | null;
+  /** O encerramento de quem saiu; nulo se não está em encerramento. Omitido para o suporte. */
+  @ApiProperty({ type: AdminReferrerClosingResponse, nullable: true, required: false })
+  closing?: AdminReferrerClosingResponse | null;
   @ApiProperty({ type: AdminReferrerBlockResponse, nullable: true })
   block: AdminReferrerBlockResponse | null;
 }
@@ -370,6 +391,17 @@ export class AdminReferrerDetailResponse {
       taxIdType: referrer.taxIdType,
       taxIdMasked: referrer.taxIdMasked,
       ...(referrer.pixKeyMasked !== undefined ? { pixKeyMasked: referrer.pixKeyMasked } : {}),
+      ...(referrer.closing !== undefined
+        ? {
+            closing: referrer.closing
+              ? {
+                  ...referrer.closing,
+                  since: referrer.closing.since.toISOString(),
+                  stalledSince: iso(referrer.closing.stalledSince),
+                }
+              : null,
+          }
+        : {}),
       block: referrer.block
         ? {
             blockedAt: referrer.block.blockedAt.toISOString(),

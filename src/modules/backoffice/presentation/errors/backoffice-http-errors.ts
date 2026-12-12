@@ -7,6 +7,8 @@ import {
   ReferrerNotBlockedError,
   ReferrerNotFoundError,
   ReferrerTaxIdInUseError,
+  ClosingPayoutOpenError,
+  NotClosingError,
 } from '@/modules/backoffice/domain/referrer-admin';
 import {
   ConflictException,
@@ -321,6 +323,18 @@ export function toHttpError(error: unknown): unknown {
       error: 'COMMISSION_NOT_BLOCKABLE',
       message: 'This commission cannot be blocked or unblocked in its current status.',
       status: error.status,
+    });
+  if (error instanceof NotClosingError)
+    return new ConflictException({
+      statusCode: 409,
+      error: 'NOT_CLOSING',
+      message: 'This account is not in closing: there is no stored balance to pay.',
+    });
+  if (error instanceof ClosingPayoutOpenError)
+    return new ConflictException({
+      statusCode: 409,
+      error: 'PAYOUT_OPEN',
+      message: 'There is an open payout; it already points to a Pix key.',
     });
   if (error instanceof ReferrerTaxIdInUseError)
     return new ConflictException({

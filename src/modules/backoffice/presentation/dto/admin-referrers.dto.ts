@@ -12,7 +12,10 @@ import {
   NotEquals,
 } from 'class-validator';
 import { AdminReasonBody } from './admin-weddings.dto';
-import { SetTaxIdBody } from '@/modules/referral/presentation/dto/payout-data.dto';
+import {
+  RequestPixKeyBody,
+  SetTaxIdBody,
+} from '@/modules/referral/presentation/dto/payout-data.dto';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -24,6 +27,29 @@ export class CorrectTaxIdBody extends SetTaxIdBody {
   @MinLength(10)
   @MaxLength(500)
   reason: string;
+}
+
+/**
+ * Cadastrar a chave do saldo guardado de quem saiu (Conta RN15): a chave, o CPF ou CNPJ que a
+ * pessoa informou (conferido com o do cadastro) e o motivo.
+ */
+export class ClosingPixKeyBody extends RequestPixKeyBody {
+  @ApiProperty({ example: '529.982.247-25', description: 'Conferido com o documento do cadastro.' })
+  @IsString()
+  @MaxLength(20)
+  taxId: string;
+
+  @ApiProperty({ minLength: 10, maxLength: 500 })
+  @Transform(trim)
+  @IsString()
+  @MinLength(10)
+  @MaxLength(500)
+  reason: string;
+}
+
+export class ClosingPixKeyResponse {
+  /** "jul***@pradoassessoria.com.br" */
+  @ApiProperty({ example: 'jul***@pradoassessoria.com.br' }) pixKeyMasked: string;
 }
 
 /** Ajustar a comissão (RN08): Somar (+) ou Descontar (−), em centavos, e o motivo. */

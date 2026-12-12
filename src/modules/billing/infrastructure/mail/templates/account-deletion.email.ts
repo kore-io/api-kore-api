@@ -12,6 +12,7 @@ import type {
   AccountDeletionOtherOwnerNotice,
   AccountDeletionRequestedNotice,
 } from '@/modules/billing/application/ports/account-deletion-mailer.port';
+import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { formatDay, formatShortDay } from './billing.email';
 
 /** Os e-mails do pedido de exclusão da conta (Conta RN09; Voz & Microcopy). */
@@ -24,9 +25,13 @@ const PRIVACY_LINE = 'Dúvidas sobre seus dados? Escreva para privacidade@kore.c
 const OWN_ACCOUNT_FOOTER =
   'Você recebeu este e-mail porque a exclusão da sua conta no Kore foi pedida.';
 
-/** "18 de dez." na frase; o ano só quando é outro (Voz, Números). */
-function phraseDay(day: string, now: Date = new Date()): string {
-  return day.slice(0, 4) === String(now.getUTCFullYear()) ? formatShortDay(day) : formatDay(day);
+/**
+ * "18 de dez." na frase; o ano só quando é outro (Voz, Números). O "ano atual" é o de
+ * Brasília no relógio injetado: na noite de 31/12 em Brasília o UTC já virou o ano.
+ */
+export function phraseDay({ day, now }: { day: string; now: Date }): string {
+  const year = localDate({ at: now, timezone: DEFAULT_TIMEZONE }).slice(0, 4);
+  return day.slice(0, 4) === year ? formatShortDay(day) : formatDay(day);
 }
 
 function message({
@@ -125,9 +130,11 @@ export function accountDeletionOtherOwnerEmail({
 export function accountDeletionEveEmail({
   notice,
   url,
+  now,
 }: {
   notice: AccountDeletionEveNotice;
   url: string;
+  now: Date;
 }): EmailMessage {
   return message({
     to: notice.to,
@@ -137,7 +144,7 @@ export function accountDeletionEveEmail({
     blocks: [
       paragraph(`Olá, ${notice.firstName}.`),
       paragraph(
-        `Sua conta será excluída, e amanhã, ${phraseDay(notice.accessEndsOn)}, você perde o acesso.`,
+        `Sua conta será excluída, e amanhã, ${phraseDay({ day: notice.accessEndsOn, now })}, você perde o acesso.`,
       ),
       paragraph('Para manter a conta, cancele a exclusão hoje. Só entrar no Kore não cancela.'),
       { kind: 'button', text: 'Cancelar a exclusão', href: url },
@@ -157,10 +164,14 @@ const HOLD_TEXT: Record<AccountDeletionAccessEndedNotice['hold']['kind'], string
 /** O acesso saiu e a lápide espera a trava (Conta RN11 e RN19; texto da Pena, F2). */
 export function accountDeletionAccessEndedEmail({
   notice,
+  now,
 }: {
   notice: AccountDeletionAccessEndedNotice;
+  now: Date;
 }): EmailMessage {
-  const when = notice.hold.until ? `em ${phraseDay(notice.hold.until)}` : 'quando isso terminar';
+  const when = notice.hold.until
+    ? `em ${phraseDay({ day: notice.hold.until, now })}`
+    : 'quando isso terminar';
   return message({
     to: notice.to,
     subject: 'Seu acesso ao Kore terminou',

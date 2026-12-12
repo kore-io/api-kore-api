@@ -10,6 +10,8 @@ export type PayoutQueueTab = (typeof PAYOUT_QUEUE_TABS)[number];
 export interface PayoutQueueRow {
   id: string;
   status: 'requested' | 'held' | 'processing' | 'paid' | 'rejected';
+  /** O repasse de encerramento da conta excluída (Conta RN15; C17). */
+  closing: boolean;
   referrer: { id: string; kind: 'planner' | 'seller'; name: string };
   amountCents: number;
   /** A chave do pedido, mascarada. */
@@ -45,6 +47,20 @@ export interface PayoutQueueRow {
   rejectReason: string | null;
 }
 
+/**
+ * O encerramento de quem saiu que ainda não tem repasse para listar (Conta RN15; contrato
+ * 484 v2 g): "encerramento em conferência" ou sem chave.
+ */
+export interface ClosingCheckRow {
+  referrerId: string;
+  /** Nulo na conta excluída: a lápide apaga o nome. */
+  name: string | null;
+  state: 'checking' | 'no_pix_key';
+  reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
+  balanceCents: number;
+  since: Date;
+}
+
 export type RejectResult =
   | { result: 'rejected'; referrerUserId: string }
   | { result: 'not_found' }
@@ -62,10 +78,11 @@ export type ReleaseResult =
  * Payout → Commission; Publicar e pagar RN18).
  */
 export interface PayoutAdminStore {
-  queue(input: { tab: PayoutQueueTab; referrerId?: string; page: number }): Promise<{
+  queue(input: { tab: PayoutQueueTab; referrerId?: string; page: number; now: Date }): Promise<{
     items: PayoutQueueRow[];
     total: number;
     pageSize: number;
+    closingChecks: ClosingCheckRow[];
   }>;
   /** Recusar: as comissões e os ajustes saem do pedido, que não conta para os 30 dias. */
   reject(input: {
