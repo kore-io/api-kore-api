@@ -111,7 +111,10 @@ async function requestDeletion({
   const [row] = await tx.$queryRaw<{ result: string }[]>`
     SELECT result FROM request_account_deletion(${id}::uuid, ${person.id}::uuid, 'self', NULL,
       NULL, NULL, ${accessEndsOn(at)}::date, ${at}::timestamptz)`;
-  return row?.result === 'ok' ? id : null;
+  if (row?.result !== 'ok') return null;
+  // No app, o e-mail "pedido recebido" grava a resposta (Conta RN19); o seed não envia.
+  await tx.$queryRaw`SELECT data_subject_request_answered(${id}::uuid, ${at}::timestamptz)`;
+  return id;
 }
 
 /** O fim dos 7 dias, no dia em que ele caiu. */
