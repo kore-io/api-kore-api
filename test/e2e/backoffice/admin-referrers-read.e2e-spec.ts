@@ -466,6 +466,7 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
       expect.objectContaining({
         id: person.payoutId,
         status: 'requested',
+        closing: false,
         pixKeyMasked: 'jul***@prado.com.br',
         amountCents: person.commissions[0].amountCents,
       }),

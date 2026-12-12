@@ -732,6 +732,13 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     ).expect(200);
     expect(queue.body.items).toMatchObject([{ closing: true, amountCents: 3100 }]);
     expect(queue.body.closingChecks).toEqual([]);
+    // A aba Repasses da ficha também diz que o repasse é de encerramento (496(4)).
+    const tab = await admin(
+      root.cookie,
+      'get',
+      `/referrers/${ready.referrerId}?tab=payouts`,
+    ).expect(200);
+    expect(tab.body.payouts.items).toMatchObject([{ closing: true, amountCents: 3100 }]);
   });
 
   it('RN15 - o Release do Admin num repasse de encerramento retido vale para o inativo e sem o mínimo', async () => {
