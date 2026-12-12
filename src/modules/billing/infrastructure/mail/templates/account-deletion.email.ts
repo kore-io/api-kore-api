@@ -105,15 +105,14 @@ export function accountDeletionOtherOwnerEmail({
   url: string;
 }): EmailMessage {
   const day = formatDay(notice.accessEndsOn);
+  const requester = notice.requesterFirstName || 'A outra pessoa do casal';
   return message({
     to: notice.to,
-    subject: `${notice.requesterFirstName} pediu para excluir a conta no Kore`,
-    preheader: `O acesso dela ou dele sai em ${formatShortDay(notice.accessEndsOn)}.`,
+    subject: `${requester} pediu para excluir a conta no Kore`,
+    preheader: `O acesso sai em ${formatShortDay(notice.accessEndsOn)}.`,
     blocks: [
       greeting(notice.firstName),
-      paragraph(
-        `${notice.requesterFirstName} pediu para excluir a conta no Kore. O acesso sai em ${day}.`,
-      ),
+      paragraph(`${requester} pediu para excluir a conta no Kore. O acesso sai em ${day}.`),
       ...(notice.deletedWeddings.length
         ? [
             paragraph(
@@ -247,18 +246,22 @@ export function organizationOwnerChangedEmail({
   notice: OrganizationOwnerChangedNotice;
 }): EmailMessage {
   const successor = notice.role === 'successor';
+  // Quem foi indicado pode não ter nome na conta (decisão 490).
+  const { successorFirstName, organizationName } = notice;
   return message({
     to: notice.to,
     subject: successor
       ? `Você agora responde pela assessoria ${notice.organizationName} no Kore`
-      : `${notice.successorFirstName} agora responde pela assessoria no Kore`,
+      : successorFirstName
+        ? `${successorFirstName} agora responde pela assessoria no Kore`
+        : `A assessoria ${organizationName} tem nova pessoa responsável no Kore`,
     preheader: 'Quem respondia por ela excluiu a conta.',
     blocks: [
       greeting(notice.firstName),
       paragraph(
         successor
           ? `Quem respondia pela assessoria ${notice.organizationName} excluiu a conta e indicou você. Agora você responde por ela no Kore.`
-          : `Quem respondia pela assessoria ${notice.organizationName} excluiu a conta e indicou ${notice.successorFirstName}. Você segue trabalhando normalmente.`,
+          : `Quem respondia pela assessoria ${organizationName} excluiu a conta e indicou ${successorFirstName || 'outra pessoa da equipe para responder por ela'}. Você segue trabalhando normalmente.`,
       ),
       paragraph(PRIVACY_LINE),
     ],

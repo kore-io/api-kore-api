@@ -4,6 +4,7 @@ import {
   accountDeletionCompletedEmail,
   accountDeletionContactMovedEmail,
   accountDeletionEveEmail,
+  accountDeletionOtherOwnerEmail,
   organizationOwnerChangedEmail,
 } from './account-deletion.email';
 
@@ -101,5 +102,65 @@ describe('o contato do casamento e a saudação sem nome (decisão 488)', () => 
   ])('decisão 488 - sem nome, "Olá!": %s', (_case, message) => {
     expect(message.text.startsWith('Olá!\n\n')).toBe(true);
     expect(message.text).not.toContain('Olá, ');
+  });
+});
+
+describe('decisão 490 - e-mails da exclusão quando a pessoa não tem nome na conta', () => {
+  const to = 'marcos@exemplo.kore.local';
+  const otherOwner = (requesterFirstName: string) =>
+    accountDeletionOtherOwnerEmail({
+      notice: {
+        to,
+        firstName: 'Marcos',
+        requesterFirstName,
+        accessEndsOn: '2026-10-03',
+        deletedWeddings: [],
+        keptWeddings: [],
+      },
+      url: 'https://app.kore.local/conta',
+    });
+  const team = (successorFirstName: string) =>
+    organizationOwnerChangedEmail({
+      notice: {
+        to,
+        firstName: 'Marcos',
+        role: 'member',
+        organizationName: 'Prado Assessoria',
+        successorFirstName,
+      },
+    });
+
+  it.each([
+    ['com nome', 'Ana', 'Ana'],
+    ['sem nome', '', 'A outra pessoa do casal'],
+  ])('ao outro dono, %s', (_case, requester, subject) => {
+    const email = otherOwner(requester);
+
+    expect(email.subject).toBe(`${subject} pediu para excluir a conta no Kore`);
+    expect(email.text).toContain(`${subject} pediu para excluir a conta no Kore. O acesso sai em `);
+    expect(email.html).toContain('O acesso sai em ');
+    expect(email.html).not.toContain('dela ou dele');
+  });
+
+  it.each([
+    [
+      'com nome',
+      'Juliana',
+      'Juliana agora responde pela assessoria no Kore',
+      'e indicou Juliana. Você segue trabalhando normalmente.',
+    ],
+    [
+      'sem nome',
+      '',
+      'A assessoria Prado Assessoria tem nova pessoa responsável no Kore',
+      'e indicou outra pessoa da equipe para responder por ela. Você segue trabalhando normalmente.',
+    ],
+  ])('à equipe da assessoria, %s', (_case, successor, subject, ending) => {
+    const email = team(successor);
+
+    expect(email.subject).toBe(subject);
+    expect(email.text).toContain(
+      `Quem respondia pela assessoria Prado Assessoria excluiu a conta ${ending}`,
+    );
   });
 });
