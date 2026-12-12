@@ -14,6 +14,10 @@ import {
   type UserAccounts,
 } from '@/modules/access/application/ports/user-accounts.port';
 import { PurgeRetainedWeddings } from '@/modules/billing/application/wedding-lifecycle/purge-retained-weddings.use-case';
+import {
+  ACCOUNT_DELETION_MAILER,
+  type AccountDeletionMailer,
+} from '@/modules/billing/application/ports/account-deletion-mailer.port';
 import { phraseDay } from '@/modules/billing/infrastructure/mail/templates/account-deletion.email';
 import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
@@ -705,7 +709,19 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
         data: { deletionScheduledFor: date, deletionRequestedByUserId: ana.userId },
       });
 
-      await ask(ana.cookie, ana.email).expect(200);
+      // Contado na chamada, e não na caixa: um segundo e-mail atrasado não escapa.
+      const otherOwner = jest.spyOn(
+        app.get<AccountDeletionMailer>(ACCOUNT_DELETION_MAILER),
+        'otherOwner',
+      );
+      try {
+        await ask(ana.cookie, ana.email).expect(200);
+        expect(otherOwner.mock.calls.map(([{ notice }]) => [notice.to, notice.outcome])).toEqual([
+          [marcos.email, 'kept'],
+        ]);
+      } finally {
+        otherOwner.mockRestore();
+      }
       const [own] = await waitForInbox({ to: ana.email, subject: SUBJECT.requested });
       const text = await messageText({ id: own.ID });
       const accountDay = dayOf((await wedding(sole)).deletionScheduledFor)!;
@@ -717,7 +733,26 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
       const subject = SUBJECT.otherOwner('Ana');
       const [toMarcos] = await waitForInbox({ to: marcos.email, subject });
       expect(await messageText({ id: toMarcos.ID })).toContain('continuam com você');
-      expect(await inbox({ to: marcos.email, subject })).toHaveLength(1);
+    });
+
+    it('495 - quem pediu primeiro e está com a conta bloqueada desiste por escrito, até o fim do próprio acesso', async () => {
+      const { ana, marcos } = await twoOwners();
+      await ask(ana.cookie, ana.email).expect(200);
+      // O acesso de Ana termina antes do de Marcos.
+      const anaEnds = new Date(Date.now() + 2 * DAY).toISOString().slice(0, 10);
+      await owner.query(
+        `UPDATE account_deletion_requests SET access_ends_on = $2::date WHERE user_id = $1`,
+        [ana.userId, anaEnds],
+      );
+      await db.user.update({ where: { id: ana.userId }, data: { status: 'blocked' } });
+      await ask(marcos.cookie, marcos.email).expect(200);
+      const [mail] = await waitForInbox({ to: ana.email, subject: SUBJECT.secondRequest });
+      const text = await messageText({ id: mail.ID });
+      expect(text).toContain(
+        `Para desistir da sua exclusão e manter o casamento, escreva para privacidade@kore.com.br até ${phrase(anaEnds)}`,
+      );
+      expect(text).not.toContain('Se você cancelar');
+      expect(text).not.toContain('Abrir o Kore');
     });
 
     it('RN09 - os dois pedidos ao mesmo tempo: o casamento é marcado uma vez só', async () => {

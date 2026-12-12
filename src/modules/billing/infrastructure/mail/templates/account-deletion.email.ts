@@ -170,8 +170,13 @@ export function accountDeletionOtherOwnerEmail({
         paragraph(
           `${requester} também pediu para excluir a conta. Com isso, o casamento de vocês será excluído em ${day}, e o site saiu do ar.`,
         ),
-        paragraph('Se você cancelar a sua exclusão, o casamento continua.'),
-        open,
+        ...(notice.withdrawInWritingBy
+          ? [
+              paragraph(
+                `Para desistir da sua exclusão e manter o casamento, escreva para privacidade@kore.com.br até ${phraseDay({ day: notice.withdrawInWritingBy, now })}.`,
+              ),
+            ]
+          : [paragraph('Se você cancelar a sua exclusão, o casamento continua.'), open]),
       ],
     });
   const subject = `${requester} pediu para excluir a conta`;

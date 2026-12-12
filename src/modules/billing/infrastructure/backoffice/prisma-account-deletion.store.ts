@@ -146,7 +146,16 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore {
   async users({ userIds }: { userIds: string[] }): Promise<AccountDeletionOwner[]> {
     const users = await this.db().user.findMany({
       where: { id: { in: userIds } },
-      select: { id: true, email: true, name: true, status: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        status: true,
+        accountDeletionRequests: {
+          where: { status: { in: ['scheduled', 'waiting_lock'] } },
+          select: { accessEndsOn: true },
+        },
+      },
     });
     return users.flatMap((user) =>
       user.email
@@ -156,6 +165,9 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore {
               email: user.email,
               firstName: firstName(user.name),
               blocked: user.status !== 'active',
+              accessEndsOn: user.accountDeletionRequests[0]
+                ? day(user.accountDeletionRequests[0].accessEndsOn)
+                : null,
             },
           ]
         : [],

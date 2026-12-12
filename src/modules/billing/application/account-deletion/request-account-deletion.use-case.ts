@@ -223,6 +223,7 @@ export class RequestAccountDeletion {
               requesterFirstName,
               accessEndsOn: requested.accessEndsOn,
               outcome,
+              withdrawInWritingBy: other.blocked ? other.accessEndsOn : null,
             },
             now,
           }),

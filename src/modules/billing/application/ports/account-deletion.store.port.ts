@@ -47,6 +47,8 @@ export interface AccountDeletionOwner {
   firstName: string;
   /** Conta bloqueada agora: não entra para cancelar (decisão 492(2)). */
   blocked: boolean;
+  /** AAAA-MM-DD do fim do acesso, se a pessoa tem um pedido de exclusão aberto. */
+  accessEndsOn: string | null;
 }
 
 /** Um casamento da pessoa, depois do pedido, para o e-mail "pedido recebido" (RN19). */

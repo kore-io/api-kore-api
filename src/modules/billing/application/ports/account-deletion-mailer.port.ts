@@ -34,6 +34,11 @@ export interface AccountDeletionOtherOwnerNotice {
   requesterFirstName: string;
   accessEndsOn: string;
   outcome: OtherOwnerWeddingOutcome;
+  /**
+   * Quem recebe está com a conta bloqueada e não entra para cancelar a própria exclusão: o dia
+   * (AAAA-MM-DD) em que o acesso dessa pessoa termina (decisão 495). Nulo se ela pode entrar.
+   */
+  withdrawInWritingBy: string | null;
 }
 
 /** A véspera do fim dos 7 dias: ainda dá para cancelar (Conta RN19). */

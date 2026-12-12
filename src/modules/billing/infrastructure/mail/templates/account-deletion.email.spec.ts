@@ -314,6 +314,7 @@ describe('E-mails 11a e 11b - o aviso ao outro dono (decisões 491(2) e 492(1))'
         requesterFirstName: 'Ana',
         accessEndsOn: '2026-12-18',
         outcome: 'kept',
+        withdrawInWritingBy: null,
         ...notice,
       },
       url,
@@ -371,6 +372,21 @@ describe('E-mails 11a e 11b - o aviso ao outro dono (decisões 491(2) e 492(1))'
         FOOTER,
       ].join('\n\n'),
     );
+  });
+
+  it('495 - 11b a quem está com a conta bloqueada: desiste por escrito, até o fim do próprio acesso, sem botão', () => {
+    const { text, html } = otherOwner({ outcome: 'deleted', withdrawInWritingBy: '2026-12-15' });
+
+    expect(text).toBe(
+      [
+        'Olá, Marcos.',
+        'Ana também pediu para excluir a conta. Com isso, o casamento de vocês será excluído em 18 de dez., e o site saiu do ar.',
+        'Para desistir da sua exclusão e manter o casamento, escreva para privacidade@kore.com.br até 15 de dez.',
+        SUPPORT,
+        FOOTER,
+      ].join('\n\n'),
+    );
+    expect(html).not.toContain('<a ');
   });
 
   it.each([
