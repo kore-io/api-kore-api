@@ -9,6 +9,7 @@ import type {
   AccountDeletionMailer,
   AccountDeletionOtherOwnerNotice,
   AccountDeletionRequestedNotice,
+  OrganizationOwnerChangedNotice,
 } from '@/modules/billing/application/ports/account-deletion-mailer.port';
 import {
   accountDeletionContactMovedEmail,
@@ -17,7 +18,11 @@ import {
   accountDeletionEveEmail,
   accountDeletionOtherOwnerEmail,
   accountDeletionRequestedEmail,
+  organizationOwnerChangedEmail,
 } from './templates/account-deletion.email';
+
+/** A etiqueta do "pedido recebido": o worker a lê quando o e-mail sai ou a fila desiste (RN19). */
+export const ACCOUNT_DELETION_REQUESTED_EMAIL_TAG = 'account_deletion_requested';
 
 /** A tela "Minha conta", onde fica o Cancelar a exclusão. */
 const ACCOUNT_PATH = '/conta';
@@ -37,6 +42,10 @@ export class OutboxAccountDeletionMailer implements AccountDeletionMailer {
     return this.outbox.enqueue({
       message: accountDeletionRequestedEmail({ notice, url: this.url() }),
       priority: 'default',
+      tag: {
+        kind: ACCOUNT_DELETION_REQUESTED_EMAIL_TAG,
+        data: { requestId: notice.requestId },
+      },
     });
   }
 
@@ -77,6 +86,13 @@ export class OutboxAccountDeletionMailer implements AccountDeletionMailer {
   contactMoved({ notice }: { notice: AccountDeletionContactMovedNotice }): Promise<void> {
     return this.outbox.enqueue({
       message: accountDeletionContactMovedEmail({ notice }),
+      priority: 'default',
+    });
+  }
+
+  organizationOwnerChanged({ notice }: { notice: OrganizationOwnerChangedNotice }): Promise<void> {
+    return this.outbox.enqueue({
+      message: organizationOwnerChangedEmail({ notice }),
       priority: 'default',
     });
   }

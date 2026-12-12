@@ -18,6 +18,7 @@ import type {
   DroppedKey,
   LeftWedding,
   LockedTombstone,
+  OrganizationSuccession,
   RemovedAccess,
   RevokedStaffAccess,
 } from '@/modules/billing/application/ports/account-deletion-execution.store.port';
@@ -144,6 +145,80 @@ export class PrismaAccountDeletionExecutionStore implements AccountDeletionExecu
         revokedStaff: row.revoked_staff ?? [],
       };
     return { result: row.result === 'not_found' ? 'not_found' : 'not_due' };
+  }
+
+  async promoteSuccessors({
+    requestId,
+    userId,
+    now,
+  }: {
+    requestId: string;
+    userId: string;
+    now: Date;
+  }): Promise<OrganizationSuccession[]> {
+    const rows = await this.db().$queryRaw<
+      {
+        result: string;
+        organization_id: string;
+        successor_id: string | null;
+        member_ids: string[];
+      }[]
+    >`SELECT result, organization_id::text AS organization_id, successor_id::text AS successor_id,
+             member_ids::text[] AS member_ids
+      FROM promote_organization_successor(${requestId}::uuid, ${userId}::uuid, ${now}::timestamptz)`;
+    const firstName = (name: string | null) => (name ?? '').trim().split(/\s+/)[0] ?? '';
+    const result: OrganizationSuccession[] = [];
+    for (const row of rows) {
+      const organization = await this.db().organization.findUniqueOrThrow({
+        where: { id: row.organization_id },
+        select: { name: true },
+      });
+      const people = await this.db().user.findMany({
+        where: { id: { in: row.member_ids } },
+        select: { id: true, email: true, name: true },
+      });
+      const members = people.flatMap((person) =>
+        person.email
+          ? [{ userId: person.id, email: person.email, firstName: firstName(person.name) }]
+          : [],
+      );
+      const successor = members.find((member) => member.userId === row.successor_id);
+      result.push({
+        result: row.result === 'promoted' ? 'promoted' : 'ownerless',
+        organizationId: row.organization_id,
+        organizationName: organization.name,
+        successor: successor ? { userId: successor.userId, firstName: successor.firstName } : null,
+        members,
+      });
+    }
+    return result;
+  }
+
+  async openDeadlineAlerts({ now }: { now: Date }): Promise<number> {
+    const [row] = await this.db().$queryRaw<{ opened: number }[]>`
+      SELECT alert_data_subject_deadlines(${now}::timestamptz) AS opened`;
+    return row.opened;
+  }
+
+  async markAnswered({ requestId, now }: { requestId: string; now: Date }): Promise<boolean> {
+    return this.transaction.run(async (tx) => {
+      const [row] = await tx.$queryRaw<{ answered: boolean }[]>`
+        SELECT data_subject_request_answered(${requestId}::uuid, ${now}::timestamptz) AS answered`;
+      return row.answered;
+    });
+  }
+
+  async openEmailFailedAlert({ requestId }: { requestId: string }): Promise<void> {
+    await this.transaction.run(
+      (tx) =>
+        tx.$executeRaw`
+        INSERT INTO alerts (id, type, entity_type, entity_id, data)
+        VALUES (${uuidV7()}::uuid, 'data_subject_email_failed'::alert_type, 'user',
+                (SELECT r.user_id::text FROM account_deletion_requests r
+                 WHERE r.id = ${requestId}::uuid),
+                ${JSON.stringify({ requestId })}::jsonb)
+        ON CONFLICT (type, entity_type, entity_id) WHERE status = 'open' DO NOTHING`,
+    );
   }
 
   async keepClosingEmail({ userId, email }: { userId: string; email: string }): Promise<boolean> {

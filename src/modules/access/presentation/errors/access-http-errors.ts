@@ -1,5 +1,8 @@
 import {
   AccountDeletionNotAllowedError,
+  AccountDeletionUserNotFoundError,
+  InvalidSuccessorError,
+  LastAdminError,
   AccountDeletionScheduledError,
   EmailConfirmationMismatchError,
   NoAccountDeletionError,
@@ -386,6 +389,27 @@ export function toHttpError(error: unknown): unknown {
       statusCode: 403,
       error: 'ACCOUNT_DELETION_NOT_ALLOWED',
       message: 'Staff accounts are not deleted through the app.',
+    });
+  }
+  if (error instanceof LastAdminError) {
+    return new ConflictException({
+      statusCode: 409,
+      error: 'LAST_ADMIN',
+      message: 'The last Admin account cannot be deleted.',
+    });
+  }
+  if (error instanceof InvalidSuccessorError) {
+    return new UnprocessableEntityException({
+      statusCode: 422,
+      error: 'INVALID_SUCCESSOR',
+      message: 'The successor must be an active member of your organization.',
+    });
+  }
+  if (error instanceof AccountDeletionUserNotFoundError) {
+    return new NotFoundException({
+      statusCode: 404,
+      error: 'USER_NOT_FOUND',
+      message: 'User not found.',
     });
   }
   if (error instanceof AccountDeletionScheduledError) {

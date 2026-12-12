@@ -6,6 +6,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { WEDDING_RETENTION_STORE } from './application/ports/wedding-retention.port';
 import { PurgeRetainedWeddings } from './application/wedding-lifecycle/purge-retained-weddings.use-case';
 import { PrismaWeddingRetentionStore } from './infrastructure/backoffice/prisma-wedding-retention.store';
+import { AccountDeletionRequestedEmailHandler } from './infrastructure/jobs/account-deletion-requested-email.handler';
 import { PurgeSoonGiveUpHandler } from './infrastructure/jobs/purge-soon-give-up.handler';
 import { Module } from '@nestjs/common';
 import { COLLABORATION_NOTICE_MAILER } from '@/modules/access/application/ports/collaboration-notice-mailer.port';
@@ -132,6 +133,7 @@ import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/pr
     { provide: WEDDING_RETENTION_STORE, useClass: PrismaWeddingRetentionStore },
     PurgeRetainedWeddings,
     PurgeSoonGiveUpHandler,
+    AccountDeletionRequestedEmailHandler,
     WeddingLifecycleProcessor,
     PayoutTransfersProcessor,
     WeddingLifecycleScheduler,

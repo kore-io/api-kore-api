@@ -1,3 +1,4 @@
+import { deletionStatesOf } from './deletion-states';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
@@ -268,6 +269,8 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
     return {
       ...toRowOf({ row, role }),
       userId: row.user_id,
+      deletionState:
+        (await deletionStatesOf({ db: this.db, userIds: [row.user_id] })).get(row.user_id) ?? null,
       accessEmailChange: {
         taxIdCheck: row.has_tax_id_hash,
         lockedUntil: failedChecksLockedUntil({ failures }),

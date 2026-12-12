@@ -141,10 +141,11 @@ model User {
   eventStaffInviteSends     EventStaffInviteSend[]
   guestsCheckedIn           Guest[]                  @relation("GuestCheckedInBy")
 
-  emailChangeRequests            EmailChangeRequest[]
-  emailChanges                   EmailChange[]
-  accountDeletionRequests        AccountDeletionRequest[] @relation("AccountDeletionUser")
-  accountDeletionRequestsByAdmin AccountDeletionRequest[] @relation("AccountDeletionAdmin")
+  emailChangeRequests                EmailChangeRequest[]
+  emailChanges                       EmailChange[]
+  accountDeletionRequests            AccountDeletionRequest[] @relation("AccountDeletionUser")
+  accountDeletionRequestsByAdmin     AccountDeletionRequest[] @relation("AccountDeletionAdmin")
+  accountDeletionRequestsAsSuccessor AccountDeletionRequest[] @relation("AccountDeletionSuccessor")
 
   @@map("users")
 }
@@ -1770,6 +1771,12 @@ enum AlertType {
   closing_adjustment_written_off
   closing_payout_check
   closing_payout_stalled
+  // Conta RN18 e RN19: a fila do titular (prazo, pedido aberto pelo Admin, e-mail que não saiu)
+  // e a assessoria que ficou sem dona (484(15)).
+  data_subject_deadline
+  data_subject_request_by_admin
+  data_subject_email_failed
+  organization_without_owner
 
   @@map("alert_type")
 }
@@ -2220,10 +2227,13 @@ model AccountDeletionRequest {
   holdUntil       DateTime?             @map("hold_until") @db.Timestamptz(3)
   // O aviso da véspera já saiu.
   eveNotifiedAt   DateTime?             @map("eve_notified_at") @db.Timestamptz(3)
+  // Quem a dona indicou para ficar à frente da assessoria (484(15)(B)); opcional.
+  successorUserId String?               @map("successor_user_id") @db.Uuid
 
-  user     User      @relation("AccountDeletionUser", fields: [userId], references: [id], onDelete: Cascade)
-  admin    User?     @relation("AccountDeletionAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
-  weddings Wedding[] @relation("AccountDeletionWeddings")
+  user      User      @relation("AccountDeletionUser", fields: [userId], references: [id], onDelete: Cascade)
+  admin     User?     @relation("AccountDeletionAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
+  successor User?     @relation("AccountDeletionSuccessor", fields: [successorUserId], references: [id], onDelete: SetNull)
+  weddings  Wedding[] @relation("AccountDeletionWeddings")
 
   @@index([userId, requestedAt(sort: Desc)], map: "idx_account_deletion_requests_user_id")
   @@map("account_deletion_requests")

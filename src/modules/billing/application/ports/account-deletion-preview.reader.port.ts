@@ -37,6 +37,12 @@ export interface AccountDeletionPayout {
   hasPixKey: boolean;
 }
 
+/** Um membro ativo da assessoria da dona, que ela pode indicar para ficar à frente (484(15)). */
+export interface AccountDeletionSuccessorCandidate {
+  userId: string;
+  name: string | null;
+}
+
 export interface AccountDeletionPreviewData {
   /** Quem não é `none` não exclui pelo app (RN17). */
   platformRole: 'none' | 'admin' | 'support';
@@ -44,6 +50,8 @@ export interface AccountDeletionPreviewData {
   holds: AccountDeletionHold[];
   refundOffers: AccountDeletionRefundOffer[];
   payout: AccountDeletionPayout | null;
+  /** Vazia quase sempre: só a dona de assessoria com outro membro ativo tem a quem indicar. */
+  successorCandidates: AccountDeletionSuccessorCandidate[];
 }
 
 /**

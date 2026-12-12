@@ -6,6 +6,7 @@ import {
   AccountDeletionNotAllowedErrorBody,
   AccountDeletionScheduledErrorBody,
   EmailConfirmationMismatchErrorBody,
+  InvalidSuccessorErrorBody,
   NoAccountDeletionErrorBody,
 } from '@/modules/access/presentation/dto/account-deletion-error.dto';
 import {
@@ -64,6 +65,7 @@ export class MeDeletionController {
     AccountDeletionNotAllowedErrorBody,
     AccountDeletionScheduledErrorBody,
     RecentAccessChangeErrorBody,
+    InvalidSuccessorErrorBody,
   )
   async request(
     @CurrentSession() session: AuthenticatedSession,
@@ -73,6 +75,7 @@ export class MeDeletionController {
       const requested = await this.requestDeletion.execute({
         session,
         email: body.email,
+        successorUserId: body.successorUserId ?? null,
         now: new Date(),
       });
       return { accessEndsAt: requested.accessEndsAt.toISOString() };

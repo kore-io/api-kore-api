@@ -26,7 +26,7 @@ export class AccountDeletionProcessor extends WorkerHost {
     const tally = await this.execute.execute({ now: new Date() });
     logger.log(
       `Exclusão de conta: ${tally.eve} vésperas, ${tally.accessRemoved} acessos encerrados, ` +
-        `${tally.completed} lápides, ${tally.waiting} esperando trava, ${tally.failed} falhas.`,
+        `${tally.completed} lápides, ${tally.waiting} esperando trava, ${tally.failed} falhas, ${tally.deadlines} prazos.`,
     );
     return tally;
   }

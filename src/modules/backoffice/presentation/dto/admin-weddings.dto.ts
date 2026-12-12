@@ -1,3 +1,7 @@
+import {
+  DATA_SUBJECT_STATES,
+  type DataSubjectState,
+} from '@/modules/backoffice/domain/data-subject-request';
 import { ApiProperty } from '@nestjs/swagger';
 import { DeletionHoldResponse } from '@/modules/access/presentation/dto/deletion-hold.dto';
 import { Transform, Type } from 'class-transformer';
@@ -159,6 +163,9 @@ class AdminPersonResponse {
   @ApiProperty({ type: String, nullable: true }) name: string | null;
   email: string;
   @ApiProperty({ enum: ['owner', 'collaborator'] }) role: 'owner' | 'collaborator';
+  /** O estado do pedido de exclusão da conta, sem os dados do pedido (Conta RN19). */
+  @ApiProperty({ enum: [...DATA_SUBJECT_STATES], nullable: true })
+  deletionState: DataSubjectState | null;
   /** A troca do e-mail pelo staff trava chave Pix e remoção de membros até aqui (decisão 253(2)). */
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   accessChangeLockedUntil: string | null;

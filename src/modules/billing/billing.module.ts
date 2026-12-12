@@ -60,6 +60,7 @@ import { ACCOUNT_DELETION_STORE } from './application/ports/account-deletion.sto
 import { CancelAccountDeletion } from './application/account-deletion/cancel-account-deletion.use-case';
 import { GetAccountDeletionPreview } from './application/account-deletion/get-account-deletion-preview.use-case';
 import { RequestAccountDeletion } from './application/account-deletion/request-account-deletion.use-case';
+import { RequestAccountDeletionByAdmin } from './application/account-deletion/request-account-deletion-by-admin.use-case';
 import { PrismaAccountDeletionStore } from './infrastructure/backoffice/prisma-account-deletion.store';
 import { OutboxAccountDeletionMailer } from './infrastructure/mail/outbox-account-deletion-mailer';
 import { PrismaAccountDeletionPreviewReader } from './infrastructure/persistence/prisma-account-deletion-preview.reader';
@@ -130,6 +131,7 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     { provide: ACCOUNT_DELETION_PREVIEW_READER, useClass: PrismaAccountDeletionPreviewReader },
     { provide: ACCOUNT_DELETION_MAILER, useClass: OutboxAccountDeletionMailer },
     RequestAccountDeletion,
+    RequestAccountDeletionByAdmin,
     CancelAccountDeletion,
     GetAccountDeletionPreview,
     AdminRefund,
@@ -137,6 +139,7 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     ExtendAsCourtesy,
   ],
   exports: [
+    RequestAccountDeletionByAdmin,
     AdminRefund,
     AdminPaymentActions,
     ExtendAsCourtesy,

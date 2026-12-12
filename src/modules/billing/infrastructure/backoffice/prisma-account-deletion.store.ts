@@ -9,6 +9,7 @@ import type {
   AccountDeletionAccount,
   AccountDeletionOwner,
   AccountDeletionStore,
+  AccountDeletionSubject,
   OtherOwnerOfRequester,
   RequestedAccountDeletion,
 } from '@/modules/billing/application/ports/account-deletion.store.port';
@@ -39,6 +40,7 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore {
     receivedOn,
     endsOn,
     now,
+    successorUserId,
   }: Parameters<AccountDeletionStore['request']>[0]): Promise<RequestedAccountDeletion> {
     const [row] = await this.db().$queryRaw<
       {
@@ -53,7 +55,7 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore {
              wedding_ids::text[] AS wedding_ids, other_owners
       FROM request_account_deletion(${id}::uuid, ${userId}::uuid,
         ${origin}::account_deletion_origin, ${adminUserId}::uuid, ${reason},
-        ${receivedOn}::date, ${endsOn}::date, ${now}::timestamptz)`;
+        ${receivedOn}::date, ${endsOn}::date, ${now}::timestamptz, ${successorUserId}::uuid)`;
     switch (row.result) {
       case 'ok':
         return {
@@ -69,6 +71,10 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore {
         return { result: 'recent_access_change', availableAt: row.available_at! };
       case 'not_allowed':
         return { result: 'not_allowed' };
+      case 'last_admin':
+        return { result: 'last_admin' };
+      case 'invalid_successor':
+        return { result: 'invalid_successor' };
       default:
         return { result: 'not_found' };
     }
@@ -130,6 +136,7 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore {
   async log({
     action,
     userId,
+    actorUserId,
     data,
     now,
   }: Parameters<AccountDeletionStore['log']>[0]): Promise<void> {
@@ -139,12 +146,88 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore {
         createdAt: now,
         action,
         actorKind: 'user',
-        actorUserId: userId,
+        actorUserId: actorUserId ?? userId,
         entityType: 'user',
         entityId: userId,
         ...(data ? { data } : {}),
       },
     });
+  }
+
+  async subject({ userId }: { userId: string }): Promise<AccountDeletionSubject | null> {
+    const user = await this.db().user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        status: true,
+        platformRole: true,
+        referrer: { select: { taxIdType: true, taxIdHash: true } },
+      },
+    });
+    if (!user) return null;
+    const owned = await this.db().membership.findMany({
+      where: { userId, role: 'owner', removedAt: null, wedding: { status: { not: 'purged' } } },
+      orderBy: { weddingId: 'asc' },
+      select: { weddingId: true },
+    });
+    return {
+      userId: user.id,
+      email: user.email,
+      status: user.status,
+      platformRole: user.platformRole,
+      ownedWeddingIds: owned.map((membership) => membership.weddingId),
+      referrer: user.referrer,
+    };
+  }
+
+  async payerLast4s({ weddingId }: { weddingId: string }): Promise<string[]> {
+    const payments = await this.db().payment.findMany({
+      where: { weddingId, paidAt: { not: null } },
+      select: { payerTaxIdLast4: true },
+    });
+    return payments.map((payment) => payment.payerTaxIdLast4);
+  }
+
+  async logChecksFailed({
+    userId,
+    adminUserId,
+    now,
+  }: {
+    userId: string;
+    adminUserId: string;
+    now: Date;
+  }): Promise<void> {
+    await this.db().applicationLog.create({
+      data: {
+        id: uuidV7({ now: now.getTime() }),
+        createdAt: now,
+        action: 'user.deletion_checks_failed',
+        actorKind: 'user',
+        actorUserId: adminUserId,
+        entityType: 'user',
+        entityId: userId,
+        data: { role: 'admin' },
+      },
+    });
+  }
+
+  async openAdminRequestAlert({
+    userId,
+    requestId,
+    adminUserId,
+  }: {
+    userId: string;
+    requestId: string;
+    adminUserId: string;
+  }): Promise<void> {
+    await this.db().$executeRaw`
+      INSERT INTO alerts (id, type, user_id, entity_type, entity_id, data)
+      VALUES (${uuidV7()}::uuid, 'data_subject_request_by_admin'::alert_type, ${userId}::uuid,
+              'user', ${userId},
+              ${JSON.stringify({ requestId, byUserId: adminUserId })}::jsonb)
+      ON CONFLICT (type, entity_type, entity_id) WHERE status = 'open' DO UPDATE
+        SET data = EXCLUDED.data`;
   }
 
   private db() {

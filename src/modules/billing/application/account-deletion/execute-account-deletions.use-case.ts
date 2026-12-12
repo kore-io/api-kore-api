@@ -28,6 +28,8 @@ export interface AccountDeletionTally {
   completed: number;
   waiting: number;
   failed: number;
+  /** Os Alert do prazo de 15 dias dos pedidos do titular, abertos nesta rodada. */
+  deadlines: number;
 }
 
 /**
@@ -60,6 +62,7 @@ export class ExecuteAccountDeletions {
       completed: 0,
       waiting: 0,
       failed: 0,
+      deadlines: 0,
     };
     const today = localDate({ at: now, timezone: DEFAULT_TIMEZONE });
     for (const requestId of await this.store.eveRequestIds({ today })) {
@@ -82,6 +85,11 @@ export class ExecuteAccountDeletions {
         logger.warn(`Exclusão de ${requestId} pulada: ${name}`);
         await this.store.openFailedAlert({ requestId, error: name }).catch(() => undefined);
       }
+    }
+    try {
+      tally.deadlines = await this.transaction.run(() => this.store.openDeadlineAlerts({ now }));
+    } catch (error) {
+      logger.warn(`Alert do prazo de resposta pulado: ${(error as Error).name}`);
     }
     return tally;
   }
@@ -120,6 +128,39 @@ export class ExecuteAccountDeletions {
       const removed = await this.store.removeAccess({ requestId, now, today });
       if (removed.result !== 'ok') return false;
       const { userId } = removed;
+      // A assessoria da dona que saiu (484(15)(B)): a sucessora vira dona, ou o Admin é avisado.
+      for (const succession of await this.store.promoteSuccessors({ requestId, userId, now })) {
+        if (succession.result === 'promoted' && succession.successor) {
+          const successor = succession.successor;
+          await this.store.log({
+            action: 'organization.owner_succeeded',
+            entityType: 'organization',
+            entityId: succession.organizationId,
+            data: { successorUserId: successor.userId, previousOwnerUserId: userId },
+            now,
+          });
+          for (const member of succession.members)
+            this.transaction.schedule(() =>
+              this.mailer.organizationOwnerChanged({
+                notice: {
+                  to: member.email,
+                  firstName: member.firstName,
+                  organizationName: succession.organizationName,
+                  role: member.userId === successor.userId ? 'successor' : 'member',
+                  successorFirstName: successor.firstName,
+                },
+              }),
+            );
+        } else {
+          await this.store.log({
+            action: 'organization.ownerless',
+            entityType: 'organization',
+            entityId: succession.organizationId,
+            data: { previousOwnerUserId: userId },
+            now,
+          });
+        }
+      }
       // Antes da lápide: o e-mail que o repasse de encerramento ainda vai usar (RN15).
       if (removed.email) await this.store.keepClosingEmail({ userId, email: removed.email });
 

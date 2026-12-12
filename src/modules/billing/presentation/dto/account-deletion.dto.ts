@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, MaxLength } from 'class-validator';
+import { IsString, IsUUID, MaxLength } from 'class-validator';
+import { OptionalNotNull } from '@/shared/http/optional-not-null';
 import type { AccountDeletionPreview } from '@/modules/billing/application/account-deletion/get-account-deletion-preview.use-case';
 
 export class AccountDeletionBody {
@@ -8,6 +9,16 @@ export class AccountDeletionBody {
   @IsString()
   @MaxLength(254)
   email: string;
+
+  /**
+   * Quem fica à frente da assessoria quando o acesso da dona sai (484(15)(B)): um membro ativo
+   * dela, de `successorCandidates` da prévia. Opcional; sem ela, a assessoria fica sem dona e o
+   * Admin indica.
+   */
+  @ApiProperty({ required: false, format: 'uuid' })
+  @OptionalNotNull()
+  @IsUUID()
+  successorUserId?: string;
 }
 
 export class AccountDeletionRequestedResponse {
@@ -59,6 +70,11 @@ export class AccountDeletionPayoutResponse {
   hasPixKey: boolean;
 }
 
+export class AccountDeletionSuccessorCandidateResponse {
+  @ApiProperty({ format: 'uuid' }) userId: string;
+  @ApiProperty({ type: String, nullable: true }) name: string | null;
+}
+
 /** A prévia da exclusão (Conta RN08): o que sai, o que fica e o que adia o resto. */
 export class AccountDeletionPreviewResponse {
   /** AAAA-MM-DD: o dia em que o acesso sai. */
@@ -70,6 +86,9 @@ export class AccountDeletionPreviewResponse {
   refundOffers: AccountDeletionRefundOfferResponse[];
   @ApiProperty({ type: AccountDeletionPayoutResponse, nullable: true })
   payout: AccountDeletionPayoutResponse | null;
+  /** Os membros ativos da assessoria da dona, a quem ela pode deixar a assessoria. */
+  @ApiProperty({ type: [AccountDeletionSuccessorCandidateResponse] })
+  successorCandidates: AccountDeletionSuccessorCandidateResponse[];
 
   static from({ preview }: { preview: AccountDeletionPreview }): AccountDeletionPreviewResponse {
     return {
@@ -80,6 +99,7 @@ export class AccountDeletionPreviewResponse {
         ...offer,
         until: offer.until.toISOString(),
       })),
+      successorCandidates: preview.successorCandidates,
       payout: preview.payout
         ? {
             ...preview.payout,
