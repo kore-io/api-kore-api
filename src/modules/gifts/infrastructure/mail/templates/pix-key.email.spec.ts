@@ -187,4 +187,40 @@ describe('Os e-mails da chave Pix do casal (RN10 e RN14; decisões 380 e 383)', 
       }
     },
   );
+
+  it('RN11 (Agradecimento) - e-mail do texto com chave Pix: assunto, seções, botão e a linha de segurança, sem o texto', () => {
+    const message = pixKeyEmail({
+      notice: {
+        ...common,
+        email: 'pix_like_text',
+        actorName: 'Juliana',
+        sections: ['Agradecimento', 'Nossa história'],
+        siteUrl: 'http://site/ana-e-marcos',
+      },
+    });
+    expect(message.subject).toBe('Confira um texto do site de vocês');
+    expect(message.html).toContain('>Ele parece ter uma chave Pix.</span>');
+    expect(message.text).toContain(
+      'Juliana salvou no site um texto que parece ter uma chave Pix, em: Agradecimento, Nossa história.',
+    );
+    expect(message.text).toContain('Ver o site: http://site/ana-e-marcos');
+    expect(message.text).toContain(
+      'Se vocês não combinaram isso, apaguem o texto e escrevam para suporte@kore.com.br.',
+    );
+    expect(message.text.endsWith(`${FOOTER} faz parte deste casamento no Kore.`)).toBe(true);
+  });
+
+  it('RN11 (Agradecimento) - sem endereço do site não há botão', () => {
+    const message = pixKeyEmail({
+      notice: {
+        ...common,
+        email: 'pix_like_text',
+        actorName: null,
+        sections: ['Agradecimento'],
+        siteUrl: null,
+      },
+    });
+    expect(message.text).toContain('Alguém do casamento salvou no site');
+    expect(message.text).not.toContain('Ver o site');
+  });
 });

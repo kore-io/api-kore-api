@@ -12,7 +12,10 @@ import {
 import {
   isAfterEventWindow,
   isWithinEventWindow,
+  siteMoment,
   siteTable,
+  type SiteMoment,
+  type SitePhase,
   type SiteTable,
 } from '@/modules/site/domain/event-day-site';
 import type { PartyCookieClaims } from '@/modules/site/application/ports/party-cookies.port';
@@ -73,7 +76,10 @@ export interface PublicPartyView {
   table: (SiteTable & { hidden?: boolean }) | null;
   /** Sempre nulo na prévia. */
   entryQr: { svg: string } | null;
-  /** Só na prévia: a chave do QR está ligada, e no lugar do QR vai o texto (RN08). */
+  /**
+   * Só na prévia, até o fim da janela: a chave do QR está ligada, e no lugar do
+   * QR vai o texto (RN08; decisão 484(13)).
+   */
   entryQrPreview: boolean;
   /** Só na prévia: por que os convidados não veem a mesa mostrada (decisão 459(9)). */
   tableHiddenReason: 'setting_off' | 'after_window' | null;
@@ -86,6 +92,12 @@ export interface PublicSiteView {
   city: string;
   state: string;
   timezone: string;
+  /** `after` das 12:00 do dia seguinte em diante, no fuso do casamento (Agradecimento RN03). */
+  phase: SitePhase;
+  /** Da véspera às 00:00 ao dia seguinte às 12:00, pelo relógio do servidor (decisão 477). */
+  inEventWindow: boolean;
+  /** Só em `after`; nulo = o texto padrão do Kore (Agradecimento RN01 e RN07). */
+  thankYouMessage: string | null;
   appearance: {
     fontPairKey: string;
     primaryColor: string;
@@ -106,6 +118,8 @@ export interface PublicSiteView {
           published: boolean;
           /** A voz da barra, pelo papel de quem gerou a prévia (RN06). */
           audience: 'couple' | 'planner';
+          /** Antes · Depois: a escolhida na barra ou, sem escolha, a real (Agradecimento RN06). */
+          phase: SitePhase;
         };
       };
   /** Só para o grupo identificado (RN05 e RN10). */
@@ -196,8 +210,14 @@ export class GetPublicSite {
       });
       const partyView =
         party && eventDay ? previewPartyView({ snapshot, partyName: party.name, eventDay }) : null;
-      const shown = partyView && this.previewParty({ party: partyView });
-      const view = this.view({ site, party: partyView, shown, gifts });
+      const moment = siteMoment({
+        eventDate: site.eventDate,
+        timezone: snapshot.timezone,
+        now: this.clock.now(),
+        forced: preview.context.claims.phase,
+      });
+      const shown = partyView && this.previewParty({ party: partyView, phase: moment.phase });
+      const view = this.view({ site, party: partyView, shown, gifts, moment });
       return {
         view: {
           ...view,
@@ -208,6 +228,7 @@ export class GetPublicSite {
               as: preview.context.claims.mode,
               published: snapshot.publishedAt !== null,
               audience: preview.context.role === 'owner' ? 'couple' : 'planner',
+              phase: moment.phase,
             },
           },
         },
@@ -220,13 +241,20 @@ export class GetPublicSite {
       cookies,
       ip,
     });
+    // Um instante só para a fase, a janela, a mesa e o QR.
+    const instant = this.clock.now();
+    const moment = siteMoment({
+      eventDate: site.eventDate,
+      timezone: site.timezone,
+      now: instant,
+    });
     const shown =
       party && partyClaims
-        ? await this.identifiedParty({ site, party, claims: partyClaims })
+        ? await this.identifiedParty({ site, party, claims: partyClaims, now: instant })
         : null;
 
     const gifts = await this.gifts.forSite({ weddingId: site.weddingId, now });
-    return { view: this.view({ site, party, shown, gifts }), staleCookie };
+    return { view: this.view({ site, party, shown, gifts, moment }), staleCookie };
   }
 
   /**
@@ -237,16 +265,14 @@ export class GetPublicSite {
     site,
     party,
     claims,
+    now,
   }: {
     site: LiveSite;
     party: PartySiteView;
     claims: PartyCookieClaims;
+    now: Date;
   }): Promise<PublicPartyView> {
-    const when = {
-      eventDate: party.eventDate,
-      timezone: party.eventTimezone,
-      now: this.clock.now(),
-    };
+    const when = { eventDate: party.eventDate, timezone: party.eventTimezone, now };
     const qrOpen = party.showQrOnSite && party.confirmed.length > 0 && isWithinEventWindow(when);
     return {
       name: party.partyName,
@@ -261,22 +287,25 @@ export class GetPublicSite {
 
   /**
    * A prévia como grupo mostra a mesa mesmo desligada ou depois da janela, com
-   * o motivo, e nunca o QR nem o token (RN08; decisão 459(9)).
+   * o motivo, e nunca o QR nem o token (RN08; decisão 459(9)). "Depois da
+   * janela" é a fase mostrada, a real ou a escolhida na barra.
    */
-  private previewParty({ party }: { party: PartySiteView }): PublicPartyView {
+  private previewParty({
+    party,
+    phase,
+  }: {
+    party: PartySiteView;
+    phase: SitePhase;
+  }): PublicPartyView {
     const table = siteTable(party);
-    const after = isAfterEventWindow({
-      eventDate: party.eventDate,
-      timezone: party.eventTimezone,
-      now: this.clock.now(),
-    });
+    const after = phase === 'after';
     // A chave desligada vence a janela passada (Textos, 29).
     const reason = !party.showTableOnSite ? 'setting_off' : after ? 'after_window' : null;
     return {
       name: party.partyName,
       table: table && { ...table, hidden: !party.showTableOnSite },
       entryQr: null,
-      entryQrPreview: party.showQrOnSite,
+      entryQrPreview: party.showQrOnSite && !after,
       tableHiddenReason: table ? reason : null,
     };
   }
@@ -286,11 +315,13 @@ export class GetPublicSite {
     party,
     shown,
     gifts,
+    moment,
   }: {
     site: LiveSite;
     party: PartySiteView | null;
     shown: PublicPartyView | null;
     gifts: PublicGiftList | null;
+    moment: SiteMoment;
   }): PublicSiteView {
     const images = new Map(site.images.map((image) => [image.id, image]));
     const image = (id: string | null): PublicImage | null => {
@@ -310,6 +341,9 @@ export class GetPublicSite {
       city: site.city,
       state: site.state,
       timezone: site.timezone,
+      ...moment,
+      // Antes da festa o texto não sai do servidor (Agradecimento RN03).
+      thankYouMessage: moment.phase === 'after' ? site.thankYouMessage : null,
       appearance: {
         fontPairKey: site.fontPairKey,
         primaryColor: site.primaryColor,
@@ -478,6 +512,7 @@ function liveFromSnapshot({
     accentColor: snapshot.appearance.accentColor,
     backgroundMode: snapshot.appearance.backgroundMode,
     coverImageId: snapshot.coverImageId,
+    thankYouMessage: snapshot.thankYouMessage,
     partners: snapshot.partners.map((partner) => partner.name),
     sections: snapshot.sections
       .filter((section) => section.enabled && SITE_SECTION_TYPES.includes(section.type))

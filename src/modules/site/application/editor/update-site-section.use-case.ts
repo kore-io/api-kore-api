@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ConfirmPixLikeText } from '@/modules/gifts/application/pix-key/confirm-pix-like-text.use-case';
 import { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
 import {
   SECTION_LIMITS,
@@ -36,6 +37,7 @@ export class UpdateSiteSection {
     @Inject(SITE_STORE) private readonly store: SiteStore,
     @Inject(SITE_IMAGE_STORE) private readonly images: SiteImageStore,
     private readonly imageUsage: RecalculateSiteImageUsage,
+    private readonly pixLikeText: ConfirmPixLikeText,
   ) {}
 
   async execute({
@@ -45,6 +47,7 @@ export class UpdateSiteSection {
     enabled,
     title,
     content,
+    pixKeyWarningConfirmed = false,
     now,
   }: {
     userId: string;
@@ -53,6 +56,8 @@ export class UpdateSiteSection {
     enabled: boolean;
     title: string | null;
     content: unknown;
+    /** A pessoa confirmou o aviso de texto com chave Pix (Agradecimento RN11). */
+    pixKeyWarningConfirmed?: boolean;
     now: Date;
   }): Promise<SiteEditorSection> {
     await this.authorization.require({ userId, weddingId, action: 'manage_site' });
@@ -78,6 +83,9 @@ export class UpdateSiteSection {
     const refused = [...new Set(ids.filter((id) => !ready.has(id)))];
     if (refused.length > 0) throw new SiteImageNotFoundError({ imageIds: refused });
 
+    // RN11: o aviso confirmado vai ao log e aos outros donos; nas 48 h, 409.
+    if (pixKeyWarningConfirmed)
+      await this.pixLikeText.execute({ userId, weddingId, fields: [type], now });
     await this.store.updateSection({
       weddingId,
       type,

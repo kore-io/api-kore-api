@@ -10,6 +10,7 @@ export interface SiteBasicsChanges {
   contactEmail?: string | null;
   coverImageId?: string | null;
   showPlannerCredit?: boolean;
+  thankYouMessage?: string | null;
 }
 
 /** Gravações do Editor do site, na transação da requisição (RLS). */
@@ -27,6 +28,22 @@ export interface SiteStore {
     changes: SiteBasicsChanges;
     now: Date;
   }): Promise<'updated' | 'slug_taken'>;
+
+  /**
+   * Data nova de um casamento em `post_event` (Agradecimento RN12; B10): na
+   * mesma transação, volta a `published` quando a data é de hoje em diante e
+   * apaga o prazo do RSVP já vencido. Nulo = nada mudou.
+   */
+  reopenAfterDateChange({
+    weddingId,
+    today,
+    now,
+  }: {
+    weddingId: string;
+    /** AAAA-MM-DD, no fuso do casamento. */
+    today: string;
+    now: Date;
+  }): Promise<{ clearedRsvpDeadline: string | null } | null>;
 
   renamePartners({
     weddingId,
