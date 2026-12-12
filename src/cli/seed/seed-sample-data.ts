@@ -21,6 +21,7 @@ import {
   sampleLifecycle,
   type SampleWedding,
 } from './sample-data';
+import { upsertAccountCases } from './seed-account';
 import { SAMPLE_PAYMENTS } from './sample-commerce';
 import { SAMPLE_SITUATION_PAYMENTS } from './sample-situations';
 import { upsertCommerce } from './seed-commerce';
@@ -68,7 +69,7 @@ const tokens = new OpaqueSessionTokens();
 /**
  * Grava os Dados de exemplo do Kore (decisão 181; a cobrança e o repasse, da F3), idempotente por
  * chaves naturais (e-mail, endereço, código de indicação): rodar de novo deixa
- * o mesmo estado. Uma transação só. Devolve os links dos convites; em
+ * o mesmo estado. Uma transação só. Devolve os links dos convites e o do Cancelar a troca de e-mail; em
  * homologação os tokens são novos a cada execução (o anterior é substituído).
  */
 export async function seedSampleData({
@@ -128,7 +129,15 @@ export async function seedSampleData({
         console.warn(
           'Sem KMS neste ambiente: a cobrança, o repasse e a chave Pix de exemplo não foram gravados.',
         );
-      return upsertInvitations({ tx, users, weddings, appEnv, appUrl, now });
+      const accountLinks = await upsertAccountCases({
+        tx,
+        adminUserId: accountOf(users, 'renata'),
+        appUrl,
+        fixedTokens: FIXED_TOKEN_ENVS.includes(appEnv),
+        now,
+      });
+      const invitations = await upsertInvitations({ tx, users, weddings, appEnv, appUrl, now });
+      return [...invitations, ...accountLinks];
     },
     { timeout: 60_000 },
   );

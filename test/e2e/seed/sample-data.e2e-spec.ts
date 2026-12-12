@@ -1,5 +1,8 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { SAMPLE_ACCOUNT_CASES } from '@/cli/seed/sample-account';
+import type { Prisma } from '@/generated/prisma/client';
+import { upsertAccountCases } from '@/cli/seed/seed-account';
 import { SAMPLE_PAYMENTS } from '@/cli/seed/sample-commerce';
 import { SAMPLE_EMAIL_DOMAIN } from '@/cli/seed/sample-data';
 import { SAMPLE_SUPPORT_ALERT } from '@/cli/seed/sample-situations';
@@ -11,7 +14,7 @@ import { TAX_ID_HASHER } from '@/shared/crypto/application/tax-id-hasher.port';
 import { parseBrCode } from '@/shared/kernel/pix/br-code';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
-import { openSession } from '../support/harness/sessions';
+import { openSession, staffUser } from '../support/harness/sessions';
 
 const SAMPLE_SLUGS = ['ana-e-marcos', 'juliana-e-tiago', 'bianca-e-henrique', 'fernanda-e-joao'];
 
@@ -118,7 +121,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
 
     expect(await counts()).toEqual(before);
     expect(second).toEqual(first);
-    expect(before.weddings).toBe(14);
+    expect(before.weddings).toBe(15);
     expect(before.pendingInvitations).toBe(5);
     expect(before.plannerTemplates).toBe(4);
     expect(before).toMatchObject({
@@ -130,7 +133,8 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     });
     // O ajuste do repasse pedido e, conforme o prazo do casamento no dia, o que completa o retido.
     expect(before.adjustments).toBeGreaterThanOrEqual(1);
-    expect(first.every(({ url }) => url.startsWith(`${appUrl}/convite/seed-`))).toBe(true);
+    const invites = first.filter(({ key }) => key !== 'email-change-cancel');
+    expect(invites.every(({ url }) => url.startsWith(`${appUrl}/convite/seed-`))).toBe(true);
   });
 
   it('Grupos (F1) - Ana vê os grupos de exemplo pela API, com o contato mascarado, e os números do casamento batem', async () => {
@@ -1206,6 +1210,123 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  /** Roda numa transação que não grava. */
+  async function rolledBack(work: (tx: Prisma.TransactionClient) => Promise<void>) {
+    const rollback = new Error('rollback');
+    await expect(
+      db.$transaction(async (tx) => {
+        await work(tx);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  }
+
+  it('Conta (DoD) - a fila do Admin tem a exclusão nos 7 dias, a que espera trava e a concluída, e há uma troca de e-mail com o Cancelar valendo; rodar de novo não muda', async () => {
+    const { scheduled, waitingHold, completed, emailChange } = SAMPLE_ACCOUNT_CASES;
+    const ids: string[] = [scheduled.id, waitingHold.id, completed.id];
+    const links = await run();
+    // O pedido de cada um é o mais novo: outros e2e do mesmo banco podem ter concluído um antes.
+    const snapshot = async () => {
+      const requests = await db.accountDeletionRequest.findMany({
+        where: { userId: { in: ids } },
+        orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, userId: true, status: true, holdKind: true, answeredAt: true },
+      });
+      return {
+        requests: ids.map((id) => requests.filter(({ userId }) => userId === id).at(-1)),
+        total: requests.length,
+        changes: await db.emailChange.count({ where: { userId: emailChange.id } }),
+      };
+    };
+    const before = await snapshot();
+    await run();
+
+    expect(await snapshot()).toEqual(before);
+    expect(before.requests).toEqual([
+      expect.objectContaining({ status: 'scheduled' }),
+      expect.objectContaining({ status: 'waiting_lock', holdKind: 'wedding_blocked' }),
+      expect.objectContaining({ status: 'completed' }),
+    ]);
+    for (const request of before.requests) expect(request?.answeredAt).toBeInstanceOf(Date);
+    expect(await db.user.findUniqueOrThrow({ where: { id: completed.id } })).toMatchObject({
+      status: 'deleted',
+      name: null,
+      email: null,
+    });
+
+    // Conta RN19: respondidos, o alerta do prazo de 15 dias não abre para eles, nem depois.
+    const requestIds = before.requests.map((item) => item?.id ?? '');
+    await rolledBack(async (tx) => {
+      await tx.$queryRaw`
+        SELECT alert_data_subject_deadlines(${new Date(Date.now() + 30 * 86_400_000)}::timestamptz)`;
+      expect(
+        await tx.alert.count({
+          where: { type: 'data_subject_deadline', entityId: { in: requestIds } },
+        }),
+      ).toBe(0);
+    });
+
+    // A mais nova: os casos que rodam o seed dias depois deixam trocas à frente.
+    const change = await db.emailChange.findFirstOrThrow({
+      where: { userId: emailChange.id, canceledAt: null, cancelExpiresAt: { gt: new Date() } },
+      orderBy: { cancelExpiresAt: 'desc' },
+    });
+    expect(links.find(({ key }) => key === 'email-change-cancel')?.url).toContain(
+      '/cancelar-troca-email#t=seed-email-change-cancel-',
+    );
+    expect(await db.user.findUniqueOrThrow({ where: { id: emailChange.id } })).toMatchObject({
+      email: change.newEmail,
+    });
+
+    const { cookie } = await staffUser({ app, role: 'admin' });
+    const states = new Map<string, string>();
+    let cursor: string | null = null;
+    do {
+      const { body } = await request(app.getHttpServer())
+        .get('/v1/admin/data-subject-requests')
+        .query(cursor ? { cursor } : {})
+        .set('Cookie', cookie)
+        .expect(200);
+      const page = body as {
+        items: { id: string; state: string }[];
+        nextCursor: string | null;
+      };
+      for (const { id, state } of page.items) states.set(id, state);
+      cursor = page.nextCursor;
+    } while (cursor && !requestIds.every((id) => states.has(id)));
+    expect(requestIds.map((id) => states.get(id))).toEqual([
+      'cooling_off',
+      'waiting_hold',
+      'completed',
+    ]);
+  });
+
+  it('Conta RN04 - vencido o Cancelar, o seed troca o e-mail de volta e o link é outro', async () => {
+    await run();
+    const { emailChange } = SAMPLE_ACCOUNT_CASES;
+    const where = { userId: emailChange.id };
+    const changes = await db.emailChange.findMany({
+      where,
+      orderBy: { cancelExpiresAt: 'desc' },
+    });
+    const admin = await db.user.findUniqueOrThrow({
+      where: { email: `renata.lima@${SAMPLE_EMAIL_DOMAIN}` },
+    });
+
+    // Só os casos da conta, e desfeito: o seed inteiro no futuro mudaria a cobrança de exemplo.
+    await rolledBack(async (tx) => {
+      const [link] = await upsertAccountCases({
+        tx,
+        adminUserId: admin.id,
+        appUrl,
+        fixedTokens: true,
+        now: new Date((changes[0]?.cancelExpiresAt.getTime() ?? 0) + 60_000),
+      });
+      expect(link?.url).toContain(`seed-email-change-cancel-${changes.length + 1}`);
+      expect(await tx.emailChange.count({ where })).toBe(changes.length + 1);
+    });
   });
 
   it('decisão 181 - recusa produção', async () => {

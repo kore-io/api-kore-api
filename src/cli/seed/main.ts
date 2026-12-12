@@ -30,7 +30,9 @@ async function main(): Promise<void> {
       crypto: await seedCryptoFromEnv({ env: process.env }),
       now: new Date(),
     });
-    console.log('Dados de exemplo gravados. Convites de acesso pendentes:');
+    console.log(
+      'Dados de exemplo gravados. Links para o E2E (convites pendentes e Cancelar a troca de e-mail):',
+    );
     for (const { key, url } of invitations) console.log(`- ${key}: ${url}`);
   } finally {
     await db.$disconnect();
