@@ -34,6 +34,7 @@ const SUBJECT = {
 
 /** As rotas congeladas nos 7 dias (Conta RN09): a lista que o OpenAPI tem de repetir. */
 const FROZEN = [
+  'POST /v1/me/data-export',
   'POST /v1/me/email-change',
   'POST /v1/me/email-change/confirm',
   'POST /v1/me/referrer/payouts',
