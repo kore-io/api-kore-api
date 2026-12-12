@@ -49,6 +49,23 @@ export class ReferrerNotFoundError extends Error {
   override name = 'ReferrerNotFoundError';
 }
 
+/**
+ * 403 ACTION_NOT_ALLOWED: a conta foi excluída (Conta RN15; 499(5)). Bloquear não tem mais efeito
+ * e o documento é a conferência da chave do encerramento.
+ */
+export class ReferrerAccountClosedError extends Error {
+  override name = 'ReferrerAccountClosedError';
+}
+
+/** O acesso já saiu, com ou sem a lápide. */
+export const isReferrerAccountClosed = ({
+  status,
+  userStatus,
+}: {
+  status: string;
+  userStatus: string;
+}) => status === 'inactive' || userStatus === 'deleted';
+
 export class CommissionNotFoundError extends Error {
   override name = 'CommissionNotFoundError';
 }

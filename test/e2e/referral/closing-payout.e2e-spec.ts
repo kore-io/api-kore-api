@@ -77,7 +77,7 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
   });
 
   const http = () => request(app.getHttpServer());
-  const admin = (cookie: string, method: 'get' | 'post', path: string, body?: object) =>
+  const admin = (cookie: string, method: 'get' | 'post' | 'put', path: string, body?: object) =>
     http()[method](`/v1/admin${path}`).set('Cookie', cookie).set('Origin', ORIGIN).send(body);
   const run = (referrerId: string, now = new Date()) =>
     worker.get(CreateClosingPayouts).execute({ now, referrerId });
@@ -818,6 +818,43 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(keys.map((k) => k.status)).toEqual(['replaced', 'active']);
     expect(await run(wrongKey.referrerId)).toMatchObject({ created: 1 });
   });
+
+  it.each([
+    ['com a lápide', true],
+    ['com o acesso já removido e a lápide esperando uma trava', false],
+  ])(
+    '499(5) - conta excluída, %s: Bloquear e Corrigir o documento são 403 ACTION_NOT_ALLOWED, e nada muda',
+    async (_, tombstoned) => {
+      const person = await juliana();
+      if (!tombstoned)
+        await db.user.update({
+          where: { id: person.userId },
+          data: { status: 'active', deletedAt: null, email: person.email },
+        });
+      const before = await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } });
+      const { cookie } = await staffAdmin();
+      const path = `/referrers/${person.referrerId}`;
+
+      const block = await admin(cookie, 'post', `${path}/block`, { reason: 'Suspeita de fraude' });
+      const document = await admin(cookie, 'put', `${path}/document`, {
+        taxIdType: 'cpf',
+        taxId: randomCpf(),
+        reason: 'CPF digitado errado',
+      });
+
+      for (const { status, body } of [block, document])
+        expect({ status, error: (body as { error: string }).error }).toEqual({
+          status: 403,
+          error: 'ACTION_NOT_ALLOWED',
+        });
+      expect(await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } })).toEqual(
+        before,
+      );
+      expect((await db.user.findUniqueOrThrow({ where: { id: person.userId } })).status).toBe(
+        tombstoned ? 'deleted' : 'active',
+      );
+    },
+  );
 
   it('RN15 - o Admin vê o encerramento no indicador e "em conferência" na aba Repasses; o suporte não vê o dinheiro', async () => {
     const root = await staffAdmin();

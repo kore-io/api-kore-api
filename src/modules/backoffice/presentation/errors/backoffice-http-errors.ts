@@ -4,6 +4,7 @@ import {
   CommissionNotFoundError,
   InvalidReferrerTaxIdError,
   ReferrerAlreadyBlockedError,
+  ReferrerAccountClosedError,
   ReferrerNotBlockedError,
   ReferrerNotFoundError,
   ReferrerTaxIdInUseError,
@@ -362,6 +363,12 @@ export function toHttpError(error: unknown): unknown {
       statusCode: 409,
       error: 'TAX_ID_IN_USE',
       message: 'This CPF or CNPJ already belongs to another referrer.',
+    });
+  if (error instanceof ReferrerAccountClosedError)
+    return new ForbiddenException({
+      statusCode: 403,
+      error: 'ACTION_NOT_ALLOWED',
+      message: 'This account was deleted.',
     });
   if (error instanceof ReferrerAlreadyBlockedError)
     return new ConflictException({
