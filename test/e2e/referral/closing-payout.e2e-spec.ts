@@ -1056,4 +1056,22 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     // O outro indicador, na mesma rodada, foi criado.
     expect(await payoutsOf(calm.referrerId)).toHaveLength(1);
   });
+
+  it('471(5) - a chave pendente que aparece nos 7 dias (sem passar pelo congelamento) cai na remoção do acesso, e a anterior segue valendo', async () => {
+    const person = await juliana({ amounts: [3100], close: false });
+    await ask(await openSession({ app, userId: person.userId }), person.email).expect(200);
+    const late = await pendingKey({ referrerId: person.referrerId, status: 'pending_activation' });
+    await owner.query(
+      `UPDATE account_deletion_requests SET access_ends_on = $2::date
+       WHERE user_id = $1 AND status = 'scheduled'`,
+      [person.userId, dayToday()],
+    );
+    await worker.get(ExecuteAccountDeletions).execute({ now: new Date() });
+    expect(await db.referrerPixKey.findUniqueOrThrow({ where: { id: late.id } })).toMatchObject({
+      status: 'canceled',
+    });
+    expect(
+      await db.referrerPixKey.count({ where: { referrerId: person.referrerId, status: 'active' } }),
+    ).toBe(1);
+  });
 });
