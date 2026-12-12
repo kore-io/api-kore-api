@@ -288,6 +288,39 @@ describe('Conta: exportar os dados (Conta RN20 e RN21; banco real)', () => {
     );
   });
 
+  it('RN21 (RN09) - a função recusa com a exclusão aberta mesmo sem o decorator: devolve scheduled com o fim do acesso', async () => {
+    const ana = await signedInUser({ app });
+    await post('/v1/me/deletion', ana.cookie, { email: ana.email }).expect(200);
+    const { rows } = await owner.query<{ result: string; available_at: Date }>(
+      `SELECT result, available_at FROM request_data_export($1, $2, $3, now() + interval '24 hours', now())`,
+      [randomUUID(), ana.userId, randomUUID()],
+    );
+    expect(rows[0].result).toBe('scheduled');
+    expect(rows[0].available_at.getTime()).toBeGreaterThan(Date.now());
+    expect(await openRequests(ana.userId)).toHaveLength(0);
+  });
+
+  it('RN20 - o casamento de que a pessoa saiu aparece com a data de saída e sem os caminhos de exportação', async () => {
+    const ana = await signedInUser({ app });
+    const marcos = await signedInUser({ app });
+    const { weddingId } = await seedWedding({ db, ownerId: marcos.userId });
+    await db.membership.create({ data: { weddingId, userId: ana.userId, role: 'collaborator' } });
+    await db.membership.updateMany({
+      where: { weddingId, userId: ana.userId },
+      data: { removedAt: new Date() },
+    });
+    await ask(ana.cookie).expect(202);
+    const opened = await download(ana.cookie, await tokenFor(ana.email)).expect(200);
+    expect(opened.body.weddings).toEqual([
+      expect.objectContaining({
+        weddingId,
+        role: 'collaborator',
+        leftAt: expect.any(String) as string,
+        exports: [],
+      }),
+    ]);
+  });
+
   it('RN21 - o endereço meus-dados é reservado e não vira site de casamento', async () => {
     const ana = await signedInUser({ app });
     const answer = await http()
