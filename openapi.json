@@ -16344,6 +16344,16 @@
             },
             "description": ""
           },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidSuccessorErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
           "429": {
             "content": {
               "application/json": {
@@ -21335,6 +21345,450 @@
           }
         },
         "summary": "Testar conexão (B10-8): o ping da porta; o local responde \"Conectado (local)\".",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/data-subject-requests": {
+      "get": {
+        "operationId": "AdminDataSubjectController_list_v1",
+        "parameters": [
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "Só os pedidos neste estado; sem ele, todos (o cancelado nunca entra).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cooling_off",
+                "waiting_hold",
+                "completed"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "O `nextCursor` da página anterior.",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataSubjectRequestsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/StaffOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "A fila: do pedido mais novo ao mais antigo, com o prazo de resposta e as travas.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/users/{id}/deletion": {
+      "post": {
+        "operationId": "AdminDataSubjectController_requestDeletion_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserDeletionBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDeletionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaffOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccountDeletionNotAllowedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeletionUserNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/LastAdminErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecentAccessChangeErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChecksRequiredErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChecksFailedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Abrir o pedido de exclusão de quem não consegue entrar ou escreveu pelo canal de privacidade.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/organizations/{id}": {
+      "get": {
+        "operationId": "AdminDataSubjectController_organization_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrganizationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/StaffOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "A assessoria, para o Admin escolher a dona entre os membros ativos.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/organizations/{id}/owner": {
+      "put": {
+        "operationId": "AdminDataSubjectController_assignOwner_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminOrganizationOwnerBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOrganizationOwnerResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExpiredErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OriginNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaffOnlyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationHasOwnerErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAnOrganizationMemberErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Indicar a nova dona da assessoria que ficou sem (484(15)(B)); fecha o Alert.",
         "tags": [
           "admin"
         ]
@@ -36766,6 +37220,23 @@
           "hasPixKey"
         ]
       },
+      "AccountDeletionSuccessorCandidateResponse": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "userId",
+          "name"
+        ]
+      },
       "AccountDeletionPreviewResponse": {
         "type": "object",
         "properties": {
@@ -36800,6 +37271,13 @@
                 "$ref": "#/components/schemas/AccountDeletionPayoutResponse"
               }
             ]
+          },
+          "successorCandidates": {
+            "description": "Os membros ativos da assessoria da dona, a quem ela pode deixar a assessoria.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountDeletionSuccessorCandidateResponse"
+            }
           }
         },
         "required": [
@@ -36807,7 +37285,8 @@
           "weddings",
           "holds",
           "refundOffers",
-          "payout"
+          "payout",
+          "successorCandidates"
         ]
       },
       "EmailConfirmationMismatchErrorBody": {
@@ -36835,6 +37314,31 @@
           "message"
         ]
       },
+      "InvalidSuccessorErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              422
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "INVALID_SUCCESSOR"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
       "AccountDeletionBody": {
         "type": "object",
         "properties": {
@@ -36842,6 +37346,11 @@
             "type": "string",
             "description": "O e-mail da conta, digitado (Conta RN08; 475, A6).",
             "maxLength": 254
+          },
+          "successorUserId": {
+            "type": "string",
+            "description": "Quem fica à frente da assessoria quando o acesso da dona sai (484(15)(B)): um membro ativo\ndela, de `successorCandidates` da prévia. Opcional; sem ela, a assessoria fica sem dona e o\nAdmin indica.",
+            "format": "uuid"
           }
         },
         "required": [
@@ -39215,6 +39724,16 @@
             ],
             "type": "string"
           },
+          "deletionState": {
+            "nullable": true,
+            "description": "O estado do pedido de exclusão da conta, sem os dados do pedido (Conta RN19).",
+            "enum": [
+              "cooling_off",
+              "waiting_hold",
+              "completed"
+            ],
+            "type": "string"
+          },
           "accessChangeLockedUntil": {
             "type": "string",
             "nullable": true,
@@ -39240,6 +39759,7 @@
           "userId",
           "name",
           "role",
+          "deletionState",
           "accessChangeLockedUntil",
           "since",
           "accessEmailAdminOnlyUntil",
@@ -40760,6 +41280,10 @@
               "closing_adjustment_written_off",
               "closing_payout_check",
               "closing_payout_stalled",
+              "data_subject_deadline",
+              "data_subject_request_by_admin",
+              "data_subject_email_failed",
+              "organization_without_owner",
               "login_abuse",
               "photo_flood",
               "purge_failed",
@@ -41343,6 +41867,16 @@
             "description": "A conta da pessoa indicadora.",
             "format": "uuid"
           },
+          "deletionState": {
+            "nullable": true,
+            "description": "O estado do pedido de exclusão da conta, sem os dados do pedido (Conta RN19).",
+            "enum": [
+              "cooling_off",
+              "waiting_hold",
+              "completed"
+            ],
+            "type": "string"
+          },
           "accessEmailChange": {
             "$ref": "#/components/schemas/AdminReferrerAccessEmailChangeResponse"
           },
@@ -41410,6 +41944,7 @@
           "couplesCount",
           "balances",
           "userId",
+          "deletionState",
           "accessEmailChange",
           "createdAt",
           "ratePercent",
@@ -42163,6 +42698,424 @@
           "status",
           "testedAt",
           "local"
+        ]
+      },
+      "DataSubjectHoldResponse": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "refund_window",
+              "refund_in_progress",
+              "dispute",
+              "wedding_blocked",
+              "payout_processing"
+            ]
+          },
+          "until": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "kind",
+          "until"
+        ]
+      },
+      "DataSubjectRequestResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nulo depois da lápide."
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "origin": {
+            "enum": [
+              "self",
+              "admin"
+            ],
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "receivedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "O dia em que o pedido chegou, quando o Admin o informou (AAAA-MM-DD).",
+            "example": "2027-03-08"
+          },
+          "respondBy": {
+            "type": "string",
+            "nullable": true,
+            "description": "O fim do prazo de resposta de 15 dias, contado de `receivedAt` ou do dia do pedido.",
+            "example": "2027-03-23"
+          },
+          "answeredAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Quando o e-mail \"pedido recebido\" foi aceito pelo servidor de envio; nulo = sem resposta.",
+            "format": "date-time"
+          },
+          "state": {
+            "enum": [
+              "cooling_off",
+              "waiting_hold",
+              "completed"
+            ],
+            "type": "string"
+          },
+          "accessEndsAt": {
+            "type": "string",
+            "description": "00:00 de Brasília do dia em que o acesso sai.",
+            "format": "date-time"
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataSubjectHoldResponse"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "name",
+          "email",
+          "origin",
+          "requestedAt",
+          "receivedAt",
+          "respondBy",
+          "answeredAt",
+          "state",
+          "accessEndsAt",
+          "holds"
+        ]
+      },
+      "DataSubjectRequestsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataSubjectRequestResponse"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "AccountDeletionUserNotFoundErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              404
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "USER_NOT_FOUND"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "LastAdminErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "LAST_ADMIN"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "DeletionChecksBody": {
+        "type": "object",
+        "properties": {
+          "eventDateAndCity": {
+            "type": "boolean",
+            "description": "A data e a cidade do casamento conferidas com quem pediu."
+          },
+          "partnerName": {
+            "type": "boolean",
+            "description": "O nome da outra pessoa do casal."
+          }
+        },
+        "required": [
+          "eventDateAndCity",
+          "partnerName"
+        ]
+      },
+      "AdminUserDeletionBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500,
+            "example": "Pedido por privacidade@kore.com.br, vindo de ana.antiga@gmail.com."
+          },
+          "weddingId": {
+            "type": "string",
+            "description": "Dona de casamento: o casamento conferido (um dos dela).",
+            "format": "uuid"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/DeletionChecksBody"
+          },
+          "payerLast4": {
+            "type": "string",
+            "description": "Com pagamento no casamento: os 4 últimos dígitos do documento de quem pagou.",
+            "pattern": "^\\d{4}$",
+            "example": "4725"
+          },
+          "taxId": {
+            "type": "string",
+            "description": "Indicadora com documento cadastrado: o CPF ou CNPJ que a pessoa informou.",
+            "maxLength": 20,
+            "example": "529.982.247-25"
+          },
+          "receivedAt": {
+            "type": "string",
+            "description": "O dia em que o pedido chegou (AAAA-MM-DD, não futuro); o prazo de 15 dias sai dele.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "example": "2027-03-08"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "AdminUserDeletionResponse": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accessEndsAt": {
+            "type": "string",
+            "description": "00:00 de Brasília do dia em que o acesso sai.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "accessEndsAt"
+        ]
+      },
+      "OrganizationNotFoundErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              404
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ORGANIZATION_NOT_FOUND"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "OrganizationMemberResponse": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "member",
+              "event_staff"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "role"
+        ]
+      },
+      "AdminOrganizationResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationMemberResponse"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "hasOwner": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "members",
+          "name",
+          "hasOwner"
+        ]
+      },
+      "OrganizationHasOwnerErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              409
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "ORGANIZATION_HAS_OWNER"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "NotAnOrganizationMemberErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "enum": [
+              422
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "NOT_AN_ORGANIZATION_MEMBER"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "AdminOrganizationOwnerBody": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "description": "O membro ativo que passa a ser dona.",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "userId",
+          "reason"
+        ]
+      },
+      "AdminOrganizationOwnerResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "assigned"
+            ]
+          }
+        },
+        "required": [
+          "status"
         ]
       },
       "SpreadsheetTemplateHeaders": {

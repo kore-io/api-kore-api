@@ -43,6 +43,9 @@ import {
   InvalidReferralSettingsError,
   AlreadyBlockedError,
   NotBlockedError,
+  NotAnOrganizationMemberError,
+  OrganizationHasOwnerError,
+  OrganizationNotFoundError,
 } from '@/modules/backoffice/domain/backoffice.errors';
 
 import {
@@ -62,6 +65,24 @@ import { toHttpError as toBillingHttpError } from '@/modules/billing/presentatio
 
 /** Erros do Backoffice para HTTP. */
 export function toHttpError(error: unknown): unknown {
+  if (error instanceof OrganizationNotFoundError)
+    return new NotFoundException({
+      statusCode: 404,
+      error: 'ORGANIZATION_NOT_FOUND',
+      message: 'Organization not found.',
+    });
+  if (error instanceof OrganizationHasOwnerError)
+    return new ConflictException({
+      statusCode: 409,
+      error: 'ORGANIZATION_HAS_OWNER',
+      message: 'The organization already has an owner.',
+    });
+  if (error instanceof NotAnOrganizationMemberError)
+    return new UnprocessableEntityException({
+      statusCode: 422,
+      error: 'NOT_AN_ORGANIZATION_MEMBER',
+      message: 'The user is not an active member of the organization.',
+    });
   if (error instanceof AdminWeddingNotFoundError)
     return new NotFoundException({
       statusCode: 404,

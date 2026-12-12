@@ -56,6 +56,11 @@ export const MONEY_ALERT_TYPES = [
   'closing_adjustment_written_off',
   'closing_payout_check',
   'closing_payout_stalled',
+  // Conta RN18 e RN19, 484(15): a fila do titular e a assessoria sem dona: só do Admin.
+  'data_subject_deadline',
+  'data_subject_request_by_admin',
+  'data_subject_email_failed',
+  'organization_without_owner',
 ] as const;
 
 export function visibleAlertTypes({

@@ -1,3 +1,4 @@
+import type { DataSubjectState } from '@/modules/backoffice/domain/data-subject-request';
 import type { DeletionHold } from '@/shared/kernel/account/deletion-hold';
 import type { AdminLogRow } from './admin-insights.reader.port';
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
@@ -68,6 +69,8 @@ export interface AdminWeddingGeneral extends AdminWeddingRow {
     name: string | null;
     email: string;
     role: 'owner' | 'collaborator';
+    /** O estado do pedido de exclusão da conta, sem os dados do pedido (Conta RN19); nulo sem pedido. */
+    deletionState: DataSubjectState | null;
     /**
      * Até quando a pessoa não troca chave Pix nem remove membros, depois de o
      * staff trocar o e-mail de acesso (decisão 253(2)); nulo fora das 48 h.

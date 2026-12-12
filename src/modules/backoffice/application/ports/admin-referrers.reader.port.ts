@@ -1,3 +1,4 @@
+import type { DataSubjectState } from '@/modules/backoffice/domain/data-subject-request';
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
 import type { AdminWeddingRow, Page } from './admin-weddings.reader.port';
 
@@ -81,6 +82,8 @@ export interface AdminClosingCheck {
 /** O cabeçalho do detalhe, igual em todas as abas. */
 export interface AdminReferrerProfile extends AdminReferrerRow {
   userId: string;
+  /** O estado do pedido de exclusão da conta, sem os dados do pedido (Conta RN19); nulo sem pedido. */
+  deletionState: DataSubjectState | null;
   /** O Dialog da troca do e-mail pela pessoa indicadora (Conta RN07). */
   accessEmailChange: {
     /** Falso sem CPF ou CNPJ cadastrado: não há o que conferir. */

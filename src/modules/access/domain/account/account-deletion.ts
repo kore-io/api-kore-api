@@ -64,3 +64,18 @@ export class AccountDeletionScheduledError extends Error {
 export class NoAccountDeletionError extends Error {
   override name = 'NoAccountDeletionError';
 }
+
+/** 409: o último Admin não é excluído (RN17). */
+export class LastAdminError extends Error {
+  override name = 'LastAdminError';
+}
+
+/** 422: quem a dona indicou não é membro ativo da assessoria dela (484(15)(B)). */
+export class InvalidSuccessorError extends Error {
+  override name = 'InvalidSuccessorError';
+}
+
+/** 404: a conta que o Admin quer excluir não existe ou já saiu (RN18). */
+export class AccountDeletionUserNotFoundError extends Error {
+  override name = 'AccountDeletionUserNotFoundError';
+}

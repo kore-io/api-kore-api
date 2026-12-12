@@ -1,5 +1,7 @@
 /** Os e-mails do pedido de exclusão da conta (Conta RN09; textos da Pena). */
 export interface AccountDeletionRequestedNotice {
+  /** O pedido que o e-mail responde (RN19): quando sai, o pedido conta como respondido. */
+  requestId: string;
   to: string;
   firstName: string;
   /** AAAA-MM-DD do fim do acesso, em Brasília. */
@@ -24,6 +26,19 @@ export interface AccountDeletionEveNotice {
   to: string;
   firstName: string;
   accessEndsOn: string;
+}
+
+/**
+ * A dona da assessoria saiu (484(15)(B)): a sucessora é avisada de que agora é dona, e os outros
+ * membros, de quem ficou à frente. Sem sucessora não há aviso: o Admin indica.
+ */
+export interface OrganizationOwnerChangedNotice {
+  to: string;
+  firstName: string;
+  organizationName: string;
+  /** `successor`: a que passou a ser dona; `member`: os outros membros. */
+  role: 'successor' | 'member';
+  successorFirstName: string;
 }
 
 /** O acesso saiu e a lápide espera a trava (Conta RN11 e RN19). */
@@ -63,6 +78,7 @@ export interface AccountDeletionMailer {
   }): Promise<void>;
   completed({ notice }: { notice: AccountDeletionCompletedNotice }): Promise<void>;
   contactMoved({ notice }: { notice: AccountDeletionContactMovedNotice }): Promise<void>;
+  organizationOwnerChanged({ notice }: { notice: OrganizationOwnerChangedNotice }): Promise<void>;
 }
 
 export const ACCOUNT_DELETION_MAILER = Symbol('AccountDeletionMailer');

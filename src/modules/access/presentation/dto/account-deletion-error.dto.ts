@@ -36,3 +36,27 @@ export class NoAccountDeletionErrorBody {
   @ApiProperty({ enum: ['NO_ACCOUNT_DELETION'] }) error: 'NO_ACCOUNT_DELETION';
   @ApiProperty() message: string;
 }
+
+/** O último Admin não é excluído (Conta RN17). */
+export class LastAdminErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['LAST_ADMIN'] }) error: 'LAST_ADMIN';
+  @ApiProperty() message: string;
+}
+
+/** Quem a dona indicou para a assessoria não é membro ativo dela (484(15)(B)). */
+export class InvalidSuccessorErrorBody {
+  static readonly status = 422;
+  @ApiProperty({ enum: [422] }) statusCode: 422;
+  @ApiProperty({ enum: ['INVALID_SUCCESSOR'] }) error: 'INVALID_SUCCESSOR';
+  @ApiProperty() message: string;
+}
+
+/** A conta que o Admin quer excluir não existe ou já saiu (Conta RN18). */
+export class AccountDeletionUserNotFoundErrorBody {
+  static readonly status = 404;
+  @ApiProperty({ enum: [404] }) statusCode: 404;
+  @ApiProperty({ enum: ['USER_NOT_FOUND'] }) error: 'USER_NOT_FOUND';
+  @ApiProperty() message: string;
+}

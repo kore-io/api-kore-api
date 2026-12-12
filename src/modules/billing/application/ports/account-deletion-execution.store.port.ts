@@ -61,6 +61,17 @@ export interface AccountDeletionRequestHold {
   until: Date | null;
 }
 
+/** O que aconteceu com uma assessoria cuja dona saiu (484(15)(B)). */
+export interface OrganizationSuccession {
+  /** `promoted`: a sucessora virou dona; `ownerless`: sem indicação, o Alert foi ao Admin. */
+  result: 'promoted' | 'ownerless';
+  organizationId: string;
+  organizationName: string;
+  successor: { userId: string; firstName: string } | null;
+  /** Os membros ativos que ficam (a sucessora entre eles), com o e-mail de login. */
+  members: { userId: string; email: string; firstName: string }[];
+}
+
 /** A conexão do backoffice: o job atravessa as contas (Conta RN10 e RN11). */
 export interface AccountDeletionExecutionStore {
   /** Os pedidos de que o job do dia cuida (`today` em Brasília, AAAA-MM-DD). */
@@ -79,6 +90,21 @@ export interface AccountDeletionExecutionStore {
     now: Date;
   }): Promise<{ weddingId: string; notices: PlannerLeftNotice[] }[]>;
   removeAccess(input: { requestId: string; now: Date; today: string }): Promise<RemovedAccess>;
+  /**
+   * A assessoria cuja dona saiu: quem ela indicou, se ainda é membro ativo, vira dona; sem
+   * indicação, abre o Alert ao Admin. Logo depois do acesso sair, com o mesmo `now`.
+   */
+  promoteSuccessors(input: {
+    requestId: string;
+    userId: string;
+    now: Date;
+  }): Promise<OrganizationSuccession[]>;
+  /** Os pedidos sem resposta a um dia do prazo de 15 dias ou depois dele; devolve quantos abriu. */
+  openDeadlineAlerts(input: { now: Date }): Promise<number>;
+  /** O e-mail "pedido recebido" foi aceito pelo servidor de envio: o pedido está respondido. */
+  markAnswered(input: { requestId: string; now: Date }): Promise<boolean>;
+  /** O e-mail "pedido recebido" não saiu depois de todas as tentativas: Alert ao Admin. */
+  openEmailFailedAlert(input: { requestId: string }): Promise<void>;
   /**
    * Guarda o e-mail de quem saiu, cifrado, só para o aviso do repasse de encerramento (Conta
    * RN15), e só quando ainda há saldo, comissão ou repasse a pagar. Antes da lápide apagá-lo.

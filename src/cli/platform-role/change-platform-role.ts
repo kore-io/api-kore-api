@@ -22,6 +22,22 @@ export class PlatformRoleUsageError extends Error {
   override name = 'PlatformRoleUsageError';
 }
 
+/**
+ * 409 ACCOUNT_DELETION_SCHEDULED (Conta 484(15)(A); RN17): promover a staff uma conta com a exclusão
+ * agendada deixaria Admin ou suporte no meio do fluxo de que eles ficam fora. A pessoa cancela a
+ * exclusão antes.
+ */
+export class PlatformRoleDeletionScheduledError extends Error {
+  override name = 'PlatformRoleDeletionScheduledError';
+  readonly code = 'ACCOUNT_DELETION_SCHEDULED';
+  constructor(readonly email: string) {
+    super(
+      `ACCOUNT_DELETION_SCHEDULED: a conta ${email} tem a exclusão agendada. ` +
+        'Ela cancela a exclusão antes de receber o papel.',
+    );
+  }
+}
+
 /** Os argumentos `--email`, `--role`, `--by` e `--reason`, todos obrigatórios. */
 export function parsePlatformRoleArgs({ argv }: { argv: string[] }): PlatformRoleChangeInput {
   const value = (flag: string) => {
@@ -69,6 +85,13 @@ export async function changePlatformRole({
     if (!user) throw new PlatformRoleUsageError(`Nenhuma conta com o e-mail ${email}.`);
     if (user.platform_role === to)
       return { outcome: 'unchanged' as const, userId: user.id, role: to };
+    // O pedido de exclusão trava esta mesma linha para ler o papel: um dos dois chega primeiro.
+    if (to !== 'none') {
+      const open = await tx.accountDeletionRequest.count({
+        where: { userId: user.id, status: { in: ['scheduled', 'waiting_lock'] } },
+      });
+      if (open > 0) throw new PlatformRoleDeletionScheduledError(email);
+    }
     await tx.user.update({ where: { id: user.id }, data: { platformRole: to } });
     await tx.applicationLog.create({
       data: {

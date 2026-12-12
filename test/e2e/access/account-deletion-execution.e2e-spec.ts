@@ -399,7 +399,7 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
     ];
 
     it('RN11 - o perfil criado pela rota deixa a assessoria: o vínculo encerra e o nome sai, salvo havendo outro membro', async () => {
-      const creditName = `Assessoria ${randomUUID().slice(0, 8)} Quintanilha`;
+      const creditName = `Assessoria ${randomUUID().slice(0, 8).replace(/\d/g, 'x')} Quintanilha`;
       const signup = async (name: string) => {
         const person = await signedInUser({ app });
         await send('post', '/v1/me/planner', person.cookie, {

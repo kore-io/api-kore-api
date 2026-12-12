@@ -134,3 +134,18 @@ export class IntegrationNotConfiguredError extends Error {
 export class ReferrerAccessChangeNotAllowedError extends Error {
   override name = 'ReferrerAccessChangeNotAllowedError';
 }
+
+/** A assessoria não existe (404 ORGANIZATION_NOT_FOUND; Conta 484(15)(B)). */
+export class OrganizationNotFoundError extends Error {
+  override name = 'OrganizationNotFoundError';
+}
+
+/** A assessoria já tem dona (409 ORGANIZATION_HAS_OWNER). */
+export class OrganizationHasOwnerError extends Error {
+  override name = 'OrganizationHasOwnerError';
+}
+
+/** Quem o Admin indicou não é membro ativo da assessoria (422 NOT_AN_ORGANIZATION_MEMBER). */
+export class NotAnOrganizationMemberError extends Error {
+  override name = 'NotAnOrganizationMemberError';
+}

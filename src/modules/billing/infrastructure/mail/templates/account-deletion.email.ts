@@ -11,6 +11,7 @@ import type {
   AccountDeletionEveNotice,
   AccountDeletionOtherOwnerNotice,
   AccountDeletionRequestedNotice,
+  OrganizationOwnerChangedNotice,
 } from '@/modules/billing/application/ports/account-deletion-mailer.port';
 import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { formatDay, formatShortDay } from './billing.email';
@@ -225,6 +226,31 @@ export function accountDeletionContactMovedEmail({
         'A outra pessoa do casal excluiu a conta, e o e-mail de contato do casamento passou a ser o seu e-mail de login.',
       ),
       paragraph('Você pode trocá-lo quando quiser, nas informações do site.'),
+    ],
+  });
+}
+
+/** Aos membros da assessoria: a dona excluiu a conta e a sucessora que ela indicou ficou à frente. */
+export function organizationOwnerChangedEmail({
+  notice,
+}: {
+  notice: OrganizationOwnerChangedNotice;
+}): EmailMessage {
+  const successor = notice.role === 'successor';
+  return message({
+    to: notice.to,
+    subject: successor
+      ? `Você agora é dona da assessoria ${notice.organizationName} no Kore`
+      : `${notice.successorFirstName} agora está à frente da assessoria no Kore`,
+    preheader: 'A dona anterior excluiu a conta.',
+    blocks: [
+      paragraph(`Olá, ${notice.firstName}.`),
+      paragraph(
+        successor
+          ? `A dona da assessoria ${notice.organizationName} excluiu a conta e indicou você para ficar à frente dela. Agora você é dona da assessoria no Kore.`
+          : `A dona da assessoria ${notice.organizationName} excluiu a conta e indicou ${notice.successorFirstName} para ficar à frente dela. Você segue trabalhando normalmente.`,
+      ),
+      paragraph(PRIVACY_LINE),
     ],
   });
 }

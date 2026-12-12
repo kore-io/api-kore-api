@@ -26,7 +26,19 @@ export type RequestedAccountDeletion =
     }
   | { result: 'scheduled'; accessEndsOn: string }
   | { result: 'recent_access_change'; availableAt: Date }
-  | { result: 'not_allowed' | 'not_found' };
+  | { result: 'not_allowed' | 'not_found' | 'last_admin' | 'invalid_successor' };
+
+/** A conta que o Admin quer excluir, com o que decide as conferências (Conta RN18; D10). */
+export interface AccountDeletionSubject {
+  userId: string;
+  email: string | null;
+  status: 'active' | 'blocked' | 'deleted';
+  platformRole: PlatformRole;
+  /** Os casamentos de que é dona ativa. */
+  ownedWeddingIds: string[];
+  /** A pessoa indicadora e o documento que ela cadastrou (o hash, nunca o número). */
+  referrer: { taxIdType: 'cpf' | 'cnpj' | null; taxIdHash: string | null } | null;
+}
 
 export interface AccountDeletionOwner {
   userId: string;
@@ -49,6 +61,8 @@ export interface AccountDeletionStore {
     receivedOn: string | null;
     endsOn: string;
     now: Date;
+    /** Quem a dona de assessoria indicou para ficar à frente dela (484(15)(B)). */
+    successorUserId: string | null;
   }): Promise<RequestedAccountDeletion>;
   /** Desfaz o pedido aberto; `none` quando não há. */
   cancel(input: {
@@ -62,8 +76,23 @@ export interface AccountDeletionStore {
   log(input: {
     action: 'user.deletion_requested' | 'user.deletion_canceled';
     userId: string;
+    /** Quem fez: o Admin, no pedido dele; sem isso, a própria pessoa. */
+    actorUserId?: string;
     data: Record<string, string> | null;
     now: Date;
+  }): Promise<void>;
+
+  /** A conta que o Admin quer excluir; nulo se não existe. Pela conexão do backoffice. */
+  subject(input: { userId: string }): Promise<AccountDeletionSubject | null>;
+  /** Os 4 últimos dígitos do documento de quem pagou o casamento (só a comparação os usa). */
+  payerLast4s(input: { weddingId: string }): Promise<string[]>;
+  /** A conferência errada fica no log, com quem tentou, e não conta como pedido. */
+  logChecksFailed(input: { userId: string; adminUserId: string; now: Date }): Promise<void>;
+  /** O Alert do pedido aberto pelo Admin (Conta RN18); entidade `user`. */
+  openAdminRequestAlert(input: {
+    userId: string;
+    requestId: string;
+    adminUserId: string;
   }): Promise<void>;
 }
 

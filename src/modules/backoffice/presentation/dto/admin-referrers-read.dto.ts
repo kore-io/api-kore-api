@@ -1,3 +1,7 @@
+import {
+  DATA_SUBJECT_STATES,
+  type DataSubjectState,
+} from '@/modules/backoffice/domain/data-subject-request';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
@@ -180,6 +184,9 @@ class AdminReferrerClosingResponse {
 class AdminReferrerHeaderResponse extends AdminReferrerRowResponse {
   /** A conta da pessoa indicadora. */
   @ApiProperty({ format: 'uuid' }) userId: string;
+  /** O estado do pedido de exclusão da conta, sem os dados do pedido (Conta RN19). */
+  @ApiProperty({ enum: [...DATA_SUBJECT_STATES], nullable: true })
+  deletionState: DataSubjectState | null;
   @ApiProperty({ type: AdminReferrerAccessEmailChangeResponse })
   accessEmailChange: AdminReferrerAccessEmailChangeResponse;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
@@ -380,6 +387,7 @@ export class AdminReferrerDetailResponse {
     const header: AdminReferrerHeaderResponse = {
       ...AdminReferrerRowResponse.from({ row: referrer }),
       userId: referrer.userId,
+      deletionState: referrer.deletionState,
       accessEmailChange: {
         taxIdCheck: referrer.accessEmailChange.taxIdCheck,
         lockedUntil: iso(referrer.accessEmailChange.lockedUntil),

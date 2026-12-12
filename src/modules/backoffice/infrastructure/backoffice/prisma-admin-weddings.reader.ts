@@ -1,3 +1,4 @@
+import { deletionStatesOf } from './deletion-states';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
@@ -213,6 +214,10 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
       select: { userId: true, cancelExpiresAt: true },
     });
     const cancelOf = new Map(openCancels.map((change) => [change.userId, change.cancelExpiresAt]));
+    const deletionStates = await deletionStatesOf({
+      db: this.db,
+      userIds: wedding.memberships.map((membership) => membership.user.id),
+    });
     const [paid, failures] = await Promise.all([
       this.db.payment.count({ where: { weddingId, paidAt: { not: null } } }),
       recentFailedChecks({ db: this.db, weddingId, now }),
@@ -251,6 +256,7 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
           name: user.name,
           email: activeEmail(user),
           role: membershipRole,
+          deletionState: deletionStates.get(user.id) ?? null,
           accessChangeLockedUntil: until && until > now ? until : null,
           since,
           accessEmailAdminOnlyUntil: supportChangeAdminOnlyUntil({
