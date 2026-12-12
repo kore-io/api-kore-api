@@ -351,6 +351,7 @@ export function organizationOwnerChangedEmail({
         ? `${successorFirstName} agora responde pela assessoria no Kore`
         : `A assessoria ${organizationName} tem nova pessoa responsável no Kore`,
     preheader: 'Quem respondia por ela excluiu a conta.',
+    closing: PRIVACY_LINE,
     blocks: [
       greeting(notice.firstName),
       paragraph(
@@ -358,7 +359,6 @@ export function organizationOwnerChangedEmail({
           ? `Quem respondia pela assessoria ${notice.organizationName} excluiu a conta e indicou você. Agora você responde por ela no Kore.`
           : `Quem respondia pela assessoria ${organizationName} excluiu a conta e indicou ${successorFirstName || 'outra pessoa da equipe para responder por ela'}. Você segue trabalhando normalmente.`,
       ),
-      paragraph(PRIVACY_LINE),
     ],
   });
 }

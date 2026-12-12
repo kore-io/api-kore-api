@@ -16,13 +16,12 @@ export class OutboxDataExportMailer implements DataExportMailer {
     this.appUrl = config.get({ key: 'APP_URL' }).replace(/\/+$/, '');
   }
 
-  link({ to, name, token, expiresAt }: Parameters<DataExportMailer['link']>[0]): Promise<void> {
+  link({ to, name, token }: Parameters<DataExportMailer['link']>[0]): Promise<void> {
     return this.outbox.enqueue({
       message: dataExportLinkEmail({
         to,
         name,
         url: `${this.appUrl}${DATA_EXPORT_PATH}#t=${token}`,
-        expiresAt,
       }),
       priority: 'default',
     });

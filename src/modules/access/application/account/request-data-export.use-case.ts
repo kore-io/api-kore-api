@@ -76,7 +76,7 @@ export class RequestDataExport {
       const name = await this.store.name({ userId });
       await this.store.log({ userId, now, ipHash: this.ipHasher.hash({ ip }) });
       const to = requested.email;
-      this.transaction.schedule(() => this.mailer.link({ to, name, token, expiresAt }));
+      this.transaction.schedule(() => this.mailer.link({ to, name, token }));
       return { emailMasked: maskEmail(to), expiresAt };
     });
   }

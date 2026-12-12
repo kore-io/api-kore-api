@@ -3,7 +3,7 @@ import { formatDayAndHour } from '@/shared/kernel/time/day-and-hour';
 import { DEFAULT_TIMEZONE } from '@/shared/kernel/time/local-date';
 import { renderEmailHtml, SUPPORT_LINE, type EmailBlock } from './email-layout';
 
-/** Os e-mails da troca do próprio e-mail (Voz & Microcopy, Conta, e-mails 1 a 4). */
+/** Os e-mails da troca do próprio e-mail (Voz & Microcopy, Conta, e-mails 1 a 4) e o da exportação (13). */
 
 const paragraph = (text: string): EmailBlock => ({ kind: 'paragraph', text });
 const greeting = (name: string | null): EmailBlock => {
@@ -121,30 +121,28 @@ export function invitationRevokedByEmailChangeEmail({
   });
 }
 
-/** O link da exportação dos dados da conta (Conta RN21; texto provisório, Pena revisa). */
+/** O link da exportação dos dados da conta (Conta RN21; Voz, E-mail 13). */
 export function dataExportLinkEmail({
   to,
   name,
   url,
-  expiresAt,
 }: {
   to: string;
   name: string | null;
   url: string;
-  expiresAt: Date;
 }): EmailMessage {
-  const until = formatDayAndHour({ at: expiresAt, timezone: DEFAULT_TIMEZONE });
   return message({
     to,
     subject: 'Seus dados do Kore estão prontos',
     preheader: 'O link vale por 24 horas.',
     blocks: [
       greeting(name),
-      paragraph('Você pediu uma cópia dos dados da sua conta no Kore.'),
+      paragraph(
+        'Use o botão para baixar seus dados. Ele vale por 24 horas, e você precisa entrar na sua conta.',
+      ),
       { kind: 'button', text: 'Baixar meus dados', href: url },
-      paragraph(`O link vale até ${until} e só abre com o seu login.`),
-      paragraph('Se não foi você, ignore este e-mail e escreva para suporte@kore.com.br.'),
+      paragraph('Se não foi você, não use o botão e escreva para privacidade@kore.com.br.'),
     ],
-    footer: 'Você recebeu este e-mail porque alguém pediu os dados desta conta no Kore.',
+    footer: 'Você recebeu este e-mail porque os dados da sua conta no Kore foram pedidos.',
   });
 }
