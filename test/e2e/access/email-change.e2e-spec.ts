@@ -302,6 +302,82 @@ describe('Conta: trocar o e-mail (Conta RN01 a RN07; banco real)', () => {
       expect((await cancel(token).expect(409)).body.error).toBe('EMAIL_CHANGE_LINK_USED');
     });
 
+    describe('500(1) - o contato do casamento no endereço cancelado volta ao e-mail recuperado', () => {
+      const contactOf = async (id: string) =>
+        (await db.wedding.findUniqueOrThrow({ where: { id } })).contactEmail;
+      const setContact = (id: string, contactEmail: string) =>
+        db.wedding.update({ where: { id }, data: { contactEmail } });
+      const repointed = (weddingId: string) =>
+        db.applicationLog.findMany({
+          where: { action: 'wedding.contact_repointed', weddingId },
+          select: { actorUserId: true, data: true },
+        });
+
+      it('o que ela recebeu na janela, quando outra pessoa excluiu a conta (496(2))', async () => {
+        const { ana, juliana, weddingId } = await couple();
+        await setContact(weddingId, juliana.email);
+        const { email, token } = await change(ana.cookie, ana.email);
+        expect(await contactOf(weddingId)).toBe(juliana.email);
+        await db.$queryRaw`SELECT result FROM move_departed_contacts(${juliana.userId}::uuid)`;
+        expect(await contactOf(weddingId)).toBe(email);
+
+        await cancel(token).expect(200);
+
+        expect(await contactOf(weddingId)).toBe(ana.email);
+        expect(await repointed(weddingId)).toEqual([
+          { actorUserId: ana.userId, data: { toUserId: ana.userId } },
+        ]);
+      });
+
+      it('o que seguiu a troca também volta, com log', async () => {
+        const { ana, weddingId } = await couple();
+        const { email, token } = await change(ana.cookie, ana.email);
+        expect(await contactOf(weddingId)).toBe(email);
+
+        await cancel(token).expect(200);
+
+        expect(await contactOf(weddingId)).toBe(ana.email);
+        expect(await repointed(weddingId)).toHaveLength(1);
+      });
+
+      it('o que está no e-mail que o Admin pôs depois da troca também volta', async () => {
+        const admin = await staffUser({ app, role: 'admin' });
+        const { ana, weddingId } = await couple();
+        const { token } = await change(ana.cookie, ana.email);
+        const byAdmin = newAddress();
+        await send('put', `/v1/admin/weddings/${weddingId}/access-email`, admin.cookie, {
+          userId: ana.userId,
+          newEmail: byAdmin,
+          checks: { eventDateAndCity: true, partnerName: true },
+          reason: 'Pessoa perdeu o acesso ao e-mail antigo.',
+        }).expect(200);
+        await setContact(weddingId, byAdmin);
+
+        await cancel(token).expect(200);
+
+        expect(await contactOf(weddingId)).toBe(ana.email);
+      });
+
+      it('o que está em outro endereço, ou num casamento de que ela não é dona, não muda', async () => {
+        const { ana, marcos, weddingId } = await couple();
+        const { weddingId: othersId } = await seedWedding({
+          db,
+          ownerId: marcos.userId,
+          collaboratorIds: [ana.userId],
+        });
+        const { email, token } = await change(ana.cookie, ana.email);
+        await setContact(weddingId, marcos.email);
+        await setContact(othersId, email);
+
+        await cancel(token).expect(200);
+
+        expect(await contactOf(weddingId)).toBe(marcos.email);
+        expect(await contactOf(othersId)).toBe(email);
+        expect(await repointed(weddingId)).toEqual([]);
+        expect(await repointed(othersId)).toEqual([]);
+      });
+    });
+
     it('usado duas vezes ao mesmo tempo, só uma desfaz', async () => {
       const ana = await signedInUser({ app });
       const { token } = await change(ana.cookie, ana.email);
