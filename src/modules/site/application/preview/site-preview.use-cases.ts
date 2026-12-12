@@ -26,6 +26,9 @@ import {
   SITE_PREVIEW_STORE,
   type SitePreviewStore,
 } from '@/modules/site/application/ports/site-preview-store.port';
+import { siteMoment, type SitePhase } from '@/modules/site/domain/event-day-site';
+import { SITE_CLOCK, type SiteClock } from '@/modules/site/application/ports/site-clock.port';
+import { SITE_READER, type SiteReader } from '@/modules/site/application/ports/site-reader.port';
 import { PreviewSessions } from './preview-sessions.service';
 
 const sha256 = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -160,7 +163,13 @@ export class StartPreviewSession {
         name: this.cookies.name({ weddingId: row.weddingId }),
         value: this.cookies.sign({
           weddingId: row.weddingId,
-          claims: { userId: row.userId, mode: row.mode, partyId: row.partyId, expiresAt },
+          claims: {
+            userId: row.userId,
+            mode: row.mode,
+            partyId: row.partyId,
+            phase: null,
+            expiresAt,
+          },
         }),
         expiresAt,
       },
@@ -169,8 +178,9 @@ export class StartPreviewSession {
 }
 
 /**
- * PATCH /v1/sites/{slug}/preview-session (Pré-visualização RN06): troca o modo
- * (visitante ou um grupo) e regrava o cookie com o mesmo vencimento.
+ * PATCH /v1/sites/{slug}/preview-session (Pré-visualização RN06; Agradecimento
+ * RN06): troca o modo (visitante ou um grupo) e/ou Antes · Depois e regrava o
+ * cookie com o mesmo vencimento. O que não vier fica como está.
  */
 @Injectable()
 export class UpdatePreviewSession {
@@ -178,6 +188,8 @@ export class UpdatePreviewSession {
     private readonly sessions: PreviewSessions,
     @Inject(SITE_PREVIEW_STORE) private readonly store: SitePreviewStore,
     @Inject(PREVIEW_COOKIES) private readonly cookies: PreviewCookies,
+    @Inject(SITE_READER) private readonly siteReader: SiteReader,
+    @Inject(SITE_CLOCK) private readonly clock: SiteClock,
   ) {}
 
   async execute({
@@ -185,41 +197,59 @@ export class UpdatePreviewSession {
     cookies,
     mode,
     partyId,
+    phase,
     now,
   }: {
     slug: string;
     cookies: Record<string, string | undefined>;
-    mode: PreviewMode;
+    /** Nulo mantém o modo e o grupo do cookie. */
+    mode: PreviewMode | null;
     partyId: string | null;
+    /** Nula mantém a escolha do cookie. */
+    phase: SitePhase | null;
     now: Date;
   }): Promise<{
     mode: PreviewMode;
     party: { id: string; name: string } | null;
+    phase: SitePhase;
     cookie: PreviewCookie;
   }> {
     const found = await this.sessions.within({
       slug,
       cookies,
       now,
-      work: async ({ weddingId }) => {
-        if (mode === 'visitor') return { party: null };
-        const party = partyId ? await this.store.activeParty({ weddingId, partyId }) : null;
-        if (!party) throw new SitePartyNotFoundError();
-        return { party };
+      work: async ({ weddingId, claims }) => {
+        const next = {
+          ...claims,
+          mode: mode ?? claims.mode,
+          partyId: mode ? partyId : claims.partyId,
+          phase: phase ?? claims.phase,
+        };
+        const party =
+          next.mode === 'party' && next.partyId
+            ? await this.store.activeParty({ weddingId, partyId: next.partyId })
+            : null;
+        if (next.mode === 'party' && !party) throw new SitePartyNotFoundError();
+        const site = await this.siteReader.read({ weddingId });
+        const shown = siteMoment({
+          eventDate: site?.eventDate?.toISOString().slice(0, 10) ?? null,
+          timezone: site?.timezone ?? null,
+          now: this.clock.now(),
+          forced: next.phase,
+        }).phase;
+        return { claims: { ...next, partyId: party?.id ?? null }, party, shown };
       },
     });
     if (!found) throw new PreviewRequiredError();
-    const { weddingId, claims } = found.context;
-    const party = found.value.party;
+    const { weddingId } = found.context;
+    const { claims, party, shown } = found.value;
     return {
-      mode,
+      mode: claims.mode,
       party,
+      phase: shown,
       cookie: {
         name: this.cookies.name({ weddingId }),
-        value: this.cookies.sign({
-          weddingId,
-          claims: { ...claims, mode, partyId: party?.id ?? null },
-        }),
+        value: this.cookies.sign({ weddingId, claims }),
         // Sem estender os 30 minutos (decisão 207, item 8).
         expiresAt: claims.expiresAt,
       },

@@ -145,6 +145,10 @@ describe('Site público do casal: visitante e prévia do link (banco real)', () 
       slug,
       names: 'Ana & Marcos',
       eventDate: '2026-11-14',
+      // A data já passou: depois da festa, com o texto do Kore (Agradecimento RN02).
+      phase: 'after',
+      inEventWindow: false,
+      thankYouMessage: null,
       city: 'Campinas',
       state: 'SP',
       timezone: 'America/Sao_Paulo',

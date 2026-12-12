@@ -18,8 +18,9 @@ describe('HmacPreviewCookies (Pré-visualização do site RN03)', () => {
   it('RN03 - o nome é por casamento; o valor assinado volta com a pessoa, o modo, o grupo e o vencimento', () => {
     expect(cookies.name({ weddingId })).toBe(`kore_site_preview_${weddingId}`);
     for (const claims of [
-      { userId, mode: 'visitor' as const, partyId: null, expiresAt },
-      { userId, mode: 'party' as const, partyId, expiresAt },
+      { userId, mode: 'visitor' as const, partyId: null, phase: null, expiresAt },
+      { userId, mode: 'party' as const, partyId, phase: 'before' as const, expiresAt },
+      { userId, mode: 'visitor' as const, partyId: null, phase: 'after' as const, expiresAt },
     ])
       expect(cookies.verify({ weddingId, value: cookies.sign({ weddingId, claims }) })).toEqual(
         claims,
@@ -29,7 +30,7 @@ describe('HmacPreviewCookies (Pré-visualização do site RN03)', () => {
   it('RN03 - outro casamento, outra chave, assinatura mexida, payload forjado ou lixo: nulo', () => {
     const value = cookies.sign({
       weddingId,
-      claims: { userId, mode: 'visitor', partyId: null, expiresAt },
+      claims: { userId, mode: 'visitor', partyId: null, phase: null, expiresAt },
     });
     const [payload, signature] = value.split('.');
 
@@ -62,7 +63,10 @@ describe('HmacPreviewCookies (Pré-visualização do site RN03)', () => {
     const base = { w: weddingId, u: userId, e: expiresAt.getTime() };
     expect(
       cookies.verify({ weddingId, value: signed({ ...base, m: 'visitor', p: null }) }),
-    ).toEqual({ userId, mode: 'visitor', partyId: null, expiresAt });
+    ).toEqual({ userId, mode: 'visitor', partyId: null, phase: null, expiresAt });
+    expect(
+      cookies.verify({ weddingId, value: signed({ ...base, m: 'visitor', p: null, f: 'hoje' }) }),
+    ).toBeNull();
 
     expect(
       cookies.verify({ weddingId, value: signed({ ...base, m: 'party', p: null }) }),

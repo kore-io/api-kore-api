@@ -515,6 +515,25 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
     });
   });
 
+  describe('Agradecimento RN13 - o texto do casal sai com o casamento na exclusão da conta', () => {
+    it('Agradecimento RN13 - único dono: a lápide zera o texto depois da festa', async () => {
+      const ana = await signedInUser({ app });
+      const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+      await db.wedding.update({
+        where: { id: weddingId },
+        data: { thankYouMessage: `Com carinho, ${ana.email}` },
+      });
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+
+      await job();
+
+      const purged = await wedding(weddingId);
+      expect(purged.status).toBe('purged');
+      expect(purged.thankYouMessage).toBeNull();
+    });
+  });
+
   describe('RN11 - a lápide só apaga o que foi da pessoa excluída', () => {
     /** O que um endereço deixa nas tabelas: convite pendente, acesso de equipe e uma linha de log. */
     async function seedTraces({

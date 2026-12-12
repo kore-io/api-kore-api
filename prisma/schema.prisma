@@ -386,6 +386,8 @@ model Wedding {
   // Dia do evento (Mapa de mesas RN09): o que o convidado vê no site.
   showTableOnSite           Boolean            @default(false) @map("show_table_on_site")
   showQrOnSite              Boolean            @default(false) @map("show_qr_on_site")
+  // Agradecimento do Pós-evento (RN01 e RN07): nulo = o texto padrão do Kore.
+  thankYouMessage           String?            @map("thank_you_message")
 
   createdBy               User?                    @relation("WeddingCreatedBy", fields: [createdByUserId], references: [id])
   publishedBy             User?                    @relation("WeddingPublishedBy", fields: [publishedByUserId], references: [id], onDelete: SetNull)
