@@ -23,6 +23,8 @@ const FOOTER = {
   holderCanceled:
     'Você recebeu este e-mail porque a mudança do nome ou da cidade da chave Pix foi cancelada no Kore.',
   pixLikeText: 'Você recebeu este e-mail porque faz parte deste casamento no Kore.',
+  // O mesmo do aviso da troca de e-mail: quem lê pode não fazer parte de casamento nenhum.
+  oldEmail: 'Você recebeu este e-mail porque este era o endereço da sua conta no Kore.',
   systemCanceled:
     'Você recebeu este e-mail porque um pedido sobre a chave Pix dos presentes foi cancelado no Kore.',
 } as const;
@@ -64,7 +66,8 @@ interface Content {
   /** Sem a chave e sem o nome do titular, como o assunto (decisão 302(2)). */
   preheader: string;
   blocks: EmailBlock[];
-  security: string;
+  /** Ausente só quando o corpo já diz o que fazer. */
+  security?: string;
   footer: string;
 }
 
@@ -238,6 +241,17 @@ function content(notice: PixKeyNotice): Content {
         footer: FOOTER.systemCanceled,
       };
     case 'pix_like_text':
+      if (notice.toOldEmail)
+        return {
+          subject: 'Confira um texto do site de vocês',
+          preheader: 'Ele parece ter uma chave Pix.',
+          blocks: [
+            paragraph(
+              'O site de um casamento ligado a este endereço recebeu um texto que parece ter uma chave Pix. Se você não reconhece, cancele a troca de e-mail pelo aviso que enviamos antes ou escreva para suporte@kore.com.br.',
+            ),
+          ],
+          footer: FOOTER.oldEmail,
+        };
       return {
         subject: 'Confira um texto do site de vocês',
         preheader: 'Ele parece ter uma chave Pix.',
@@ -298,7 +312,7 @@ function content(notice: PixKeyNotice): Content {
 export function pixKeyEmail({ notice }: { notice: PixKeyNotice }): EmailMessage {
   const { subject, preheader, blocks, security, footer } = content(notice);
   const greeting = notice.firstName ? `Olá, ${notice.firstName}.` : 'Olá!';
-  const all = [paragraph(greeting), ...blocks, paragraph(security)];
+  const all = [paragraph(greeting), ...blocks, ...(security ? [paragraph(security)] : [])];
   const text = [
     ...all.map((block) => (block.href ? `${block.text}: ${block.href}` : block.text)),
     SUPPORT_LINE,

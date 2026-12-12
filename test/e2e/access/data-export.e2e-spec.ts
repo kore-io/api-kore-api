@@ -353,7 +353,7 @@ describe('Conta: exportar os dados (Conta RN20 e RN21; banco real)', () => {
     const requestSignature = 'request_data_export(uuid, uuid, text, timestamptz, timestamptz)';
     expect(await privilege('kore_app', requestSignature)).toBe(false);
     expect(await privilege('kore_backoffice', requestSignature)).toBe(true);
-    expect(await privilege('kore_app', 'data_export_open(text, uuid, timestamptz)')).toBe(true);
+    expect(await privilege('kore_app', 'data_export_open(text, timestamptz)')).toBe(true);
     const forced = await owner.query<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(
       `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'data_export_requests'`,
     );

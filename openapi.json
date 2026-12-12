@@ -9524,14 +9524,24 @@
             "description": ""
           },
           "409": {
-            "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecentAccessChangeErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WeddingDeletionScheduledErrorBody"
+                    }
+                  ]
                 }
               }
-            }
+            },
+            "description": ""
           },
           "429": {
             "content": {
@@ -9547,7 +9557,10 @@
         "summary": "A pergunta de música do RSVP: ligada e o texto (Música RN01 e RN02).",
         "tags": [
           "site"
-        ]
+        ],
+        "x-frozen-during-account-deletion": {
+          "field": "pixKeyWarningConfirmed"
+        }
       }
     },
     "/v1/weddings/{weddingId}/site/sections/{type}": {
@@ -9670,6 +9683,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/RecentAccessChangeErrorBody"
                     },
                     {
@@ -9695,7 +9711,10 @@
         "summary": "Grava uma seção inteira: ligada, título e conteúdo (Seções RN04 a RN13).",
         "tags": [
           "site"
-        ]
+        ],
+        "x-frozen-during-account-deletion": {
+          "field": "pixKeyWarningConfirmed"
+        }
       }
     },
     "/v1/weddings/{weddingId}/site/appearance": {
@@ -10007,6 +10026,9 @@
                 "schema": {
                   "oneOf": [
                     {
+                      "$ref": "#/components/schemas/AccountDeletionScheduledErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/SiteSlugLockedErrorBody"
                     },
                     {
@@ -10051,7 +10073,10 @@
         "summary": "Grava os Dados básicos; só o enviado muda (Dados básicos RN02 a RN10).",
         "tags": [
           "site"
-        ]
+        ],
+        "x-frozen-during-account-deletion": {
+          "field": "pixKeyWarningConfirmed"
+        }
       }
     },
     "/v1/sites/{slug}/preview-session": {
@@ -30469,6 +30494,10 @@
             "nullable": true,
             "description": "Até 120, sem espaços nas pontas; vazio ou nulo volta ao padrão.",
             "maxLength": 120
+          },
+          "pixKeyWarningConfirmed": {
+            "type": "boolean",
+            "description": "\"Salvar assim\" no aviso de chave Pix, como nas seções (Agradecimento RN11; 484(16))."
           },
           "enabled": {
             "type": "boolean"
