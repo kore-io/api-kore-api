@@ -26,7 +26,7 @@ import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { waitUntilBlockedBy } from '../support/harness/lock-wait';
-import { waitForInbox } from '../support/harness/mailpit';
+import { messageText, waitForInbox } from '../support/harness/mailpit';
 import { randomCpf } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { seedWedding } from '../support/factories/weddings';
@@ -35,7 +35,7 @@ import { signedInUser, staffUser } from '../support/harness/sessions';
 const ORIGIN = 'http://localhost:5173';
 const DAY = 24 * 60 * 60_000;
 const ip = () => `198.54.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
-const REQUESTED_SUBJECT = 'Sua conta no Kore será excluída em 7 dias';
+const REQUESTED_SUBJECT = 'Recebemos o pedido para excluir sua conta';
 const MEMBER_NAMES = ['Bia', 'Carla', 'Duda'];
 const REASON = 'Pedido por privacidade@kore.com.br, vindo de ana.antiga@gmail.com.';
 
@@ -367,6 +367,25 @@ describe('Conta: fila do titular e exclusão pelo Admin (Conta RN17 a RN19; banc
         data: { status: 'deleted', deletedAt: new Date() },
       });
       await deleteAs(admin.cookie, gone.userId, { reason: REASON }).expect(404);
+    });
+
+    it('492(2) - no e-mail do pedido do Admin, a conta bloqueada desiste por escrito; a ativa, no app', async () => {
+      const blocked = await signedInUser({ app });
+      const active = await signedInUser({ app });
+      await db.user.update({ where: { id: blocked.userId }, data: { status: 'blocked' } });
+      const textOf = async (target: { userId: string; email: string }) => {
+        await deleteAs(admin.cookie, target.userId, { reason: REASON }).expect(201);
+        const [mail] = await waitForInbox({ to: target.email, subject: REQUESTED_SUBJECT });
+        return messageText({ id: mail.ID });
+      };
+      const toBlocked = await textOf(blocked);
+      expect(toBlocked).toContain('Registramos o seu pedido para excluir a conta do Kore.');
+      expect(toBlocked).toContain('Para desistir, escreva para privacidade@kore.com.br até');
+      expect(toBlocked).not.toContain('Abrir o Kore');
+      const toActive = await textOf(active);
+      expect(toActive).toContain('Registramos o seu pedido para excluir a conta do Kore.');
+      expect(toActive).toContain('Para desistir, entre no Kore até');
+      expect(toActive).toContain('Abrir o Kore');
     });
 
     it('RN17 - Admin e suporte ficam fora do fluxo (403); o último Admin tem recusa própria (409 LAST_ADMIN)', async () => {

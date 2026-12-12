@@ -5,6 +5,7 @@ import {
   accountDeletionContactMovedEmail,
   accountDeletionEveEmail,
   accountDeletionOtherOwnerEmail,
+  accountDeletionRequestedEmail,
   organizationOwnerChangedEmail,
 } from './account-deletion.email';
 
@@ -13,7 +14,7 @@ describe('e-mails do fim dos 7 dias da exclusão da conta (RN19)', () => {
   it('RN19 - a véspera diz o dia, sem o ano quando é o atual, e fecha com o suporte', () => {
     const now = new Date('2026-12-11T15:00:00Z');
     const email = accountDeletionEveEmail({
-      notice: { to: 'a@kore.local', firstName: 'Ana', accessEndsOn: '2026-12-18' },
+      notice: { to: 'a@kore.local', firstName: 'Ana', accessEndsOn: '2026-12-18', blocked: false },
       url: 'https://app/conta',
       now,
     });
@@ -107,18 +108,6 @@ describe('o contato do casamento e a saudação sem nome (decisão 488)', () => 
 
 describe('decisão 490 - e-mails da exclusão quando a pessoa não tem nome na conta', () => {
   const to = 'marcos@exemplo.kore.local';
-  const otherOwner = (requesterFirstName: string) =>
-    accountDeletionOtherOwnerEmail({
-      notice: {
-        to,
-        firstName: 'Marcos',
-        requesterFirstName,
-        accessEndsOn: '2026-10-03',
-        deletedWeddings: [],
-        keptWeddings: [],
-      },
-      url: 'https://app.kore.local/conta',
-    });
   const team = (successorFirstName: string) =>
     organizationOwnerChangedEmail({
       notice: {
@@ -129,18 +118,6 @@ describe('decisão 490 - e-mails da exclusão quando a pessoa não tem nome na c
         successorFirstName,
       },
     });
-
-  it.each([
-    ['com nome', 'Ana', 'Ana'],
-    ['sem nome', '', 'A outra pessoa do casal'],
-  ])('ao outro dono, %s', (_case, requester, subject) => {
-    const email = otherOwner(requester);
-
-    expect(email.subject).toBe(`${subject} pediu para excluir a conta no Kore`);
-    expect(email.text).toContain(`${subject} pediu para excluir a conta no Kore. O acesso sai em `);
-    expect(email.html).toContain('O acesso sai em ');
-    expect(email.html).not.toContain('dela ou dele');
-  });
 
   it.each([
     [
@@ -163,4 +140,267 @@ describe('decisão 490 - e-mails da exclusão quando a pessoa não tem nome na c
       `Quem respondia pela assessoria Prado Assessoria excluiu a conta ${ending}`,
     );
   });
+});
+
+const now = new Date('2026-12-11T15:00:00Z');
+const url = 'https://app.kore.local/conta';
+const SUPPORT = 'Dúvidas? Escreva para suporte@kore.com.br.';
+const WITHDRAW =
+  'Para desistir, entre no Kore até 18 de dez. e use Cancelar a exclusão. Só entrar não cancela.';
+const KEPT_LINE =
+  'O que fica, por quanto tempo: os registros que a lei manda guardar, como pagamentos, pelo prazo legal.';
+
+describe('E-mail 7 - pedido de exclusão recebido (Conta RN19; decisões 491(1) e 492)', () => {
+  const requested = (
+    notice: Partial<Parameters<typeof accountDeletionRequestedEmail>[0]['notice']> = {},
+    at = now,
+  ) =>
+    accountDeletionRequestedEmail({
+      notice: {
+        requestId: 'r1',
+        to,
+        firstName: 'Ana',
+        accessEndsOn: '2026-12-18',
+        openedByAdmin: false,
+        blocked: false,
+        deletedWeddings: [],
+        keptWeddings: [],
+        holds: [],
+        ...notice,
+      },
+      url,
+      now: at,
+    });
+
+  it('RN19 - sem casamento nem trava: o texto inteiro da Voz', () => {
+    const email = requested();
+
+    expect(email.subject).toBe('Recebemos o pedido para excluir sua conta');
+    expect(email.html).toContain('>Você tem 7 dias para desistir.<');
+    expect(email.text).toBe(
+      [
+        'Olá, Ana.',
+        'Sua conta do Kore será excluída. Você perde o acesso em 18 de dez.',
+        'O que sai:',
+        'Sua conta, em 18 de dez.',
+        KEPT_LINE,
+        WITHDRAW,
+        `Abrir o Kore: ${url}`,
+        'Se não foi você, entre no Kore, cancele a exclusão e escreva para suporte@kore.com.br.',
+        SUPPORT,
+        'Você recebeu este e-mail porque a exclusão da sua conta no Kore foi pedida.',
+      ].join('\n\n'),
+    );
+  });
+
+  it('RN19 e 492(1) - mais de um casamento, cada um com a sua data, e os que ficam com a outra pessoa', () => {
+    const { text } = requested({
+      deletedWeddings: [
+        { couple: 'Ana e Marcos', deletionDate: '2026-12-18' },
+        { couple: 'Bia e Caio', deletionDate: '2026-12-14' },
+      ],
+      keptWeddings: [{ couple: 'Ana e Davi' }, { couple: 'Ana e Enzo' }],
+    });
+
+    expect(text).toContain(
+      [
+        'O que sai:',
+        'O casamento de Ana e Marcos, em 18 de dez.',
+        'O casamento de Bia e Caio, em 14 de dez.',
+        'Sua conta, em 18 de dez.',
+        KEPT_LINE,
+        'O casamento de Ana e Davi continua com a outra pessoa.',
+        'O casamento de Ana e Enzo continua com a outra pessoa.',
+        WITHDRAW,
+      ].join('\n\n'),
+    );
+  });
+
+  it.each([
+    ['refund_window', 'o prazo de desistência'],
+    ['refund_in_progress', 'o reembolso'],
+    ['dispute', 'a contestação'],
+    ['wedding_blocked', 'o fim do bloqueio'],
+    ['payout_processing', 'o repasse'],
+  ] as const)('RN19 - a trava %s, com e sem data', (kind, name) => {
+    expect(requested({ holds: [{ kind, until: '2026-12-20' }] }).text).toContain(
+      `\n\nParte da exclusão espera ${name}, até 20 de dez.\n\n`,
+    );
+    expect(requested({ holds: [{ kind, until: null }] }).text).toContain(
+      `\n\nParte da exclusão espera ${name}, até terminar.\n\n`,
+    );
+  });
+
+  it('RN19 - o ano aparece só quando é outro', () => {
+    const { text } = requested(
+      {
+        accessEndsOn: '2027-01-06',
+        deletedWeddings: [{ couple: 'Ana e Marcos', deletionDate: '2026-12-31' }],
+        holds: [{ kind: 'refund_window', until: '2027-01-07' }],
+      },
+      new Date('2026-12-30T15:00:00Z'),
+    );
+    expect(text).toContain('Você perde o acesso em 6 de jan. de 2027.');
+    expect(text).toContain('O casamento de Ana e Marcos, em 31 de dez.\n');
+    expect(text).toContain('até 7 de jan. de 2027.');
+  });
+
+  it('RN18 - aberto pelo Admin: outra abertura e outra linha de segurança', () => {
+    const { text } = requested({ openedByAdmin: true });
+
+    expect(text).toContain(
+      'Registramos o seu pedido para excluir a conta do Kore. Você perde o acesso em 18 de dez.',
+    );
+    expect(text).not.toContain('Sua conta do Kore será excluída.');
+    expect(text).toContain(WITHDRAW);
+    expect(text).toContain(
+      `Abrir o Kore: ${url}\n\nSe você não fez esse pedido, escreva agora para privacidade@kore.com.br.`,
+    );
+    expect(text).not.toContain('Se não foi você');
+  });
+
+  it('492(2) - conta bloqueada: desiste por escrito, sem botão', () => {
+    const { text, html } = requested({ openedByAdmin: true, blocked: true });
+
+    expect(text).toContain(
+      [
+        'Para desistir, escreva para privacidade@kore.com.br até 18 de dez.',
+        'Se você não fez esse pedido, escreva agora para privacidade@kore.com.br.',
+        SUPPORT,
+      ].join('\n\n'),
+    );
+    expect(text).not.toContain('entre no Kore');
+    expect(html).not.toContain('<a ');
+  });
+
+  it('488 - sem nome, "Olá!"', () => {
+    expect(requested({ firstName: '' }).text.startsWith('Olá!\n\n')).toBe(true);
+  });
+});
+
+describe('E-mail 8 - a véspera da conta bloqueada (decisão 492(2))', () => {
+  it('492(2) - desiste por escrito, sem botão, com o mesmo pré-cabeçalho', () => {
+    const email = accountDeletionEveEmail({
+      notice: { to, firstName: 'Ana', accessEndsOn: '2026-12-12', blocked: true },
+      url,
+      now,
+    });
+
+    expect(email.text).toBe(
+      [
+        'Olá, Ana.',
+        'Sua conta será excluída, e amanhã, 12 de dez., você perde o acesso.',
+        'Para desistir, escreva para privacidade@kore.com.br até 12 de dez.',
+        'Se você não fez esse pedido, escreva agora para privacidade@kore.com.br.',
+        SUPPORT,
+        'Você recebeu este e-mail porque a exclusão da sua conta no Kore foi pedida.',
+      ].join('\n\n'),
+    );
+    expect(email.html).toContain('>Hoje ainda dá para cancelar a exclusão.<');
+    expect(email.html).not.toContain('<a ');
+  });
+});
+
+describe('E-mails 11a e 11b - o aviso ao outro dono (decisões 491(2) e 492(1))', () => {
+  const FOOTER = 'Você recebeu este e-mail porque faz parte deste casamento no Kore.';
+  const otherOwner = (
+    notice: Partial<Parameters<typeof accountDeletionOtherOwnerEmail>[0]['notice']>,
+    at = now,
+  ) =>
+    accountDeletionOtherOwnerEmail({
+      notice: {
+        to,
+        firstName: 'Marcos',
+        requesterFirstName: 'Ana',
+        accessEndsOn: '2026-12-18',
+        outcome: 'kept',
+        ...notice,
+      },
+      url,
+      now: at,
+    });
+
+  it.each([
+    [
+      'com nome',
+      'Ana',
+      'Ana',
+      'O nome de Ana continua no site até você mudar.',
+      'um pedido feito por Ana e ainda não concluído é cancelado.',
+    ],
+    [
+      'sem nome',
+      '',
+      'A outra pessoa do casal',
+      'Os nomes do casal continuam no site até você mudar.',
+      'um pedido feito por essa pessoa e ainda não concluído é cancelado.',
+    ],
+  ])('11a, %s - o casamento fica', (_case, requesterFirstName, who, names, pix) => {
+    const email = otherOwner({ requesterFirstName });
+
+    expect(email.subject).toBe(`${who} pediu para excluir a conta`);
+    expect(email.html).toContain('>O casamento continua com você.<');
+    expect(email.text).toBe(
+      [
+        'Olá, Marcos.',
+        `${who} pediu para excluir a conta no Kore e sai do casamento de vocês em 18 de dez.`,
+        `O casamento, o site e a lista continuam com você. ${names}`,
+        `Confira também a chave Pix: ${pix}`,
+        `Abrir o Kore: ${url}`,
+        SUPPORT,
+        FOOTER,
+      ].join('\n\n'),
+    );
+  });
+
+  it.each([
+    ['com nome', 'Ana', 'Ana'],
+    ['sem nome', '', 'A outra pessoa do casal'],
+  ])('11b, %s - o segundo pedido leva o casamento', (_case, requesterFirstName, who) => {
+    const email = otherOwner({ requesterFirstName, outcome: 'deleted' });
+
+    expect(email.subject).toBe('Agora o casamento também será excluído');
+    expect(email.html).toContain('>As duas pessoas do casal pediram a exclusão.<');
+    expect(email.text).toBe(
+      [
+        'Olá, Marcos.',
+        `${who} também pediu para excluir a conta. Com isso, o casamento de vocês será excluído em 18 de dez., e o site saiu do ar.`,
+        'Se você cancelar a sua exclusão, o casamento continua.',
+        `Abrir o Kore: ${url}`,
+        SUPPORT,
+        FOOTER,
+      ].join('\n\n'),
+    );
+  });
+
+  it.each([
+    ['com nome', 'Ana', 'Ana'],
+    ['sem nome', '', 'A outra pessoa do casal'],
+  ])('492(1), %s - o casal já tinha posto o casamento em exclusão', (_case, name, who) => {
+    const email = otherOwner({ requesterFirstName: name, outcome: 'already_leaving' });
+
+    expect(email.subject).toBe(`${who} pediu para excluir a conta`);
+    expect(email.html).toContain('>O acesso sai em 18 de dez.<');
+    expect(email.text).toBe(
+      [
+        'Olá, Marcos.',
+        `${who} pediu para excluir a conta no Kore. O acesso sai em 18 de dez.`,
+        `Abrir o Kore: ${url}`,
+        SUPPORT,
+        FOOTER,
+      ].join('\n\n'),
+    );
+  });
+
+  it.each(['kept', 'deleted', 'already_leaving'] as const)(
+    '%s - o ano aparece só quando é outro, e sem nome é "Olá!"',
+    (outcome) => {
+      const { text } = otherOwner(
+        { outcome, firstName: '', accessEndsOn: '2027-01-06' },
+        new Date('2026-12-30T15:00:00Z'),
+      );
+      expect(text).toContain('em 6 de jan. de 2027');
+      expect(text.startsWith('Olá!\n\n')).toBe(true);
+    },
+  );
 });

@@ -1,4 +1,4 @@
-import { strongestHold } from './hold-priority';
+import { holdsByKind, strongestHold } from './hold-priority';
 
 describe('A trava que segura a lápide da conta (Retenção RN06; Conta RN11)', () => {
   const date = (day: string) => new Date(`${day}T00:00:00Z`);
@@ -15,6 +15,22 @@ describe('A trava que segura a lápide da conta (Retenção RN06; Conta RN11)', 
         { kind: 'refund_in_progress', until: null },
       ]),
     ).toEqual({ kind: 'dispute', until: null });
+  });
+
+  it('RN19 - para o e-mail do pedido, uma trava por tipo, na ordem, com a data mais distante', () => {
+    expect(
+      holdsByKind([
+        { kind: 'payout_processing', until: null },
+        { kind: 'refund_window', until: date('2027-03-25') },
+        { kind: 'refund_window', until: date('2027-03-20') },
+        { kind: 'wedding_blocked', until: null },
+        { kind: 'wedding_blocked', until: null },
+      ]),
+    ).toEqual([
+      { kind: 'wedding_blocked', until: null },
+      { kind: 'refund_window', until: date('2027-03-25') },
+      { kind: 'payout_processing', until: null },
+    ]);
   });
 
   it('com duas janelas, vale a que passa por último', () => {

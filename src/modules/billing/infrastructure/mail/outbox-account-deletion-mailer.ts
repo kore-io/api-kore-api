@@ -38,9 +38,9 @@ export class OutboxAccountDeletionMailer implements AccountDeletionMailer {
     this.appUrl = config.get({ key: 'APP_URL' });
   }
 
-  requested({ notice }: { notice: AccountDeletionRequestedNotice }): Promise<void> {
+  requested({ notice, now }: { notice: AccountDeletionRequestedNotice; now: Date }): Promise<void> {
     return this.outbox.enqueue({
-      message: accountDeletionRequestedEmail({ notice, url: this.url() }),
+      message: accountDeletionRequestedEmail({ notice, url: this.url(), now }),
       priority: 'default',
       tag: {
         kind: ACCOUNT_DELETION_REQUESTED_EMAIL_TAG,
@@ -49,9 +49,20 @@ export class OutboxAccountDeletionMailer implements AccountDeletionMailer {
     });
   }
 
-  otherOwner({ notice }: { notice: AccountDeletionOtherOwnerNotice }): Promise<void> {
+  otherOwner({
+    notice,
+    now,
+  }: {
+    notice: AccountDeletionOtherOwnerNotice;
+    now: Date;
+  }): Promise<void> {
     return this.outbox.enqueue({
-      message: accountDeletionOtherOwnerEmail({ notice, url: this.url() }),
+      message: accountDeletionOtherOwnerEmail({
+        notice,
+        // Quem já pediu a exclusão vai direto ao Cancelar; os outros, ao Kore.
+        url: notice.outcome === 'deleted' ? this.url() : this.appUrl,
+        now,
+      }),
       priority: 'default',
     });
   }

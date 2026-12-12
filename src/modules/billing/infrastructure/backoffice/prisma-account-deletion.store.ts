@@ -1,10 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
-import {
-  coupleNames,
-  type InvitationPartner,
-} from '@/modules/access/domain/invitations/invitation-acceptance';
 import type {
   AccountDeletionAccount,
   AccountDeletionOwner,
@@ -12,8 +8,11 @@ import type {
   AccountDeletionSubject,
   OtherOwnerOfRequester,
   RequestedAccountDeletion,
+  RequesterWedding,
 } from '@/modules/billing/application/ports/account-deletion.store.port';
+import type { AccountDeletionRequestHold } from '@/modules/billing/application/ports/account-deletion-execution.store.port';
 import { activeEmail } from '@/shared/kernel/account/active-email';
+import { readRequestHolds } from './request-holds';
 
 const day = (value: Date) => value.toISOString().slice(0, 10);
 const firstName = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] ?? '';
@@ -105,31 +104,61 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore {
     return rows.map((row) => row.id);
   }
 
-  async weddingNames({ weddingIds }: { weddingIds: string[] }): Promise<Map<string, string>> {
-    const partners = await this.db().partner.findMany({
-      where: { weddingId: { in: weddingIds } },
-      orderBy: [{ weddingId: 'asc' }, { slot: 'asc' }],
-      select: { weddingId: true, slot: true, displayName: true, title: true, userId: true },
+  async requesterWeddings({
+    userId,
+    markedWeddingIds,
+  }: {
+    userId: string;
+    markedWeddingIds: string[];
+  }): Promise<RequesterWedding[]> {
+    const weddings = await this.db().wedding.findMany({
+      where: {
+        status: { not: 'purged' },
+        OR: [
+          { id: { in: markedWeddingIds } },
+          { memberships: { some: { userId, role: 'owner', removedAt: null } } },
+        ],
+      },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        deletionScheduledFor: true,
+        partners: { orderBy: { slot: 'asc' }, select: { displayName: true } },
+      },
     });
-    return new Map(
-      weddingIds.map((weddingId) => [
-        weddingId,
-        coupleNames({
-          partners: partners.filter(
-            (partner) => partner.weddingId === weddingId,
-          ) as InvitationPartner[],
-        }),
-      ]),
-    );
+    return weddings.map((wedding) => ({
+      weddingId: wedding.id,
+      couple: wedding.partners.map((partner) => firstName(partner.displayName)).join(' e '),
+      deletionDate: wedding.deletionScheduledFor ? day(wedding.deletionScheduledFor) : null,
+    }));
+  }
+
+  holds({
+    requestId,
+    now,
+  }: {
+    requestId: string;
+    now: Date;
+  }): Promise<AccountDeletionRequestHold[]> {
+    return readRequestHolds({ db: this.db(), requestId, now });
   }
 
   async users({ userIds }: { userIds: string[] }): Promise<AccountDeletionOwner[]> {
     const users = await this.db().user.findMany({
       where: { id: { in: userIds } },
-      select: { id: true, email: true, name: true },
+      select: { id: true, email: true, name: true, status: true },
     });
     return users.flatMap((user) =>
-      user.email ? [{ userId: user.id, email: user.email, firstName: firstName(user.name) }] : [],
+      user.email
+        ? [
+            {
+              userId: user.id,
+              email: user.email,
+              firstName: firstName(user.name),
+              blocked: user.status !== 'active',
+            },
+          ]
+        : [],
     );
   }
 

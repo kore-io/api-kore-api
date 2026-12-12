@@ -1,4 +1,6 @@
-/** Os e-mails do pedido de exclusão da conta (Conta RN09; textos da Pena). */
+import type { AccountDeletionHoldKind } from './account-deletion-preview.reader.port';
+
+/** Os e-mails do pedido de exclusão da conta (Conta RN09 e RN19; decisão 491). */
 export interface AccountDeletionRequestedNotice {
   /** O pedido que o e-mail responde (RN19): quando sai, o pedido conta como respondido. */
   requestId: string;
@@ -6,19 +8,32 @@ export interface AccountDeletionRequestedNotice {
   firstName: string;
   /** AAAA-MM-DD do fim do acesso, em Brasília. */
   accessEndsOn: string;
-  /** Os casamentos que saem junto (nomes do casal). */
-  deletedWeddings: string[];
+  /** O Admin abriu o pedido, de quem escreveu por outro canal (RN18). */
+  openedByAdmin: boolean;
+  /** Conta bloqueada no envio: não entra para cancelar, escreve para a privacidade (492(2)). */
+  blocked: boolean;
+  /** Os casamentos que saem, cada um com a sua data (AAAA-MM-DD). */
+  deletedWeddings: { couple: string; deletionDate: string }[];
+  /** Os casamentos que continuam com a outra pessoa do casal. */
+  keptWeddings: { couple: string }[];
+  /** O que adia parte da exclusão, uma linha por tipo; `until` é o último dia, em Brasília. */
+  holds: { kind: AccountDeletionHoldKind; until: string | null }[];
 }
+
+/**
+ * O que acontece com o casamento em comum:
+ * - `kept`: fica com quem recebe o aviso;
+ * - `deleted`: quem recebe já tinha pedido, e agora o casamento sai junto (D9);
+ * - `already_leaving`: o casal já tinha posto o casamento em exclusão, com data própria.
+ */
+export type OtherOwnerWeddingOutcome = 'kept' | 'deleted' | 'already_leaving';
 
 export interface AccountDeletionOtherOwnerNotice {
   to: string;
   firstName: string;
   requesterFirstName: string;
   accessEndsOn: string;
-  /** Os casamentos em comum que agora saem junto (D9: o 1º a pedir é avisado). */
-  deletedWeddings: string[];
-  /** Os que continuam com este dono. */
-  keptWeddings: string[];
+  outcome: OtherOwnerWeddingOutcome;
 }
 
 /** A véspera do fim dos 7 dias: ainda dá para cancelar (Conta RN19). */
@@ -26,6 +41,8 @@ export interface AccountDeletionEveNotice {
   to: string;
   firstName: string;
   accessEndsOn: string;
+  /** Conta bloqueada no envio (492(2)). */
+  blocked: boolean;
 }
 
 /**
@@ -46,8 +63,7 @@ export interface AccountDeletionAccessEndedNotice {
   to: string;
   firstName: string;
   hold: {
-    kind:
-      'refund_window' | 'refund_in_progress' | 'dispute' | 'wedding_blocked' | 'payout_processing';
+    kind: AccountDeletionHoldKind;
     until: string | null;
   };
 }
@@ -65,9 +81,15 @@ export interface AccountDeletionCompletedNotice {
 }
 
 export interface AccountDeletionMailer {
-  requested({ notice }: { notice: AccountDeletionRequestedNotice }): Promise<void>;
-  otherOwner({ notice }: { notice: AccountDeletionOtherOwnerNotice }): Promise<void>;
   /** `now`: o relógio injetado, que decide se o dia leva o ano (Brasília). */
+  requested({ notice, now }: { notice: AccountDeletionRequestedNotice; now: Date }): Promise<void>;
+  otherOwner({
+    notice,
+    now,
+  }: {
+    notice: AccountDeletionOtherOwnerNotice;
+    now: Date;
+  }): Promise<void>;
   eve({ notice, now }: { notice: AccountDeletionEveNotice; now: Date }): Promise<void>;
   accessEnded({
     notice,

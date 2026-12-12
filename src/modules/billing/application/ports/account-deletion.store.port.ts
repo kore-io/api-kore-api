@@ -1,4 +1,5 @@
 import type { PlatformRole } from '@/modules/access/domain/sessions/authenticated-session';
+import type { AccountDeletionRequestHold } from './account-deletion-execution.store.port';
 
 export interface AccountDeletionAccount {
   email: string;
@@ -44,6 +45,17 @@ export interface AccountDeletionOwner {
   userId: string;
   email: string;
   firstName: string;
+  /** Conta bloqueada agora: não entra para cancelar (decisão 492(2)). */
+  blocked: boolean;
+}
+
+/** Um casamento da pessoa, depois do pedido, para o e-mail "pedido recebido" (RN19). */
+export interface RequesterWedding {
+  weddingId: string;
+  /** "Ana e Marcos": o casal dentro de uma frase. */
+  couple: string;
+  /** AAAA-MM-DD: a data da conta ou a que o casal já tinha marcado; nulo se o casamento fica. */
+  deletionDate: string | null;
 }
 
 /**
@@ -71,7 +83,13 @@ export interface AccountDeletionStore {
   }): Promise<{ result: 'ok'; weddingIds: string[] } | { result: 'none' }>;
   /** Os Pix pendentes dos casamentos marcados, travados na ordem do Payment. */
   pendingPaymentIds(input: { weddingIds: string[] }): Promise<string[]>;
-  weddingNames(input: { weddingIds: string[] }): Promise<Map<string, string>>;
+  /** Os casamentos de que a pessoa é dona e os que o pedido marcou, lidos depois da marca. */
+  requesterWeddings(input: {
+    userId: string;
+    markedWeddingIds: string[];
+  }): Promise<RequesterWedding[]>;
+  /** As travas do pedido, pela mesma função que a rotina e a fila do titular leem. */
+  holds(input: { requestId: string; now: Date }): Promise<AccountDeletionRequestHold[]>;
   users(input: { userIds: string[] }): Promise<AccountDeletionOwner[]>;
   log(input: {
     action: 'user.deletion_requested' | 'user.deletion_canceled';

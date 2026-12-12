@@ -18,7 +18,7 @@ import {
 } from '@/modules/notifications/application/ports/commission-email-store.port';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
-import { inbox, waitForInbox } from '../support/harness/mailpit';
+import { inbox, messageText, waitForInbox } from '../support/harness/mailpit';
 import { seedReferrer } from '../support/factories/referrers';
 import { seedReferrerWedding, seedWedding } from '../support/factories/weddings';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
@@ -1415,6 +1415,21 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       await waitForInbox({ to: ana.email, subject: SUBJECT.completed });
       for (const subject of [SUBJECT.eve, SUBJECT.ended, SUBJECT.completed])
         expect(await inbox({ to: ana.email, subject })).toHaveLength(1);
+    });
+
+    it('492(2) - bloqueada depois do pedido, a véspera manda desistir por escrito, sem botão', async () => {
+      const ana = await signedInUser({ app });
+      await ask(ana.cookie, ana.email).expect(200);
+      await db.user.update({ where: { id: ana.userId }, data: { status: 'blocked' } });
+      await owner.query(
+        `UPDATE account_deletion_requests SET access_ends_on = ($2::date + 1) WHERE user_id = $1`,
+        [ana.userId, today()],
+      );
+      await job();
+      const [mail] = await waitForInbox({ to: ana.email, subject: SUBJECT.eve });
+      const text = await messageText({ id: mail.ID });
+      expect(text).toContain('Para desistir, escreva para privacidade@kore.com.br até');
+      expect(text).not.toContain('Cancelar a exclusão');
     });
 
     it('RN10 - rodar duas vezes não repete nada', async () => {
