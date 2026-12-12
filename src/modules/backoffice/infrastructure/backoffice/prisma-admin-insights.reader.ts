@@ -14,7 +14,7 @@ import type {
 } from '@/modules/backoffice/application/ports/admin-insights.reader.port';
 import type { Page } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
 import { MONEY_ALERT_TYPES, type StaffRole } from '@/modules/backoffice/domain/staff';
-import { loadAlertDetails } from './alert-details';
+import { alertUserId, loadAlertDetails } from './alert-details';
 import { loadLogActors } from './log-actors';
 import { ROW_SELECT, toRow } from './prisma-admin-weddings.reader';
 
@@ -298,13 +298,21 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
     const resolverIds = [
       ...new Set(rows.flatMap((row) => (row.resolvedByUserId ? [row.resolvedByUserId] : []))),
     ];
-    const alertUserIds = [...new Set(rows.flatMap((row) => (row.userId ? [row.userId] : [])))];
+    const alertUserIds = [...new Set(rows.flatMap((row) => alertUserId(row) ?? []))];
     const resolvers = await this.db.user.findMany({
       where: { id: { in: [...resolverIds, ...alertUserIds] } },
       select: { id: true, name: true, email: true, status: true },
     });
     const resolverName = new Map(resolvers.map((user) => [user.id, user.name] as const));
     const userOf = new Map(resolvers.map((user) => [user.id, user] as const));
+    const personOf = (userId: string | null) =>
+      userId
+        ? {
+            name: userOf.get(userId)?.name ?? null,
+            email: userOf.get(userId)?.email ?? null,
+            accountDeleted: userOf.get(userId)?.status === 'deleted',
+          }
+        : null;
     const details = await loadAlertDetails({ db: this.db, rows, weddingIds });
     return {
       items: rows.map((row) => ({
@@ -314,15 +322,9 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
         createdAt: row.createdAt,
         weddingId: row.weddingId,
         coupleNames: details.coupleNames(row.weddingId),
-        userId: row.userId,
+        userId: alertUserId(row),
         // A tela 19 mostra a pessoa do alerta de usuário (sugestão do Crivo no 11b).
-        user: row.userId
-          ? {
-              name: userOf.get(row.userId)?.name ?? null,
-              email: userOf.get(row.userId)?.email ?? null,
-              accountDeleted: userOf.get(row.userId)?.status === 'deleted',
-            }
-          : null,
+        user: personOf(alertUserId(row)),
         weddingBlocked: details.blocked(row.weddingId),
         entityType: row.entityType,
         entityId: row.entityId,

@@ -92,6 +92,15 @@ describe('Conta: fila do titular e exclusão pelo Admin (Conta RN17 a RN19; banc
   const queue = (cookie: string, query = '') =>
     send('get', `/v1/admin/data-subject-requests${query}`, cookie);
   const job = (now = new Date()) => worker.get(ExecuteAccountDeletions).execute({ now });
+  /** O alerta como a tela do Admin o recebe; a lista é paginada, a do mais novo primeiro. */
+  const shownAlert = async (alertId: string) => {
+    for (let page = 1; ; page++) {
+      const { body } = await send('get', `/v1/admin/alerts?page=${page}`, admin.cookie).expect(200);
+      const items = body.items as ({ id: string } & Record<string, unknown>)[];
+      const found = items.find((item) => item.id === alertId);
+      if (found || items.length === 0) return found;
+    }
+  };
   /** Só o Alert do prazo, no dia dado: o job inteiro mexeria nos pedidos de outros testes. */
   const deadlines = (now: Date) =>
     worker
@@ -265,6 +274,13 @@ describe('Conta: fila do titular e exclusão pelo Admin (Conta RN17 a RN19; banc
         entityType: 'user',
         weddingId: null,
         data: { requestId: stored.id, byUserId: admin.userId },
+      });
+      // 486(4): a tela mostra quem abriu.
+      const byName = (await db.user.findUniqueOrThrow({ where: { id: admin.userId } })).name;
+      expect(byName).not.toBeNull();
+      expect(await shownAlert(alert.id)).toMatchObject({
+        userId: ana.userId,
+        data: { byName },
       });
       const log = await db.applicationLog.findFirstOrThrow({
         where: { action: 'user.deletion_requested', entityId: ana.userId },
@@ -513,6 +529,21 @@ describe('Conta: fila do titular e exclusão pelo Admin (Conta RN17 a RN19; banc
         entityType: 'account_deletion_request',
         weddingId: null,
         data: { respondBy: plusDays(15), userId: open.userId },
+      });
+      // 486(4): a pessoa do pedido; a conta já excluída sai como conta excluída.
+      const person = await db.user.findUniqueOrThrow({ where: { id: open.userId } });
+      expect(await shownAlert(alert.id)).toMatchObject({
+        userId: open.userId,
+        user: { name: person.name, email: person.email, accountDeleted: false },
+      });
+      await owner.query(
+        `UPDATE users SET status = 'deleted', deleted_at = now(), email = NULL, name = NULL
+         WHERE id = $1`,
+        [open.userId],
+      );
+      expect(await shownAlert(alert.id)).toMatchObject({
+        userId: open.userId,
+        user: { name: null, email: null, accountDeleted: true },
       });
       await deadlines(new Date(Date.now() + 15 * DAY));
       expect(await alertsOf('data_subject_deadline', openId)).toHaveLength(1);
@@ -782,6 +813,14 @@ describe('Conta: fila do titular e exclusão pelo Admin (Conta RN17 a RN19; banc
           .map((candidate) => candidate.userId)
           .sort(),
       ).toEqual(people.map((person) => person.userId).sort());
+      // 486(3): cada opção com nome e e-mail.
+      const emails = await db.user.findMany({
+        where: { id: { in: people.map((person) => person.userId) } },
+        select: { id: true, name: true, email: true },
+      });
+      expect(preview.body.successorCandidates).toEqual(
+        expect.arrayContaining(emails.map(({ id, name, email }) => ({ userId: id, name, email }))),
+      );
       const lia = await signedInUser({ app });
       const empty = await send('get', '/v1/me/deletion-preview', lia.cookie).expect(200);
       expect(empty.body.successorCandidates).toEqual([]);
@@ -806,13 +845,13 @@ describe('Conta: fila do titular e exclusão pelo Admin (Conta RN17 a RN19; banc
       expect(
         await waitForInbox({
           to: bia.email,
-          subject: `Você agora é dona da assessoria ${org.name} no Kore`,
+          subject: `Você agora responde pela assessoria ${org.name} no Kore`,
         }),
       ).toHaveLength(1);
       expect(
         await waitForInbox({
           to: carla.email,
-          subject: 'Bia agora está à frente da assessoria no Kore',
+          subject: 'Bia agora responde pela assessoria no Kore',
         }),
       ).toHaveLength(1);
       expect(
@@ -838,6 +877,11 @@ describe('Conta: fila do titular e exclusão pelo Admin (Conta RN17 a RN19; banc
         status: 'open',
         entityType: 'organization',
         data: { memberCount: 2 },
+      });
+      // 486(4): o nome da assessoria, que a coluna mostra.
+      expect(await shownAlert(alert.id)).toMatchObject({
+        userId: null,
+        data: { memberCount: 2, organizationName: semSucessora.org.name },
       });
       await job();
       expect(await alertsOf('organization_without_owner', semSucessora.org.id)).toHaveLength(1);
