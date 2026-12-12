@@ -73,7 +73,7 @@ export class SyncPayout {
       if (!payout) return 'not_found';
       if (payout.status !== 'processing') return 'unchanged';
       if (transfer.status === 'paid') {
-        // O destinatário antes do pago: o repasse de encerramento apaga o e-mail guardado.
+        // O destinatário antes do pago: o pago pode apagar o e-mail guardado de quem já saiu.
         // Sem e-mail (a conta em lápide, sem o guardado), o aviso não sai, e o pago fica:
         // o Pix já saiu, e nada daqui desfaz o repasse (Conta RN15; Crivo, C3).
         const recipient = await this.ledger.recipient({ userId: payout.referrerUserId });

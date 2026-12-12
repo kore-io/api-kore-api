@@ -644,9 +644,41 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       expect(await inbox({ to: person.email, subject: 'Repasse pago' })).toHaveLength(0);
     });
 
+    it('499(3) - sem outro saldo, a rotina não apaga o endereço com o repasse aberto; o pago apaga', async () => {
+      const person = await leavingWithPayout({ processing: true });
+      expect(await stateOf(person.referrerId)).toMatchObject({ state: 'empty', balance: 0 });
+
+      await run(person.referrerId);
+      expect(await keptEmail(person.referrerId)).not.toBeNull();
+
+      await pixPaid(person.payout.externalRef);
+      expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+      expect(await keptEmail(person.referrerId)).toBeNull();
+    });
+
+    it('499(3) - com saldo negativo e o repasse aberto, a baixa do saldo também não apaga o endereço', async () => {
+      const person = await leavingWithPayout({ processing: true });
+      await db.commissionAdjustment.create({
+        data: { referrerId: person.referrerId, amountCents: -2000, reason: 'manual' },
+      });
+
+      expect(await run(person.referrerId)).toMatchObject({ writtenOff: 1 });
+      expect(await keptEmail(person.referrerId)).not.toBeNull();
+    });
+
+    it('499(3) - pago com outra comissão ainda a liberar, o endereço continua para o encerramento', async () => {
+      const person = await leavingWithPayout({ processing: true, later: [3100] });
+
+      await pixPaid(person.payout.externalRef);
+      expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+      await run(person.referrerId);
+      expect(await keptEmail(person.referrerId)).not.toBeNull();
+    });
+
     it('499(2) - recusado, o saldo volta, nenhum e-mail sai, e o encerramento criado em seguida é pago com o e-mail 12', async () => {
       const person = await leavingWithPayout({ processing: false });
 
+      await run(person.referrerId);
       await app.get(RejectPayout).execute({
         payoutId: person.payout.id,
         adminUserId: (await staffAdmin()).userId,
@@ -657,6 +689,8 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       await settle();
       expect(await inbox({ to: person.email, subject: 'Repasse recusado' })).toHaveLength(0);
       expect(await stateOf(person.referrerId)).toMatchObject({ state: 'ready', balance: 6000 });
+
+      expect(await keptEmail(person.referrerId)).not.toBeNull();
 
       expect(await run(person.referrerId)).toMatchObject({ created: 1 });
       const closing = await db.payout.findFirstOrThrow({

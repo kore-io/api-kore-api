@@ -79,8 +79,6 @@ export interface PayoutLedger {
     /** O acesso já saiu (a exclusão da conta passou dos 7 dias), com ou sem a lápide. */
     accountClosed: boolean;
   }>;
-  /** O repasse de encerramento pago: o e-mail cifrado do indicador deixa de ser guardado. */
-  clearClosingEmail(input: { payoutId: string }): Promise<void>;
 }
 
 export const PAYOUT_LEDGER = Symbol('PayoutLedger');
