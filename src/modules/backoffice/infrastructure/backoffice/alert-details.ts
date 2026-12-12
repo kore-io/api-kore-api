@@ -29,6 +29,17 @@ const otherWeddingIdOf = (row: AlertRow): string | null =>
     : null;
 
 /**
+ * A pessoa do alerta. O do prazo do titular é do pedido, e guarda a pessoa no
+ * `data` (a função que o abre não preenche `user_id`).
+ */
+export const alertUserId = (row: {
+  type: string;
+  userId: string | null;
+  data: unknown;
+}): string | null =>
+  row.userId ?? (row.type === 'data_subject_deadline' ? uuid(record(row.data).userId) : null);
+
+/**
  * O que a tela dos alertas mostra e o alerta não grava (decisão 415(8)): os
  * nomes, o valor do repasse, o código do pagamento e o bloqueio do casamento,
  * lidos pelos ids na hora, em poucas leituras pela página inteira. Nada disso
@@ -94,11 +105,15 @@ export async function loadAlertDetails({
   };
   const staffIdOf = (row: AlertRow): string | null => {
     if (row.type === 'manual_adjustment') return uuid(record(row.data).adminUserId);
-    if (row.type === 'access_email_changed' || row.type === 'access_email_unlocked')
+    if (
+      row.type === 'access_email_changed' ||
+      row.type === 'access_email_unlocked' ||
+      row.type === 'data_subject_request_by_admin'
+    )
       return uuid(record(row.data).byUserId);
     return null;
   };
-  const [referrers, staff] = await Promise.all([
+  const [referrers, staff, organizations] = await Promise.all([
     db.referrer.findMany({
       where: { id: { in: ids(rows.map(referrerIdOf)) } },
       select: {
@@ -111,7 +126,14 @@ export async function loadAlertDetails({
       where: { id: { in: ids(rows.map(staffIdOf)) } },
       select: { id: true, name: true },
     }),
+    db.organization.findMany({
+      where: { id: { in: entityIds('organization_without_owner', 'organization') } },
+      select: { id: true, name: true },
+    }),
   ]);
+  const organizationName = new Map(
+    organizations.map((organization) => [organization.id, organization.name]),
+  );
   const referrerName = new Map(
     referrers.map((referrer) => [referrer.id, referrer.planner?.creditName ?? referrer.user.name]),
   );
@@ -144,7 +166,13 @@ export async function loadAlertDetails({
           };
         case 'access_email_changed':
         case 'access_email_unlocked':
+        case 'data_subject_request_by_admin':
           return { ...record(row.data), byName: nameOfStaff(row) };
+        case 'organization_without_owner':
+          return {
+            ...record(row.data),
+            organizationName: organizationName.get(row.entityId) ?? null,
+          };
         case 'referrer_possible_return':
         case 'closing_adjustment_written_off':
         case 'closing_payout_check':

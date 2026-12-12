@@ -73,6 +73,8 @@ export class AccountDeletionPayoutResponse {
 export class AccountDeletionSuccessorCandidateResponse {
   @ApiProperty({ format: 'uuid' }) userId: string;
   @ApiProperty({ type: String, nullable: true }) name: string | null;
+  /** Separa pessoas de mesmo nome ou sem nome (decisão 486(3)). */
+  email: string;
 }
 
 /** A prévia da exclusão (Conta RN08): o que sai, o que fica e o que adia o resto. */

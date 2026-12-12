@@ -37792,11 +37792,16 @@
           "name": {
             "type": "string",
             "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "description": "Separa pessoas de mesmo nome ou sem nome (decisão 486(3))."
           }
         },
         "required": [
           "userId",
-          "name"
+          "name",
+          "email"
         ]
       },
       "AccountDeletionPreviewResponse": {
@@ -41883,7 +41888,7 @@
           },
           "user": {
             "nullable": true,
-            "description": "A pessoa do alerta de usuário.",
+            "description": "A pessoa do alerta de usuário; no `data_subject_deadline`, a do pedido.",
             "type": "object",
             "allOf": [
               {
@@ -41893,7 +41898,7 @@
           },
           "data": {
             "type": "object",
-            "description": "O detalhe do tipo; o app monta o texto (RN12). Resolvidos na leitura\n(decisão 415(8)), nulos quando não há de onde ler: `payout_failed`\n`amountCents` e `referrerName`; `manual_adjustment` `referrerName` e\n`adminName`; `pix_key_churn` `referrerId` e `referrerName` (o indicador que\ntrocou a chave; decisão 441(1)); `access_email_changed` e `access_email_unlocked` `byName`;\n`webhook_failure` `shortCode` (número); `pix_key_shared` com `source`\n`wedding` `otherCoupleNames`, o outro casal (decisão 437(4); nulo no\ncasamento expurgado ou que não existe; com `source` `referrer`, sem o campo).",
+            "description": "O detalhe do tipo; o app monta o texto (RN12). Resolvidos na leitura\n(decisão 415(8)), nulos quando não há de onde ler: `payout_failed`\n`amountCents` e `referrerName`; `manual_adjustment` `referrerName` e\n`adminName`; `pix_key_churn` `referrerId` e `referrerName` (o indicador que\ntrocou a chave; decisão 441(1)); `access_email_changed`, `access_email_unlocked` e\n`data_subject_request_by_admin` `byName` (quem da equipe agiu);\n`organization_without_owner` `organizationName` (decisão 486);\n`webhook_failure` `shortCode` (número); `pix_key_shared` com `source`\n`wedding` `otherCoupleNames`, o outro casal (decisão 437(4); nulo no\ncasamento expurgado ou que não existe; com `source` `referrer`, sem o campo).",
             "nullable": true
           },
           "resolvedAt": {
