@@ -358,6 +358,19 @@ describe('Conta: trocar o e-mail (Conta RN01 a RN07; banco real)', () => {
         expect(await contactOf(weddingId)).toBe(ana.email);
       });
 
+      it('o endereço cancelado que hoje é o login da outra pessoa dona fica: é dela', async () => {
+        const { ana, marcos, weddingId } = await couple();
+        const { email, token } = await change(ana.cookie, ana.email);
+        // O Admin trocou o de Ana de novo, o endereço ficou livre e Marcos passou a usá-lo.
+        await db.user.update({ where: { id: ana.userId }, data: { email: newAddress() } });
+        await db.user.update({ where: { id: marcos.userId }, data: { email } });
+
+        await cancel(token).expect(200);
+
+        expect(await contactOf(weddingId)).toBe(email);
+        expect(await repointed(weddingId)).toEqual([]);
+      });
+
       it('o que está em outro endereço, ou num casamento de que ela não é dona, não muda', async () => {
         const { ana, marcos, weddingId } = await couple();
         const { weddingId: othersId } = await seedWedding({

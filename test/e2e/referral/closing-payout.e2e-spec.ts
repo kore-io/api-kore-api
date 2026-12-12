@@ -510,6 +510,22 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       expect(await stalledOf(person.referrerId)).toHaveLength(2);
     });
 
+    it('a data do bloqueio não anda quando a comissão já bloqueada é regravada; desbloquear a limpa', async () => {
+      const person = await juliana();
+      const { id } = person.commissions[0];
+      const write = async (status: 'blocked' | 'pending') =>
+        (
+          await db.commission.update({
+            where: { id },
+            data: { status, blockReason: status === 'blocked' ? 'admin' : null },
+          })
+        ).blockedAt;
+      const blockedAt = await write('blocked');
+      expect(blockedAt).not.toBeNull();
+      expect(await write('blocked')).toEqual(blockedAt);
+      expect(await write('pending')).toBeNull();
+    });
+
     it('a comissão só aguardando a liberação, ou a bloqueada de uma conta ativa, não abre', async () => {
       const waiting = await juliana();
       await db.commission.updateMany({
