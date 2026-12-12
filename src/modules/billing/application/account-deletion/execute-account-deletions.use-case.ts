@@ -104,6 +104,7 @@ export class ExecuteAccountDeletions {
             to: target.email,
             firstName: target.firstName,
             accessEndsOn: target.accessEndsOn,
+            blocked: target.blocked,
           },
           now,
         }),

@@ -13,15 +13,19 @@ import type {
   AccountDeletionRequestedNotice,
   OrganizationOwnerChangedNotice,
 } from '@/modules/billing/application/ports/account-deletion-mailer.port';
+import type { AccountDeletionHoldKind } from '@/modules/billing/application/ports/account-deletion-preview.reader.port';
 import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { formatDay, formatShortDay } from './billing.email';
 
-/** Os e-mails do pedido de exclusão da conta (Conta RN09; Voz & Microcopy). */
+/** Os e-mails do pedido de exclusão da conta (Conta RN09 e RN19; Voz & Microcopy). */
 
-const paragraph = (text: string): EmailBlock => ({ kind: 'paragraph', text });
+/** "18 de dez." no fim da frase: o ponto da abreviação já a encerra. */
+const oneStop = (text: string) => text.replace(/\.\.(?=\s|$)/g, '.');
+const paragraph = (text: string): EmailBlock => ({ kind: 'paragraph', text: oneStop(text) });
 const FOOTER =
   'Você recebeu este e-mail porque o pedido de exclusão de uma conta do Kore envolve você.';
 
+const WEDDING_FOOTER = 'Você recebeu este e-mail porque faz parte deste casamento no Kore.';
 const PRIVACY_LINE = 'Dúvidas sobre seus dados? Escreva para privacidade@kore.com.br.';
 const OWN_ACCOUNT_FOOTER =
   'Você recebeu este e-mail porque a exclusão da sua conta no Kore foi pedida.';
@@ -60,72 +64,154 @@ function message({
   return { to, subject, text, html: renderEmailHtml({ preheader, blocks, footer, closing }) };
 }
 
-const list = (names: string[]) => names.join(', ');
-
 /** Conta sem nome: "Olá!", e nunca "Olá, ." (decisão 488). */
 const greeting = (firstName: string): EmailBlock =>
   paragraph(firstName ? `Olá, ${firstName}.` : 'Olá!');
 
-/** À pessoa que pediu: o que sai, quando, e onde desistir. */
+/** Quem está bloqueado não entra para cancelar: desiste por escrito (decisão 492(2)). */
+const withdrawByEmail = (day: string): EmailBlock =>
+  paragraph(`Para desistir, escreva para privacidade@kore.com.br até ${day}.`);
+const NOT_REQUESTED_LINE =
+  'Se você não fez esse pedido, escreva agora para privacidade@kore.com.br.';
+
+/** O nome de cada trava na frase (Voz, E4: os mesmos da fila de Pedidos do titular). */
+const HOLD_NAME: Record<AccountDeletionHoldKind, string> = {
+  refund_window: 'o prazo de desistência',
+  refund_in_progress: 'o reembolso',
+  dispute: 'a contestação',
+  wedding_blocked: 'o fim do bloqueio',
+  payout_processing: 'o repasse',
+};
+
+/**
+ * À pessoa da conta: a resposta por escrito da RN19, com o que sai, o que fica, por qual
+ * trava e até quando (Voz, E-mail 7; decisão 491(1)).
+ */
 export function accountDeletionRequestedEmail({
   notice,
   url,
+  now,
 }: {
   notice: AccountDeletionRequestedNotice;
   url: string;
+  now: Date;
 }): EmailMessage {
-  const day = formatDay(notice.accessEndsOn);
+  const phrase = (day: string) => phraseDay({ day, now });
+  const day = phrase(notice.accessEndsOn);
+  const opening = notice.openedByAdmin
+    ? 'Registramos o seu pedido para excluir a conta do Kore.'
+    : 'Sua conta do Kore será excluída.';
   return message({
     to: notice.to,
-    subject: 'Sua conta no Kore será excluída em 7 dias',
-    preheader: `Até ${formatShortDay(notice.accessEndsOn)}, dá para desistir.`,
+    subject: 'Recebemos o pedido para excluir sua conta',
+    preheader: 'Você tem 7 dias para desistir.',
+    footer: OWN_ACCOUNT_FOOTER,
     blocks: [
       greeting(notice.firstName),
-      paragraph(`Recebemos seu pedido para excluir a conta. O acesso sai em ${day}.`),
-      ...(notice.deletedWeddings.length
-        ? [
+      paragraph(`${opening} Você perde o acesso em ${day}.`),
+      paragraph('O que sai:'),
+      ...notice.deletedWeddings.map(({ couple, deletionDate }) =>
+        paragraph(`O casamento de ${couple}, em ${phrase(deletionDate)}.`),
+      ),
+      paragraph(`Sua conta, em ${day}.`),
+      paragraph(
+        'O que fica, por quanto tempo: os registros que a lei manda guardar, como pagamentos, pelo prazo legal.',
+      ),
+      ...notice.holds.map(({ kind, until }) =>
+        paragraph(
+          `Parte da exclusão espera ${HOLD_NAME[kind]}, até ${until ? phrase(until) : 'terminar'}.`,
+        ),
+      ),
+      ...notice.keptWeddings.map(({ couple }) =>
+        paragraph(`O casamento de ${couple} continua com a outra pessoa.`),
+      ),
+      ...(notice.blocked
+        ? [withdrawByEmail(day)]
+        : [
             paragraph(
-              `O casamento ${list(notice.deletedWeddings)} sai do ar agora e será apagado junto.`,
+              `Para desistir, entre no Kore até ${day} e use Cancelar a exclusão. Só entrar não cancela.`,
             ),
-          ]
-        : []),
-      paragraph('Se mudar de ideia, cancele a exclusão até lá. Entrar de novo não cancela.'),
-      { kind: 'button', text: 'Cancelar a exclusão', href: url },
-      paragraph('Se não foi você, cancele agora e escreva para suporte@kore.com.br.'),
+            { kind: 'button', text: 'Abrir o Kore', href: url } satisfies EmailBlock,
+          ]),
+      paragraph(
+        notice.openedByAdmin || notice.blocked
+          ? NOT_REQUESTED_LINE
+          : 'Se não foi você, entre no Kore, cancele a exclusão e escreva para suporte@kore.com.br.',
+      ),
     ],
   });
 }
 
-/** Aos outros donos: quem pediu, e o que acontece com o casamento que têm em comum. */
+/**
+ * Ao outro dono (Voz, E-mails 11a e 11b; decisão 491(2)): o casamento que fica com ele, ou o
+ * que agora sai junto, porque ele também tinha pedido.
+ */
 export function accountDeletionOtherOwnerEmail({
   notice,
   url,
+  now,
 }: {
   notice: AccountDeletionOtherOwnerNotice;
   url: string;
+  now: Date;
 }): EmailMessage {
-  const day = formatDay(notice.accessEndsOn);
-  const requester = notice.requesterFirstName || 'A outra pessoa do casal';
+  const day = phraseDay({ day: notice.accessEndsOn, now });
+  const name = notice.requesterFirstName;
+  const requester = name || 'A outra pessoa do casal';
+  const open: EmailBlock = { kind: 'button', text: 'Abrir o Kore', href: url };
+  const base = { to: notice.to, footer: WEDDING_FOOTER };
+  if (notice.outcome === 'deleted')
+    return message({
+      ...base,
+      subject: 'Agora o casamento também será excluído',
+      preheader: 'As duas pessoas do casal pediram a exclusão.',
+      blocks: [
+        greeting(notice.firstName),
+        paragraph(
+          `${requester} também pediu para excluir a conta. Com isso, o casamento de vocês será excluído em ${day}, e o site saiu do ar.`,
+        ),
+        ...(notice.withdrawInWritingBy
+          ? [
+              paragraph(
+                `Para desistir da sua exclusão e manter o casamento, escreva para privacidade@kore.com.br até ${phraseDay({ day: notice.withdrawInWritingBy, now })}.`,
+              ),
+            ]
+          : [paragraph('Se você cancelar a sua exclusão, o casamento continua.'), open]),
+      ],
+    });
+  const subject = `${requester} pediu para excluir a conta`;
+  // O casamento já ia sair pela exclusão do próprio casal: não fica com ninguém (492(1)).
+  if (notice.outcome === 'already_leaving')
+    return message({
+      ...base,
+      subject,
+      preheader: oneStop(`O acesso sai em ${day}.`),
+      blocks: [
+        greeting(notice.firstName),
+        paragraph(`${requester} pediu para excluir a conta no Kore. O acesso sai em ${day}.`),
+        open,
+      ],
+    });
   return message({
-    to: notice.to,
-    subject: `${requester} pediu para excluir a conta no Kore`,
-    preheader: `O acesso sai em ${formatShortDay(notice.accessEndsOn)}.`,
+    ...base,
+    subject,
+    preheader: 'O casamento continua com você.',
     blocks: [
       greeting(notice.firstName),
-      paragraph(`${requester} pediu para excluir a conta no Kore. O acesso sai em ${day}.`),
-      ...(notice.deletedWeddings.length
-        ? [
-            paragraph(
-              `Como você também pediu a exclusão, o casamento ${list(notice.deletedWeddings)} agora sai do ar e será apagado junto, em ${day}. Para manter o casamento, cancele a sua exclusão.`,
-            ),
-          ]
-        : []),
-      ...(notice.keptWeddings.length
-        ? [paragraph(`O casamento ${list(notice.keptWeddings)} continua com você.`)]
-        : []),
-      ...(notice.deletedWeddings.length
-        ? [{ kind: 'button', text: 'Cancelar a exclusão', href: url } satisfies EmailBlock]
-        : []),
+      paragraph(
+        `${requester} pediu para excluir a conta no Kore e sai do casamento de vocês em ${day}.`,
+      ),
+      paragraph(
+        `O casamento, o site e a lista continuam com você. ${
+          name
+            ? `O nome de ${name} continua no site até você mudar.`
+            : 'Os nomes do casal continuam no site até você mudar.'
+        }`,
+      ),
+      paragraph(
+        `Confira também a chave Pix: um pedido feito por ${name || 'essa pessoa'} e ainda não concluído é cancelado.`,
+      ),
+      open,
     ],
   });
 }
@@ -140,6 +226,7 @@ export function accountDeletionEveEmail({
   url: string;
   now: Date;
 }): EmailMessage {
+  const day = phraseDay({ day: notice.accessEndsOn, now });
   return message({
     to: notice.to,
     subject: 'Amanhã você perde o acesso ao Kore',
@@ -147,12 +234,16 @@ export function accountDeletionEveEmail({
     footer: OWN_ACCOUNT_FOOTER,
     blocks: [
       greeting(notice.firstName),
-      paragraph(
-        `Sua conta será excluída, e amanhã, ${phraseDay({ day: notice.accessEndsOn, now })}, você perde o acesso.`,
-      ),
-      paragraph('Para manter a conta, cancele a exclusão hoje. Só entrar no Kore não cancela.'),
-      { kind: 'button', text: 'Cancelar a exclusão', href: url },
-      paragraph('Se não foi você, cancele agora e escreva para suporte@kore.com.br.'),
+      paragraph(`Sua conta será excluída, e amanhã, ${day}, você perde o acesso.`),
+      ...(notice.blocked
+        ? [withdrawByEmail(day), paragraph(NOT_REQUESTED_LINE)]
+        : [
+            paragraph(
+              'Para manter a conta, cancele a exclusão hoje. Só entrar no Kore não cancela.',
+            ),
+            { kind: 'button', text: 'Cancelar a exclusão', href: url } satisfies EmailBlock,
+            paragraph('Se não foi você, cancele agora e escreva para suporte@kore.com.br.'),
+          ]),
     ],
   });
 }
@@ -223,7 +314,7 @@ export function accountDeletionContactMovedEmail({
     to: notice.to,
     subject: 'Seu e-mail agora é o contato do casamento',
     preheader: 'A outra pessoa do casal excluiu a conta.',
-    footer: 'Você recebeu este e-mail porque faz parte deste casamento no Kore.',
+    footer: WEDDING_FOOTER,
     blocks: [
       greeting(notice.firstName),
       paragraph(

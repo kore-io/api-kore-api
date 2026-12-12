@@ -14,16 +14,23 @@ export const HOLD_PRIORITY: readonly AccountDeletionHoldKind[] = [
   'payout_processing',
 ];
 
-export function strongestHold<T extends { kind: AccountDeletionHoldKind; until: Date | null }>(
-  holds: readonly T[],
-): { kind: AccountDeletionHoldKind; until: Date | null } | null {
-  for (const kind of HOLD_PRIORITY) {
+interface Hold {
+  kind: AccountDeletionHoldKind;
+  until: Date | null;
+}
+
+/** Uma trava por tipo, na ordem de `HOLD_PRIORITY`. */
+export function holdsByKind(holds: readonly Hold[]): Hold[] {
+  return HOLD_PRIORITY.flatMap((kind) => {
     const same = holds.filter((hold) => hold.kind === kind);
-    if (same.length === 0) continue;
+    if (same.length === 0) return [];
     // Com datas, a mais distante: a lápide só sai quando a última passar.
     const dated = same.flatMap((hold) => (hold.until ? [hold.until] : []));
     const until = dated.length === same.length ? new Date(Math.max(...dated.map(Number))) : null;
-    return { kind, until };
-  }
-  return null;
+    return [{ kind, until }];
+  });
+}
+
+export function strongestHold(holds: readonly Hold[]): Hold | null {
+  return holdsByKind(holds)[0] ?? null;
 }

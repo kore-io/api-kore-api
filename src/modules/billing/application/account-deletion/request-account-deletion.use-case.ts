@@ -18,6 +18,7 @@ import { requireRecentSession } from '@/modules/access/domain/sessions/recent-se
 import {
   ACCOUNT_DELETION_MAILER,
   type AccountDeletionMailer,
+  type OtherOwnerWeddingOutcome,
 } from '@/modules/billing/application/ports/account-deletion-mailer.port';
 import {
   ACCOUNT_DELETION_STORE,
@@ -27,6 +28,8 @@ import {
   REFUND_QUEUE,
   type RefundQueue,
 } from '@/modules/billing/application/ports/refund-queue.port';
+import { holdsByKind } from '@/modules/billing/domain/account-deletion/hold-priority';
+import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { DropPixKeyBySystem } from '@/modules/gifts/application/pix-key/drop-pix-key-by-system.use-case';
 
 /**
@@ -157,20 +160,29 @@ export class RequestAccountDeletion {
         this.queue.enqueueCancel({ paymentId, reason: 'wedding_deletion' }),
       );
 
-    const others = new Map<string, typeof requested.otherOwners>();
-    for (const owner of requested.otherOwners)
-      others.set(owner.userId, [...(others.get(owner.userId) ?? []), owner]);
-    const weddingIds = [
-      ...new Set([
-        ...requested.weddingIds,
-        ...requested.otherOwners.map((owner) => owner.weddingId),
-      ]),
-    ];
-    const names = await this.store.weddingNames({ weddingIds });
-    const nameOf = (weddingId: string) => names.get(weddingId) ?? '';
+    // Lidos depois da marca: o que o pedido marcou sai na data da conta, o que o casal já
+    // tinha posto em exclusão sai na data dele, e o resto fica com o outro dono (492(1)).
+    const weddings = await this.store.requesterWeddings({
+      userId,
+      markedWeddingIds: requested.weddingIds,
+    });
+    const leaving = new Set(
+      weddings.filter((wedding) => wedding.deletionDate).map((wedding) => wedding.weddingId),
+    );
+    const others = new Map<string, Set<OtherOwnerWeddingOutcome>>();
+    for (const owner of requested.otherOwners) {
+      // Só o dono que já tinha pedido vê o casamento sair junto com esta conta (D9).
+      const outcome = owner.marked
+        ? 'deleted'
+        : leaving.has(owner.weddingId)
+          ? 'already_leaving'
+          : 'kept';
+      others.set(owner.userId, (others.get(owner.userId) ?? new Set()).add(outcome));
+    }
     const people = await this.store.users({ userIds: [userId, ...others.keys()] });
     const person = people.find((user) => user.userId === userId);
     const requesterFirstName = person?.firstName ?? '';
+    const holds = await this.store.holds({ requestId: requested.requestId, now });
 
     // O "pedido recebido" é a resposta do prazo de 15 dias: só conta com o e-mail aceito pelo
     // servidor de envio (RN19; L2), então leva a etiqueta que o worker lê quando ele sai.
@@ -181,31 +193,41 @@ export class RequestAccountDeletion {
           to: email,
           firstName: requesterFirstName,
           accessEndsOn: requested.accessEndsOn,
-          deletedWeddings: requested.weddingIds.map(nameOf),
+          openedByAdmin: origin === 'admin',
+          blocked: person?.blocked ?? false,
+          deletedWeddings: weddings.flatMap(({ couple, deletionDate }) =>
+            deletionDate ? [{ couple, deletionDate }] : [],
+          ),
+          keptWeddings: weddings
+            .filter((wedding) => !wedding.deletionDate)
+            .map(({ couple }) => ({ couple })),
+          holds: holdsByKind(holds).map(({ kind, until }) => ({
+            kind,
+            until: until && localDate({ at: until, timezone: DEFAULT_TIMEZONE }),
+          })),
         },
+        now,
       }),
     );
-    for (const [otherId, links] of others) {
+    for (const [otherId, outcomes] of others) {
       const other = people.find((user) => user.userId === otherId);
       if (!other) continue;
-      this.transaction.schedule(() =>
-        this.mailer.otherOwner({
-          notice: {
-            to: other.email,
-            firstName: other.firstName,
-            requesterFirstName,
-            accessEndsOn: requested.accessEndsOn,
-            // Só o dono que já tinha pedido vê o casamento sair junto: para o que
-            // não pediu, o casamento fica com ele.
-            deletedWeddings: links
-              .filter((link) => link.marked && link.requested)
-              .map((link) => nameOf(link.weddingId)),
-            keptWeddings: links
-              .filter((link) => !(link.marked && link.requested))
-              .map((link) => nameOf(link.weddingId)),
-          },
-        }),
-      );
+      // O aviso curto só diz que a pessoa sai: com outro casamento em comum, o 11a ou o 11b já diz.
+      if (outcomes.size > 1) outcomes.delete('already_leaving');
+      for (const outcome of outcomes)
+        this.transaction.schedule(() =>
+          this.mailer.otherOwner({
+            notice: {
+              to: other.email,
+              firstName: other.firstName,
+              requesterFirstName,
+              accessEndsOn: requested.accessEndsOn,
+              outcome,
+              withdrawInWritingBy: other.blocked ? other.accessEndsOn : null,
+            },
+            now,
+          }),
+        );
     }
     return { accessEndsAt: endsAt, requestId: requested.requestId };
   }

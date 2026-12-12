@@ -79,10 +79,13 @@ export interface AccountDeletionExecutionStore {
   /** Os pedidos cuja véspera ainda não foi avisada. */
   eveRequestIds(input: { today: string }): Promise<string[]>;
   /** Marca a véspera como avisada; nulo se outro job já marcou ou o pedido caiu. */
-  markEve(input: {
-    requestId: string;
-    now: Date;
-  }): Promise<{ email: string; firstName: string; accessEndsOn: string } | null>;
+  markEve(input: { requestId: string; now: Date }): Promise<{
+    email: string;
+    firstName: string;
+    accessEndsOn: string;
+    /** Conta bloqueada agora: não entra para cancelar (decisão 492(2)). */
+    blocked: boolean;
+  } | null>;
 
   /** Os avisos "a cerimonialista saiu", lidos antes de o Referrer ficar inativo. */
   plannerLeftNotices(input: {

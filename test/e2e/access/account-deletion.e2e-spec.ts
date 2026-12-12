@@ -14,6 +14,12 @@ import {
   type UserAccounts,
 } from '@/modules/access/application/ports/user-accounts.port';
 import { PurgeRetainedWeddings } from '@/modules/billing/application/wedding-lifecycle/purge-retained-weddings.use-case';
+import {
+  ACCOUNT_DELETION_MAILER,
+  type AccountDeletionMailer,
+} from '@/modules/billing/application/ports/account-deletion-mailer.port';
+import { phraseDay } from '@/modules/billing/infrastructure/mail/templates/account-deletion.email';
+import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
@@ -28,8 +34,9 @@ const DAY = 24 * HOUR;
 const ip = () => `198.52.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
 
 const SUBJECT = {
-  requested: 'Sua conta no Kore será excluída em 7 dias',
-  otherOwner: (name: string) => `${name} pediu para excluir a conta no Kore`,
+  requested: 'Recebemos o pedido para excluir sua conta',
+  otherOwner: (name: string) => `${name} pediu para excluir a conta`,
+  secondRequest: 'Agora o casamento também será excluído',
 };
 
 /** As rotas congeladas nos 7 dias (Conta RN09): a lista que o OpenAPI tem de repetir. */
@@ -101,6 +108,44 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
     });
   const dayOf = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null;
 
+  const phrase = (day: string) => phraseDay({ day, now: new Date() });
+
+  /** Um pagamento de hoje, com o prazo de desistir aberto. */
+  async function seedPaidPayment({ weddingId, ownerId }: { weddingId: string; ownerId: string }) {
+    const id = randomUUID();
+    await db.payment.create({
+      data: {
+        id,
+        weddingId,
+        kind: 'publication',
+        status: 'paid',
+        method: 'card',
+        installments: 1,
+        priceVersion: '2026-11',
+        periodStart: new Date('2027-01-01T00:00:00Z'),
+        periodEnd: new Date('2027-04-01T00:00:00Z'),
+        monthsCovered: 3,
+        activationListCents: 0,
+        monthlyListCents: 2900,
+        amountCents: 8700,
+        gateway: 'local',
+        externalReference: id,
+        gatewayPaymentId: `gw-${id}`,
+        gatewayChargedCents: 8700,
+        payerName: 'Ana Beatriz Moreira',
+        payerTaxIdHash: `hash-${id}`,
+        payerTaxIdHashVersion: 1,
+        payerTaxIdLast4: '4725',
+        idempotencyKey: randomUUID(),
+        requestHash: 'x',
+        createdByUserId: ownerId,
+        paidAt: new Date(),
+        appliedAt: new Date(),
+        cardLast4: '4242',
+      },
+    });
+  }
+
   /** Ana, única dona de um casamento publicado. */
   async function soleOwnerWedding() {
     const ana = await signedInUser({ app });
@@ -168,7 +213,35 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
       });
       expect(log.data).toEqual({ origin: 'self', accessEndsAt: accessEndsAt.toISOString() });
       const [mail] = await waitForInbox({ to: ana.email, subject: SUBJECT.requested });
-      expect(await messageText({ id: mail.ID })).toContain('Ana & Marcos');
+      expect(await messageText({ id: mail.ID })).toContain(
+        `O casamento de Ana e Marcos, em ${phrase(dayOf(marked.deletionScheduledFor)!)}`,
+      );
+    });
+
+    it('RN19 - o e-mail diz a trava de cada tipo, com a data de Brasília, e só as desta conta', async () => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      const other = await soleOwnerWedding();
+      await db.wedding.update({ where: { id: weddingId }, data: { blockedAt: new Date() } });
+      await seedPaidPayment({ weddingId, ownerId: ana.userId });
+      const shown = (await preview(ana.cookie).expect(200)).body.holds as {
+        kind: string;
+        until: string | null;
+      }[];
+      expect(shown.map((hold) => hold.kind).sort()).toEqual(['refund_window', 'wedding_blocked']);
+      const until = shown.find((hold) => hold.kind === 'refund_window')!.until!;
+      await ask(ana.cookie, ana.email).expect(200);
+      const [mail] = await waitForInbox({ to: ana.email, subject: SUBJECT.requested });
+      const text = await messageText({ id: mail.ID });
+      expect(text).toContain('Parte da exclusão espera o fim do bloqueio, até terminar.');
+      // 23:59 de Brasília do último dia já é o dia seguinte em UTC.
+      const lastDay = localDate({ at: new Date(until), timezone: DEFAULT_TIMEZONE });
+      expect(text).toContain(
+        `Parte da exclusão espera o prazo de desistência, até ${phrase(lastDay)}`,
+      );
+
+      await ask(other.ana.cookie, other.ana.email).expect(200);
+      const [plain] = await waitForInbox({ to: other.ana.email, subject: SUBJECT.requested });
+      expect(await messageText({ id: plain.ID })).not.toContain('Parte da exclusão espera');
     });
 
     it('RN09 - o casamento do pedido não aceita mais escrita, mas o Desistir do CDC passa', async () => {
@@ -576,14 +649,110 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
         to: marcos.email,
         subject: SUBJECT.otherOwner('Ana'),
       });
-      expect(await messageText({ id: toMarcos.ID })).toContain('continua com você');
+      expect(await messageText({ id: toMarcos.ID })).toContain(
+        'O casamento, o site e a lista continuam com você. O nome de Ana continua no site',
+      );
+      const [own] = await waitForInbox({ to: ana.email, subject: SUBJECT.requested });
+      expect(await messageText({ id: own.ID })).toContain(
+        'O casamento de Ana e Marcos continua com a outra pessoa.',
+      );
 
       await ask(marcos.cookie, marcos.email).expect(200);
       const marked = await wedding(weddingId);
       expect(marked.accountDeletionRequestId).not.toBeNull();
       expect(marked.deletionRequestedByUserId).toBe(marcos.userId);
-      const [toAna] = await waitForInbox({ to: ana.email, subject: SUBJECT.otherOwner('Marcos') });
-      expect(await messageText({ id: toAna.ID })).toContain('agora sai do ar e será apagado junto');
+      const [toAna] = await waitForInbox({ to: ana.email, subject: SUBJECT.secondRequest });
+      expect(await messageText({ id: toAna.ID })).toContain(
+        'Marcos também pediu para excluir a conta. Com isso, o casamento de vocês será excluído em',
+      );
+    });
+
+    it('492(1) - o casal já tinha posto o casamento em exclusão: o outro dono não lê que ele continua', async () => {
+      const { ana, marcos, weddingId } = await twoOwners();
+      const date = new Date(Date.now() + 3 * DAY);
+      date.setUTCHours(0, 0, 0, 0);
+      await db.wedding.update({
+        where: { id: weddingId },
+        data: { deletionScheduledFor: date, deletionRequestedByUserId: marcos.userId },
+      });
+      await ask(ana.cookie, ana.email).expect(200);
+      const [toMarcos] = await waitForInbox({
+        to: marcos.email,
+        subject: SUBJECT.otherOwner('Ana'),
+      });
+      const text = await messageText({ id: toMarcos.ID });
+      expect(text).toContain('Ana pediu para excluir a conta no Kore. O acesso sai em');
+      expect(text).not.toContain('continua');
+      // No e-mail de Ana, o casamento sai na data dele, não na da conta.
+      const [own] = await waitForInbox({ to: ana.email, subject: SUBJECT.requested });
+      const ownText = await messageText({ id: own.ID });
+      expect(ownText).toContain(`O casamento de Ana e Marcos, em ${phrase(dayOf(date)!)}`);
+      expect(ownText).not.toContain('continua com a outra pessoa');
+    });
+
+    it('491 e 492(1) - com mais de um casamento, cada um no seu lugar, e um aviso só ao outro dono', async () => {
+      const { ana, marcos, weddingId: kept } = await twoOwners();
+      const { weddingId: sole } = await seedWedding({ db, ownerId: ana.userId });
+      const { weddingId: leaving } = await seedWedding({ db, ownerId: ana.userId });
+      await db.membership.create({
+        data: { weddingId: leaving, userId: marcos.userId, role: 'owner' },
+      });
+      for (const [weddingId, displayName] of [
+        [sole, 'Davi Rocha'],
+        [leaving, 'Enzo Reis'],
+      ])
+        await db.partner.updateMany({ where: { weddingId, slot: 2 }, data: { displayName } });
+      const date = new Date(Date.now() + 3 * DAY);
+      date.setUTCHours(0, 0, 0, 0);
+      await db.wedding.update({
+        where: { id: leaving },
+        data: { deletionScheduledFor: date, deletionRequestedByUserId: ana.userId },
+      });
+
+      // Contado na chamada, e não na caixa: um segundo e-mail atrasado não escapa.
+      const otherOwner = jest.spyOn(
+        app.get<AccountDeletionMailer>(ACCOUNT_DELETION_MAILER),
+        'otherOwner',
+      );
+      try {
+        await ask(ana.cookie, ana.email).expect(200);
+        expect(otherOwner.mock.calls.map(([{ notice }]) => [notice.to, notice.outcome])).toEqual([
+          [marcos.email, 'kept'],
+        ]);
+      } finally {
+        otherOwner.mockRestore();
+      }
+      const [own] = await waitForInbox({ to: ana.email, subject: SUBJECT.requested });
+      const text = await messageText({ id: own.ID });
+      const accountDay = dayOf((await wedding(sole)).deletionScheduledFor)!;
+      expect(text).toContain(`O casamento de Ana e Davi, em ${phrase(accountDay)}`);
+      expect(text).toContain(`O casamento de Ana e Enzo, em ${phrase(dayOf(date)!)}`);
+      expect(text).toContain('O casamento de Ana e Marcos continua com a outra pessoa.');
+      expect((await wedding(kept)).deletionScheduledFor).toBeNull();
+
+      const subject = SUBJECT.otherOwner('Ana');
+      const [toMarcos] = await waitForInbox({ to: marcos.email, subject });
+      expect(await messageText({ id: toMarcos.ID })).toContain('continuam com você');
+    });
+
+    it('495 - quem pediu primeiro e está com a conta bloqueada desiste por escrito, até o fim do próprio acesso', async () => {
+      const { ana, marcos } = await twoOwners();
+      await ask(ana.cookie, ana.email).expect(200);
+      // O acesso de Ana termina antes do de Marcos.
+      const anaEnds = new Date(Date.now() + 2 * DAY).toISOString().slice(0, 10);
+      await owner.query(
+        `UPDATE account_deletion_requests SET access_ends_on = $2::date WHERE user_id = $1`,
+        [ana.userId, anaEnds],
+      );
+      await db.user.update({ where: { id: ana.userId }, data: { status: 'blocked' } });
+      await ask(marcos.cookie, marcos.email).expect(200);
+      const [mail] = await waitForInbox({ to: ana.email, subject: SUBJECT.secondRequest });
+      const text = await messageText({ id: mail.ID });
+      expect(text).toContain(
+        `Para desistir da sua exclusão e manter o casamento, escreva para privacidade@kore.com.br até ${phrase(anaEnds)}`,
+      );
+      expect(text).not.toContain('Se você cancelar');
+      expect(text).not.toContain('Abrir o Kore');
     });
 
     it('RN09 - os dois pedidos ao mesmo tempo: o casamento é marcado uma vez só', async () => {

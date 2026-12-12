@@ -23,6 +23,7 @@ import type {
   RevokedStaffAccess,
 } from '@/modules/billing/application/ports/account-deletion-execution.store.port';
 import type { AccountDeletionHoldKind } from '@/modules/billing/application/ports/account-deletion-preview.reader.port';
+import { readRequestHolds } from './request-holds';
 
 export const WEDDING_PURGED_ACTION = 'wedding.purged';
 
@@ -63,19 +64,20 @@ export class PrismaAccountDeletionExecutionStore implements AccountDeletionExecu
   }: {
     requestId: string;
     now: Date;
-  }): Promise<{ email: string; firstName: string; accessEndsOn: string } | null> {
+  }): ReturnType<AccountDeletionExecutionStore['markEve']> {
     const [{ marked }] = await this.db().$queryRaw<{ marked: boolean }[]>`
       SELECT mark_account_deletion_eve(${requestId}::uuid, ${now}::timestamptz) AS marked`;
     if (!marked) return null;
     const request = await this.db().accountDeletionRequest.findUniqueOrThrow({
       where: { id: requestId },
-      select: { accessEndsOn: true, user: { select: { email: true, name: true } } },
+      select: { accessEndsOn: true, user: { select: { email: true, name: true, status: true } } },
     });
     if (!request.user.email) return null;
     return {
       email: request.user.email,
       firstName: firstName(request.user.name),
       accessEndsOn: day(request.accessEndsOn),
+      blocked: request.user.status !== 'active',
     };
   }
 
@@ -273,18 +275,14 @@ export class PrismaAccountDeletionExecutionStore implements AccountDeletionExecu
     };
   }
 
-  async holds({
+  holds({
     requestId,
     now,
   }: {
     requestId: string;
     now: Date;
   }): Promise<AccountDeletionRequestHold[]> {
-    const rows = await this.db().$queryRaw<
-      { kind: AccountDeletionHoldKind; wedding_id: string | null; until: Date | null }[]
-    >`SELECT kind, wedding_id::text AS wedding_id, until
-      FROM account_deletion_request_holds(${requestId}::uuid, ${now}::timestamptz)`;
-    return rows.map((row) => ({ kind: row.kind, weddingId: row.wedding_id, until: row.until }));
+    return readRequestHolds({ db: this.db(), requestId, now });
   }
 
   async setHold({
