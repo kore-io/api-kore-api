@@ -139,6 +139,24 @@ describe('Backoffice: Ver como o casal (Backoffice - acesso RN08; banco real)', 
     });
   });
 
+  it('Conta RN11 - a função das contas excluídas só responde pelo casamento da sessão', async () => {
+    const { ana, weddingId } = await viewing();
+    const other = await couple();
+    await markAccountDeleted({ db, userId: ana.userId });
+    await markAccountDeleted({ db, userId: other.ana.userId });
+    const prisma = app.get(PrismaService);
+
+    for (const role of ['kore_app', 'kore_support']) {
+      const rows = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT set_config('app.wedding_id', ${weddingId}, true)`;
+        await tx.$executeRawUnsafe(`SET LOCAL ROLE ${role}`);
+        return tx.$queryRaw<{ id: string }[]>`
+          SELECT id::text AS id FROM wedding_deleted_accounts() AS id`;
+      });
+      expect(rows).toEqual([{ id: ana.userId }]);
+    }
+  });
+
   it('RN08 - começa com o motivo; o /me traz a faixa; as telas do casal leem como a colaboradora', async () => {
     const { support, weddingId, supportSessionId } = await viewing();
     const me = await http().get('/v1/me').set('Cookie', support.cookie).expect(200);

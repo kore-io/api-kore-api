@@ -22,6 +22,7 @@ import {
 import { seedReferrer } from '../support/factories/referrers';
 import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const ORIGIN = process.env.ALLOWED_ORIGINS?.split(',')[0] ?? 'http://localhost:5173';
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
@@ -156,6 +157,17 @@ describe('Backoffice: a prévia do Reembolsar (decisão 420; banco real)', () =>
     });
     return payout.id;
   }
+
+  it('Conta RN11 - a prévia marca a comissão de quem teve a conta excluída', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const juliana = await referrer('Juliana Prado');
+    const base = await published({ referrerId: juliana.id });
+    await markAccountDeleted({ db, userId: juliana.userId });
+
+    const { refundPreview } = await detail(admin.cookie, base.paymentId);
+
+    expect(refundPreview?.commissions).toMatchObject([{ referrerNameAccountDeleted: true }]);
+  });
 
   it('RN05 (decisões 420(1) e 422(5)) - a publicação: a prévia leva as extensões pagas, deixa a contestada, soma as comissões por indicador, e bate com o efeito', async () => {
     const admin = await staffUser({ app, role: 'admin' });
