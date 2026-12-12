@@ -486,6 +486,42 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
       ]);
     });
 
+    it('501(7) - a cerimonialista vê os casamentos em que colabora como os que continuam com o casal', async () => {
+      const { ana, weddingId } = await twoOwners();
+      const juliana = await signedInUser({ app, name: 'Juliana Prado' });
+      const join = (id: string, removedAt: Date | null = null) =>
+        db.membership.create({
+          data: { weddingId: id, userId: juliana.userId, role: 'collaborator', removedAt },
+        });
+      await join(weddingId);
+      // O bloqueio e o pedido de um dos donos são do casal: não travam nem aparecem para ela.
+      await db.wedding.update({ where: { id: weddingId }, data: { blockedAt: new Date() } });
+      await ask(ana.cookie, ana.email).expect(200);
+      // Fora da lista: o de que já saiu e o que o casal pôs em exclusão, que não continua.
+      await join((await soleOwnerWedding()).weddingId, new Date());
+      const leaving = await soleOwnerWedding();
+      await join(leaving.weddingId);
+      await ask(leaving.ana.cookie, leaving.ana.email).expect(200);
+
+      const { weddings, holds } = (await preview(juliana.cookie).expect(200)).body as {
+        weddings: unknown[];
+        holds: unknown[];
+      };
+
+      expect(weddings).toEqual([
+        {
+          weddingId,
+          name: 'Ana & Marcos',
+          eventDate: null,
+          outcome: 'kept',
+          ownerless: false,
+          deletionDate: null,
+          otherOwnerRequested: false,
+        },
+      ]);
+      expect(holds).toEqual([]);
+    });
+
     it('RN08 - o bloqueio do casamento aparece como trava', async () => {
       const { ana, weddingId } = await soleOwnerWedding();
       await db.wedding.update({ where: { id: weddingId }, data: { blockedAt: new Date() } });
