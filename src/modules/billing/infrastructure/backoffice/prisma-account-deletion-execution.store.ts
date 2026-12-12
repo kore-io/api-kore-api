@@ -15,6 +15,7 @@ import { pixKeyOwners } from '@/modules/gifts/infrastructure/persistence/pix-key
 import type {
   AccountDeletionExecutionStore,
   AccountDeletionRequestHold,
+  DepartedContact,
   DroppedKey,
   LeftWedding,
   LockedTombstone,
@@ -147,6 +148,30 @@ export class PrismaAccountDeletionExecutionStore implements AccountDeletionExecu
         revokedStaff: row.revoked_staff ?? [],
       };
     return { result: row.result === 'not_found' ? 'not_found' : 'not_due' };
+  }
+
+  async moveContacts({ userId }: { userId: string }): Promise<DepartedContact[]> {
+    const rows = await this.db().$queryRaw<
+      {
+        wedding_id: string;
+        left_owner: boolean;
+        to_user_id: string | null;
+        to_email: string | null;
+        to_name: string | null;
+        money_pending: boolean;
+      }[]
+    >`SELECT wedding_id::text AS wedding_id, left_owner, to_user_id::text AS to_user_id, to_email,
+             to_name, money_pending
+      FROM move_departed_contacts(${userId}::uuid)`;
+    return rows.map((row) => ({
+      weddingId: row.wedding_id,
+      movedTo:
+        row.to_user_id && row.to_email
+          ? { userId: row.to_user_id, email: row.to_email, name: row.to_name }
+          : null,
+      leftOwner: row.left_owner,
+      moneyPending: row.money_pending,
+    }));
   }
 
   async promoteSuccessors({

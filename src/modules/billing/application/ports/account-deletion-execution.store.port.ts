@@ -8,15 +8,17 @@ export interface LeftWedding {
   weddingId: string;
   membershipId: string;
   role: 'owner' | 'collaborator';
-  /**
-   * O contato do casal era o e-mail dela (484(14)): passou ao outro dono (`repointed`) ou
-   * ficou nulo por não sobrar dono (`cleared`, com o aviso de dinheiro pendente).
-   */
-  contact?: 'repointed' | 'cleared';
-  contactToUserId?: string;
-  contactToEmail?: string;
-  contactToName?: string | null;
-  moneyPending?: boolean;
+}
+
+/** O contato do casamento era um endereço de quem saiu (Conta RN12; 484(14) e 496(2)). */
+export interface DepartedContact {
+  weddingId: string;
+  /** O dono ativo que entrou primeiro, agora o contato; nulo se não sobrou dono. */
+  movedTo: { userId: string; email: string; name: string | null } | null;
+  /** Quem saiu era do casal, e não da equipe: muda o texto do e-mail. */
+  leftOwner: boolean;
+  /** Pix, reembolso ou contestação em aberto. */
+  moneyPending: boolean;
 }
 
 /** O pedido de chave Pix que a pessoa fez e caiu com a saída dela (Chave Pix RN11). */
@@ -93,6 +95,11 @@ export interface AccountDeletionExecutionStore {
     now: Date;
   }): Promise<{ weddingId: string; notices: PlannerLeftNotice[] }[]>;
   removeAccess(input: { requestId: string; now: Date; today: string }): Promise<RemovedAccess>;
+  /**
+   * O contato dos casamentos de que a pessoa participou, quando é um endereço dela: passa a um
+   * dono ou fica nulo. Depois de `removeAccess` ou `lockTombstone`, que travam os casamentos.
+   */
+  moveContacts(input: { userId: string }): Promise<DepartedContact[]>;
   /**
    * A assessoria cuja dona saiu: quem ela indicou, se ainda é membro ativo, vira dona; sem
    * indicação, abre o Alert ao Admin. Logo depois do acesso sair, com o mesmo `now`.

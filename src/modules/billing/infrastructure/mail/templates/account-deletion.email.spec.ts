@@ -70,7 +70,9 @@ const to = 'marcos@kore.local';
 
 describe('o contato do casamento e a saudação sem nome (decisão 488)', () => {
   it('Conta RN12 e decisão 488 - o contato do casamento passou a quem ficou', () => {
-    const message = accountDeletionContactMovedEmail({ notice: { to, firstName: 'Marcos' } });
+    const message = accountDeletionContactMovedEmail({
+      notice: { to, firstName: 'Marcos', leftOwner: true },
+    });
 
     expect(message.subject).toBe('Seu e-mail agora é o contato do casamento');
     expect(message.text).toBe(
@@ -85,8 +87,30 @@ describe('o contato do casamento e a saudação sem nome (decisão 488)', () => 
     expect(message.html).toContain('A outra pessoa do casal excluiu a conta.');
   });
 
+  it('Conta RN12 e decisão 496(2) - quem saiu não era do casal: mesmo assunto, outro começo', () => {
+    const message = accountDeletionContactMovedEmail({
+      notice: { to, firstName: 'Marcos', leftOwner: false },
+    });
+
+    expect(message.subject).toBe('Seu e-mail agora é o contato do casamento');
+    expect(message.text).toBe(
+      [
+        'Olá, Marcos.',
+        'O e-mail de contato do site era de uma pessoa que excluiu a conta no Kore. Por isso, o contato agora é o seu e-mail de login.',
+        'Ele aparece no rodapé do site para quem entra pelo link do convite. Para trocar, abra Site › Editor › Dados básicos.',
+        'Dúvidas? Escreva para suporte@kore.com.br.',
+        'Você recebeu este e-mail porque faz parte deste casamento no Kore.',
+      ].join('\n\n'),
+    );
+    expect(message.html).toContain('Quem era o contato excluiu a conta no Kore.');
+    expect(message.html).not.toContain('A outra pessoa do casal');
+  });
+
   it.each([
-    ['contato do casamento', accountDeletionContactMovedEmail({ notice: { to, firstName: '' } })],
+    [
+      'contato do casamento',
+      accountDeletionContactMovedEmail({ notice: { to, firstName: '', leftOwner: true } }),
+    ],
     ['conta excluída', accountDeletionCompletedEmail({ notice: { to, firstName: '' } })],
     [
       'responsável da assessoria',

@@ -174,35 +174,7 @@ export class ExecuteAccountDeletions {
           data: { membershipId: left.membershipId, role: left.role, reason: 'account_deleted' },
           now,
         });
-      // O contato do casamento (484(14)): passou ao outro dono, que é avisado; sem dono,
-      // fica nulo e, havendo Pix ou reembolso pendente, o Admin é avisado.
-      for (const left of removed.leftWeddings) {
-        if (left.contact === 'repointed' && left.contactToEmail) {
-          const to = left.contactToEmail;
-          const firstName = (left.contactToName ?? '').trim().split(/\s+/)[0] ?? '';
-          await this.store.log({
-            action: 'wedding.contact_repointed',
-            weddingId: left.weddingId,
-            entityType: 'wedding',
-            entityId: left.weddingId,
-            data: { toUserId: left.contactToUserId ?? null },
-            now,
-          });
-          this.transaction.schedule(() => this.mailer.contactMoved({ notice: { to, firstName } }));
-        }
-        if (left.contact === 'cleared') {
-          await this.store.log({
-            action: 'wedding.contact_cleared',
-            weddingId: left.weddingId,
-            entityType: 'wedding',
-            entityId: left.weddingId,
-            data: { moneyPending: left.moneyPending === true },
-            now,
-          });
-          if (left.moneyPending)
-            await this.store.openContactMissingAlert({ weddingId: left.weddingId });
-        }
-      }
+      await this.moveContacts({ userId, now });
       for (const staff of removed.revokedStaff)
         await this.store.log({
           action: 'event_staff.revoked',
@@ -261,6 +233,30 @@ export class ExecuteAccountDeletions {
     });
   }
 
+  /**
+   * O contato do casamento (RN12; 484(14) e 496(2)): passa a um dono, que é avisado; sem
+   * dono, fica nulo e, havendo dinheiro pendente, o Admin é avisado.
+   */
+  private async moveContacts({ userId, now }: { userId: string; now: Date }): Promise<void> {
+    for (const contact of await this.store.moveContacts({ userId })) {
+      const { weddingId, movedTo, leftOwner, moneyPending } = contact;
+      await this.store.log({
+        action: movedTo ? 'wedding.contact_repointed' : 'wedding.contact_cleared',
+        weddingId,
+        entityType: 'wedding',
+        entityId: weddingId,
+        data: movedTo ? { toUserId: movedTo.userId } : { moneyPending },
+        now,
+      });
+      if (movedTo) {
+        const firstName = (movedTo.name ?? '').trim().split(/\s+/)[0] ?? '';
+        this.transaction.schedule(() =>
+          this.mailer.contactMoved({ notice: { to: movedTo.email, firstName, leftOwner } }),
+        );
+      } else if (moneyPending) await this.store.openContactMissingAlert({ weddingId });
+    }
+  }
+
   /** Etapa 2 (RN11 e RN13): a lápide, ou a espera pela trava. */
   private tombstone({
     requestId,
@@ -296,6 +292,8 @@ export class ExecuteAccountDeletions {
       // O casamento do único dono sai junto, com o acesso já fora (RN13).
       for (const weddingId of locked.weddingIds)
         await this.store.purgeWedding({ weddingId, requestId, now });
+      // O endereço que voltou ao contato de um casamento durante a espera pela trava.
+      await this.moveContacts({ userId: locked.userId, now });
       await this.store.tombstone({ requestId, now });
       await this.store.log({
         action: 'user.deleted',
