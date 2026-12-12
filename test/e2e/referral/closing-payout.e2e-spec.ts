@@ -775,14 +775,70 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       expect(await keptEmail(person.referrerId)).toBeNull();
     });
 
-    it('499(3) - com saldo negativo e o repasse aberto, a baixa do saldo também não apaga o endereço', async () => {
-      const person = await leavingWithPayout({ processing: true });
-      await db.commissionAdjustment.create({
-        data: { referrerId: person.referrerId, amountCents: -2000, reason: 'manual' },
+    describe('503 - com saldo negativo, a baixa espera o repasse fechar', () => {
+      const adjustmentsOf = async (referrerId: string) =>
+        (
+          await db.commissionAdjustment.findMany({
+            where: { referrerId },
+            orderBy: { createdAt: 'asc' },
+          })
+        ).map(({ amountCents, note }) => ({ amountCents, note }));
+
+      /** O repasse de R$ 60,00 aberto, um desconto de R$ 20,00 e uma rodada da rotina. */
+      async function owingWithPayout({ processing }: { processing: boolean }) {
+        const person = await leavingWithPayout({ processing });
+        await db.commissionAdjustment.create({
+          data: { referrerId: person.referrerId, amountCents: -2000, reason: 'manual' },
+        });
+        expect(await run(person.referrerId)).toMatchObject({ writtenOff: 0, checking: 1 });
+        expect(await stateOf(person.referrerId)).toEqual({
+          state: 'checking',
+          reason: 'open_payout',
+          balance: -2000,
+        });
+        expect(await adjustmentsOf(person.referrerId)).toHaveLength(1);
+        expect(await keptEmail(person.referrerId)).not.toBeNull();
+        return person;
+      }
+
+      it('pago: o e-mail 12 sai e a rodada seguinte dá baixa do negativo', async () => {
+        const person = await owingWithPayout({ processing: true });
+
+        await pixPaid(person.payout.externalRef);
+        expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+
+        expect(await run(person.referrerId)).toMatchObject({ writtenOff: 1 });
+        expect(await adjustmentsOf(person.referrerId)).toEqual([
+          { amountCents: -2000, note: null },
+          { amountCents: 2000, note: 'closing_write_off' },
+        ]);
+        expect(await keptEmail(person.referrerId)).toBeNull();
+        expect(await payoutsOf(person.referrerId)).toHaveLength(1);
       });
 
-      expect(await run(person.referrerId)).toMatchObject({ writtenOff: 1 });
-      expect(await keptEmail(person.referrerId)).not.toBeNull();
+      it('recusado: as comissões voltam, o desconto vale sobre elas e o encerramento paga a diferença', async () => {
+        const person = await owingWithPayout({ processing: false });
+
+        await app.get(RejectPayout).execute({
+          payoutId: person.payout.id,
+          adminUserId: (await staffAdmin()).userId,
+          reason: 'A conta foi excluída',
+          now: new Date(),
+        });
+        expect(await run(person.referrerId)).toMatchObject({ created: 1, writtenOff: 0 });
+
+        const closing = await db.payout.findFirstOrThrow({
+          where: { referrerId: person.referrerId, isClosing: true },
+        });
+        expect(closing.amountCents).toBe(4000);
+        expect(await adjustmentsOf(person.referrerId)).toEqual([
+          { amountCents: -2000, note: null },
+        ]);
+        await sendPix(closing);
+        await pixPaid(closing.externalRef);
+        expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+        expect(await keptEmail(person.referrerId)).toBeNull();
+      });
     });
 
     it('499(3) - pago com outra comissão ainda a liberar, o endereço continua para o encerramento', async () => {
