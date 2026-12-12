@@ -30,7 +30,12 @@ const iso = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null;
 interface Preview {
   totalCents: number;
   items: { code: string; amountCents: number }[];
-  commissions: { referrerName: string; totalCents: number; paidCents: number }[];
+  commissions: {
+    referrerName: string;
+    referrerNameAccountDeleted: boolean;
+    totalCents: number;
+    paidCents: number;
+  }[];
   endDateAfter: string | null;
 }
 
@@ -189,9 +194,15 @@ describe('Backoffice: a prévia do Reembolsar (decisão 420; banco real)', () =>
         amountCents: p.amountCents,
       })),
       commissions: [
-        { referrerName: 'Bruno Alves', totalCents: 3480, paidCents: 1740 },
+        {
+          referrerName: 'Bruno Alves',
+          referrerNameAccountDeleted: false,
+          totalCents: 3480,
+          paidCents: 1740,
+        },
         {
           referrerName: 'Juliana Prado',
+          referrerNameAccountDeleted: false,
           totalCents: julianaCommission.amountCents,
           paidCents: julianaCommission.amountCents,
         },

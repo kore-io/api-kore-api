@@ -586,10 +586,18 @@ describe('Migration da F9, Dia do evento (banco real, usuário kore_api; ADR-40)
       const expected = { access_id: s.staffAccess, name: 'Carla Nunes' };
       const list = () => rows('SELECT * FROM event_staff_names($1)', [s.weddingId]);
       await asMember(ana, async () =>
-        expect(await list()).toContainEqual({ ...expected, granted_by_name: 'Juliana Prado' }),
+        expect(await list()).toContainEqual({
+          ...expected,
+          granted_by_name: 'Juliana Prado',
+          granted_by_deleted: false,
+        }),
       );
       await asSupport(s.weddingId, async () =>
-        expect(await list()).toContainEqual({ ...expected, granted_by_name: 'Juliana Prado' }),
+        expect(await list()).toContainEqual({
+          ...expected,
+          granted_by_name: 'Juliana Prado',
+          granted_by_deleted: false,
+        }),
       );
     });
 

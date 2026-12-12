@@ -118,7 +118,7 @@ export async function loadAlertDetails({
       where: { id: { in: ids(rows.map(referrerIdOf)) } },
       select: {
         id: true,
-        user: { select: { name: true } },
+        user: { select: { name: true, status: true } },
         planner: { select: { creditName: true } },
       },
     }),
@@ -137,6 +137,9 @@ export async function loadAlertDetails({
   const referrerName = new Map(
     referrers.map((referrer) => [referrer.id, referrer.planner?.creditName ?? referrer.user.name]),
   );
+  const deletedReferrers = new Set(
+    referrers.filter(({ user }) => user.status === 'deleted').map(({ id }) => id),
+  );
   const staffName = new Map(staff.map((user) => [user.id, user.name]));
   const nameOfReferrer = (row: AlertRow) => referrerName.get(referrerIdOf(row) ?? '') ?? null;
   const nameOfStaff = (row: AlertRow) => staffName.get(staffIdOf(row) ?? '') ?? null;
@@ -151,11 +154,13 @@ export async function loadAlertDetails({
             ...record(row.data),
             amountCents: payoutOf.get(row.entityId)?.amountCents ?? null,
             referrerName: nameOfReferrer(row),
+            referrerNameAccountDeleted: deletedReferrers.has(referrerIdOf(row) ?? ''),
           };
         case 'manual_adjustment':
           return {
             ...record(row.data),
             referrerName: nameOfReferrer(row),
+            referrerNameAccountDeleted: deletedReferrers.has(referrerIdOf(row) ?? ''),
             adminName: nameOfStaff(row),
           };
         case 'pix_key_churn':
@@ -163,6 +168,7 @@ export async function loadAlertDetails({
             ...record(row.data),
             referrerId: referrerIdOf(row),
             referrerName: nameOfReferrer(row),
+            referrerNameAccountDeleted: deletedReferrers.has(referrerIdOf(row) ?? ''),
           };
         case 'access_email_changed':
         case 'access_email_unlocked':
@@ -182,6 +188,7 @@ export async function loadAlertDetails({
             ...record(row.data),
             referrerId: referrerIdOf(row),
             referrerName: nameOfReferrer(row),
+            referrerNameAccountDeleted: deletedReferrers.has(referrerIdOf(row) ?? ''),
           };
         case 'pix_key_shared':
           // A chave de indicador (`source = referrer`) não tem outro casal.

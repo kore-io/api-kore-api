@@ -702,6 +702,7 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       expect.objectContaining({
         referrerId: person.referrerId,
         name: null,
+        accountDeleted: true,
         state: 'checking',
         reason: 'recent_pix_key',
         balanceCents: 3100,

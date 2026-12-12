@@ -12,7 +12,7 @@ export interface PayoutQueueRow {
   status: 'requested' | 'held' | 'processing' | 'paid' | 'rejected';
   /** O repasse de encerramento da conta excluída (Conta RN15; C17). */
   closing: boolean;
-  referrer: { id: string; kind: 'planner' | 'seller'; name: string };
+  referrer: { id: string; kind: 'planner' | 'seller'; name: string; accountDeleted: boolean };
   amountCents: number;
   /** A chave do pedido, mascarada. */
   pixKeyMasked: string;
@@ -55,6 +55,7 @@ export interface ClosingCheckRow {
   referrerId: string;
   /** Nulo na conta excluída: a lápide apaga o nome. */
   name: string | null;
+  accountDeleted: boolean;
   state: 'checking' | 'no_pix_key';
   reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
   balanceCents: number;

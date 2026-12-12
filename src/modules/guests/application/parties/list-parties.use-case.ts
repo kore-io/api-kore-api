@@ -21,6 +21,7 @@ export interface PartyListItem extends Omit<PartyListRow, 'sortName' | 'contact'
   contact: { guestId: string; name: string | null; phoneMasked: string | null } | null;
   /** Mantido por compatibilidade: o nome de lastResponse (quem assinou ou quem alterou). */
   respondedBy: string | null;
+  respondedByAccountDeleted: boolean;
 }
 
 export interface PartyList {
@@ -116,6 +117,9 @@ export class ListParties {
           phoneMasked: contact.phone ? maskPhone({ e164: contact.phone }) : null,
         },
         respondedBy: row.lastResponse?.signedByName ?? row.lastResponse?.actorName ?? null,
+        respondedByAccountDeleted: Boolean(
+          !row.lastResponse?.signedByName && row.lastResponse?.actorNameAccountDeleted,
+        ),
       })),
       nextCursor:
         rows.length > limit && last

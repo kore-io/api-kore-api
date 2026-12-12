@@ -106,6 +106,8 @@ export interface PixKeyStore {
 export interface RequestedBy {
   requestedByName: string | null;
   requestedByEmail: string | null;
+  /** Conta excluída (Conta RN11): nome e e-mail vêm nulos. */
+  requestedByAccountDeleted: boolean;
 }
 
 export const PIX_KEY_STORE = Symbol('PixKeyStore');

@@ -5,6 +5,7 @@ import {
   type ApplicationLogWriter,
 } from '@/modules/logs/application/ports/application-log-writer.port';
 import {
+  type CheckedInBy,
   CHECK_IN_STORE,
   type CheckInArrivalRow,
   type CheckInStore,
@@ -90,7 +91,7 @@ export class ArrivalWrites {
 export interface Arrival {
   guestId: string;
   checkedInAt: Date;
-  checkedInBy: { name: string | null };
+  checkedInBy: CheckedInBy;
 }
 
 /** "Chegou" (RN09): grava se ainda não havia; a primeira hora fica. */
@@ -116,7 +117,7 @@ export class CheckInGuest {
     return {
       guestId,
       checkedInAt: guest.checkedInAt ?? now,
-      checkedInBy: { name: (by ? names.get(by) : null) ?? null },
+      checkedInBy: (by ? names.get(by) : undefined) ?? { name: null, accountDeleted: false },
     };
   }
 }

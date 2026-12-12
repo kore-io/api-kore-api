@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@/generated/prisma/client';
 import type {
+  CheckedInBy,
   CheckInArrivalRow,
   CheckInListRow,
   CheckInPartyRow,
@@ -232,10 +233,17 @@ export class PrismaCheckInStore implements CheckInStore {
     }));
   }
 
-  async checkedInNames({ weddingId }: { weddingId: string }): Promise<Map<string, string | null>> {
-    const rows = await this.tenant.client().$queryRaw<{ id: string; name: string | null }[]>`
-      SELECT user_id::text AS id, name FROM event_day_checked_in_names(${weddingId}::uuid)`;
-    return new Map(rows.map((row) => [row.id, row.name]));
+  async checkedInNames({ weddingId }: { weddingId: string }): Promise<Map<string, CheckedInBy>> {
+    const rows = await this.tenant.client().$queryRaw<
+      { id: string; name: string | null; deleted: boolean }[]
+    >`SELECT user_id::text AS id, name, account_deleted AS deleted
+      FROM event_day_checked_in_names(${weddingId}::uuid)`;
+    return new Map(
+      rows.map(({ id, name, deleted }) => [
+        id,
+        { name: deleted ? null : name, accountDeleted: deleted },
+      ]),
+    );
   }
 
   lockGuests({

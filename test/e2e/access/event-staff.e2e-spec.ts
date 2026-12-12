@@ -17,6 +17,7 @@ import { openSession, signedInUser, staffUser } from '../support/harness/session
 import { seedInvitation } from '../support/factories/invitations';
 import { seedReferrer } from '../support/factories/referrers';
 import { seedReferrerWedding, seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const APP_ORIGIN = 'http://localhost:5173';
 const DAY = 24 * 60 * 60_000;
@@ -178,6 +179,26 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
     }
     return tokens;
   }
+
+  it('Conta RN11 - quem convidou com a conta excluída vem sem nome e com a marca, na lista e no convite', async () => {
+    const { weddingId, ana, juliana } = await wedding();
+    const staff = await seedStaff({ weddingId, grantedByUserId: juliana.userId, to: email() });
+    expect((await list(ana.cookie, weddingId)).data[0]).toMatchObject({
+      invitedByAccountDeleted: false,
+    });
+    expect((await read(staff.token).expect(200)).body.invitedByAccountDeleted).toBe(false);
+
+    await markAccountDeleted({ db, userId: juliana.userId });
+
+    expect((await list(ana.cookie, weddingId)).data[0]).toMatchObject({
+      invitedBy: null,
+      invitedByAccountDeleted: true,
+    });
+    expect((await read(staff.token).expect(200)).body).toMatchObject({
+      invitedBy: '',
+      invitedByAccountDeleted: true,
+    });
+  });
 
   describe('Convidar (RN03, RN04, RN14)', () => {
     it('RN03 e RN04 - a cerimonialista convida; o e-mail leva só o casal e quem convidou, com o link', async () => {
@@ -603,6 +624,7 @@ describe('Equipe do evento: convite e aceite (banco real)', () => {
           state: 'SP',
         },
         invitedBy: 'Juliana',
+        invitedByAccountDeleted: false,
         window: { start: expect.any(String), end: expect.any(String) },
         terms: {
           termsVersion: TERMS,

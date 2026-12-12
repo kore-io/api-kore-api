@@ -35,6 +35,8 @@ class AdminPayoutReferrerResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ enum: ['planner', 'seller'] }) kind: 'planner' | 'seller';
   name: string;
+  /** A conta foi excluída (Conta RN11). */
+  @ApiProperty() accountDeleted: boolean;
 }
 
 class AdminHeldCommissionResponse {
@@ -103,6 +105,8 @@ class AdminClosingCheckResponse {
   @ApiProperty({ format: 'uuid' }) referrerId: string;
   /** Nulo na conta excluída. */
   @ApiProperty({ type: String, nullable: true }) name: string | null;
+  /** A conta foi excluída (Conta RN11). */
+  @ApiProperty() accountDeleted: boolean;
   @ApiProperty({ enum: ['checking', 'no_pix_key'] }) state: 'checking' | 'no_pix_key';
   @ApiProperty({
     type: String,

@@ -43,6 +43,7 @@ export type PartyHistoryEntry =
       signedBy: string | null;
       /** Quem alterou pelo casal (dono ou cerimonialista). */
       actorName: string | null;
+      actorNameAccountDeleted: boolean;
       /** Os totais do grupo depois da gravação. */
       confirmed: number;
       declined: number;
@@ -113,6 +114,7 @@ export interface PartyListRow {
     actor: 'party' | 'couple';
     signedByName: string | null;
     actorName: string | null;
+    actorNameAccountDeleted: boolean;
   } | null;
   tags: TagSummary[];
 }

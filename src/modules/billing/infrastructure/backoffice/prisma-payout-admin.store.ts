@@ -78,7 +78,7 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
               id: true,
               kind: true,
               status: true,
-              user: { select: { name: true } },
+              user: { select: { name: true, status: true } },
               pixKeys: {
                 where: { status: 'pending_activation' },
                 select: { activeFrom: true },
@@ -137,6 +137,7 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
           id: payout.referrer.id,
           kind: payout.referrer.kind,
           name: payout.referrer.user.name ?? '',
+          accountDeleted: payout.referrer.user.status === 'deleted',
         },
         amountCents: payout.amountCents,
         pixKeyMasked: payout.pixKeyMasked,
@@ -190,22 +191,25 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
       {
         referrer_id: string;
         name: string | null;
+        account_deleted: boolean;
         state: ClosingCheckRow['state'];
         reason: ClosingCheckRow['reason'];
         balance_cents: number;
         since: Date;
       }[]
-    >`SELECT r.id::text AS referrer_id, u.name, s.state, s.reason, s.balance_cents,
+    >`SELECT r.id::text AS referrer_id, u.name, (u.status = 'deleted') AS account_deleted,
+             s.state, s.reason, s.balance_cents,
              COALESCE(s.since, r.closing_held_since, r.deactivated_at, ${now}::timestamptz) AS since
       FROM referrers r
       JOIN users u ON u.id = r.user_id
       CROSS JOIN LATERAL referrer_closing_state(r.id, ${now}::timestamptz) s
       WHERE r.status = 'inactive' AND s.state IN ('checking', 'no_pix_key')
         AND (${referrerId ?? null}::uuid IS NULL OR r.id = ${referrerId ?? null}::uuid)
-      ORDER BY 6, r.id`;
+      ORDER BY 7, r.id`;
     return rows.map((row) => ({
       referrerId: row.referrer_id,
-      name: row.name,
+      name: row.account_deleted ? null : row.name,
+      accountDeleted: row.account_deleted,
       state: row.state,
       reason: row.state === 'checking' ? row.reason : null,
       balanceCents: row.balance_cents,

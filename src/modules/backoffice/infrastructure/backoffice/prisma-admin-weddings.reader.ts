@@ -52,7 +52,7 @@ export const ROW_SELECT = {
     select: {
       id: true,
       kind: true,
-      user: { select: { name: true } },
+      user: { select: { name: true, status: true } },
       planner: { select: { creditName: true } },
     },
   },
@@ -83,6 +83,7 @@ function referrerOf(source: RowSource['referrer']): AdminReferrer | null {
     id: source.id,
     kind: source.kind,
     name: source.planner?.creditName ?? source.user.name ?? '',
+    accountDeleted: source.user.status === 'deleted',
   };
 }
 
@@ -319,7 +320,7 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
         status: true,
         expiresAt: true,
         user: { select: { name: true } },
-        grantedBy: { select: { name: true } },
+        grantedBy: { select: { name: true, status: true } },
       },
     });
     const window = eventWindow({ eventDate, timezone });
@@ -334,7 +335,8 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
           situation,
           window,
           timezone: timezone ?? DEFAULT_TIMEZONE,
-          invitedBy: row.grantedBy?.name ?? null,
+          invitedBy: row.grantedBy?.status === 'deleted' ? null : (row.grantedBy?.name ?? null),
+          invitedByAccountDeleted: row.grantedBy?.status === 'deleted',
         },
       ];
     });
@@ -366,7 +368,12 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
             select: ROW_SELECT.referrer.select,
           })
         : null;
-    return { at: log.createdAt, previousName: referrerOf(previous)?.name || null };
+    const before = referrerOf(previous);
+    return {
+      at: log.createdAt,
+      previousName: before?.name || null,
+      previousNameAccountDeleted: before?.accountDeleted ?? false,
+    };
   }
 
   async numbers({ weddingId }: { weddingId: string }): Promise<AdminWeddingNumbers | null> {

@@ -118,6 +118,7 @@ export class PrismaPartyReader implements PartyReader {
           actor: 'party' | 'couple';
           signed_by: string | null;
           actor_name: string | null;
+          actor_deleted: boolean;
           confirmed_count: number;
           declined_count: number;
           guest_name: string | null;
@@ -125,6 +126,8 @@ export class PrismaPartyReader implements PartyReader {
         }[]
       >`
         SELECT s.created_at, s.actor, sg.name AS signed_by, u.name AS actor_name,
+               coalesce(s.actor_user_id IN (SELECT wedding_deleted_accounts()), false)
+                 AS actor_deleted,
                s.confirmed_count, s.declined_count,
                cg.name AS guest_name, gr.status AS guest_status
         FROM rsvp_submissions s
@@ -152,7 +155,8 @@ export class PrismaPartyReader implements PartyReader {
         at: row.created_at,
         actor: row.actor,
         signedBy: row.signed_by,
-        actorName: row.actor === 'couple' ? row.actor_name : null,
+        actorName: row.actor === 'couple' && !row.actor_deleted ? row.actor_name : null,
+        actorNameAccountDeleted: row.actor === 'couple' && row.actor_deleted,
         confirmed: row.confirmed_count,
         declined: row.declined_count,
         guest:
@@ -249,12 +253,15 @@ export class PrismaPartyReader implements PartyReader {
         last_response_actor: 'party' | 'couple' | null;
         signed_by_name: string | null;
         actor_name: string | null;
+        actor_deleted: boolean;
       }[]
     >`
       SELECT p.id, p.name, lower(f_unaccent(p.name)) AS sort_name, p.contact_guest_id,
              p.delivery_status, p.responded_at, p.last_response_actor,
              (SELECT sg.name FROM guests sg WHERE sg.id = p.last_signed_by_guest_id) AS signed_by_name,
-             (SELECT u.name FROM users u WHERE u.id = p.last_response_user_id) AS actor_name
+             (SELECT u.name FROM users u WHERE u.id = p.last_response_user_id) AS actor_name,
+             coalesce(p.last_response_user_id IN (SELECT wedding_deleted_accounts()), false)
+               AS actor_deleted
       FROM parties p
       WHERE ${where} ${after}
       ORDER BY ${order}
@@ -316,7 +323,9 @@ export class PrismaPartyReader implements PartyReader {
               ? {
                   actor: party.last_response_actor,
                   signedByName: party.signed_by_name,
-                  actorName: party.actor_name,
+                  actorName: party.actor_deleted ? null : party.actor_name,
+                  // Só na alteração do casal há usuário na última resposta.
+                  actorNameAccountDeleted: party.actor_deleted,
                 }
               : null,
           tags,

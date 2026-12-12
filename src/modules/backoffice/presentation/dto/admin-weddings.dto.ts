@@ -119,6 +119,8 @@ class AdminReferrerResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ enum: ['planner', 'seller'] }) kind: 'planner' | 'seller';
   name: string;
+  /** A conta foi excluída (Conta RN11). */
+  @ApiProperty() accountDeleted: boolean;
 }
 
 export class AdminWeddingRowResponse {
@@ -218,6 +220,8 @@ export class AdminReassignmentResponse {
   /** Nulo quando não havia indicador antes. */
   @ApiProperty({ type: String, nullable: true, example: 'Juliana Prado' })
   previousName: string | null;
+  /** A conta foi excluída (Conta RN11). */
+  @ApiProperty() previousNameAccountDeleted: boolean;
 }
 
 /** A aba Geral (RN06), ou a lápide do casamento expurgado. */
@@ -233,6 +237,8 @@ class AdminEventStaffResponse {
   /** O fuso do casamento, em que a janela é mostrada. */
   @ApiProperty({ example: 'America/Sao_Paulo' }) timezone: string;
   @ApiProperty({ type: String, nullable: true }) invitedBy: string | null;
+  /** A conta de quem convidou foi excluída (Conta RN11): o nome vem nulo. */
+  @ApiProperty() invitedByAccountDeleted: boolean;
 }
 
 export class AdminWeddingGeneralResponse {
@@ -349,6 +355,7 @@ export class AdminWeddingGeneralResponse {
       reassignment: wedding.reassignment && {
         at: wedding.reassignment.at.toISOString(),
         previousName: wedding.reassignment.previousName,
+        previousNameAccountDeleted: wedding.reassignment.previousNameAccountDeleted,
       },
       block: wedding.block
         ? {
@@ -421,6 +428,8 @@ class AdminWeddingPaymentCommissionResponse {
   status: string;
   /** "R$ 67,42 de Juliana Prado, Disponível". */
   referrerName: string;
+  /** A conta foi excluída (Conta RN11). */
+  @ApiProperty() referrerNameAccountDeleted: boolean;
 }
 
 class AdminWeddingPaymentResponse {

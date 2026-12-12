@@ -926,11 +926,13 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       changes: 3,
       referrerId: plannerId,
       referrerName: 'Prado Assessoria',
+      referrerNameAccountDeleted: false,
     });
     expect(items.find((item) => item.entityId === sellerId)?.data).toEqual({
       changes: 3,
       referrerId: sellerId,
       referrerName: 'Lucas Andrade',
+      referrerNameAccountDeleted: false,
     });
     expect(
       (await db.alert.findFirstOrThrow({ where: { type: 'pix_key_churn', entityId: sellerId } }))
