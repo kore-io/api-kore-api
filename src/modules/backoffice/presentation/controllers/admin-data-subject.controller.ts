@@ -14,14 +14,20 @@ import {
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
 import { validationError } from '@/shared/http/validation-errors';
-import { ActionNotAllowedErrorBody } from '@/modules/access/presentation/dto/access-error.dto';
+import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
+import { requireRecentSession } from '@/modules/access/domain/sessions/recent-session';
+import {
+  ActionNotAllowedErrorBody,
+  ReauthRequiredErrorBody,
+  RecentAccessChangeErrorBody,
+} from '@/modules/access/presentation/dto/access-error.dto';
 import {
   AccountDeletionNotAllowedErrorBody,
   AccountDeletionScheduledErrorBody,
   AccountDeletionUserNotFoundErrorBody,
   LastAdminErrorBody,
 } from '@/modules/access/presentation/dto/account-deletion-error.dto';
-import { RecentAccessChangeErrorBody } from '@/modules/access/presentation/dto/access-error.dto';
+import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
 import { OwnTransactions } from '@/modules/access/presentation/http/decorators/own-transactions.decorator';
 import { RequestAccountDeletionByAdmin } from '@/modules/billing/application/account-deletion/request-account-deletion-by-admin.use-case';
 import {
@@ -111,7 +117,10 @@ export class AdminDataSubjectController {
     }
   }
 
-  /** Abrir o pedido de exclusão de quem não consegue entrar ou escreveu pelo canal de privacidade. */
+  /**
+   * Abrir o pedido de exclusão de quem não consegue entrar ou escreveu pelo canal de
+   * privacidade: sessão recente (501(1)).
+   */
   @Post('users/:id/deletion')
   @OwnTransactions()
   @HttpCode(HttpStatus.CREATED)
@@ -120,6 +129,7 @@ export class AdminDataSubjectController {
     ...commonErrors({ validated: true, session: true, write: true }),
     StaffOnlyErrorBody,
     ActionNotAllowedErrorBody,
+    ReauthRequiredErrorBody,
     AccountDeletionUserNotFoundErrorBody,
     ChecksRequiredErrorBody,
     ChecksFailedErrorBody,
@@ -130,6 +140,7 @@ export class AdminDataSubjectController {
   )
   async requestDeletion(
     @CurrentStaff() staff: StaffMember,
+    @CurrentSession() session: AuthenticatedSession,
     @Param('id', idPipe) userId: string,
     @Body() body: AdminUserDeletionBody,
   ): Promise<AdminUserDeletionResponse> {
@@ -145,6 +156,7 @@ export class AdminDataSubjectController {
         });
     }
     try {
+      requireRecentSession({ session, now });
       const opened = await this.deletion.execute({
         adminUserId: staff.userId,
         userId,
@@ -184,7 +196,7 @@ export class AdminDataSubjectController {
     }
   }
 
-  /** Indicar a nova dona da assessoria que ficou sem (484(15)(B)); fecha o Alert. */
+  /** Indicar a nova dona da assessoria que ficou sem (484(15)(B)), com sessão recente; fecha o Alert. */
   @Put('organizations/:id/owner')
   @OwnTransactions()
   @ApiOkResponse({ type: AdminOrganizationOwnerResponse })
@@ -192,22 +204,26 @@ export class AdminDataSubjectController {
     ...commonErrors({ validated: true, session: true, write: true }),
     StaffOnlyErrorBody,
     ActionNotAllowedErrorBody,
+    ReauthRequiredErrorBody,
     OrganizationNotFoundErrorBody,
     OrganizationHasOwnerErrorBody,
     NotAnOrganizationMemberErrorBody,
   )
   async assignOwner(
     @CurrentStaff() staff: StaffMember,
+    @CurrentSession() session: AuthenticatedSession,
     @Param('id', idPipe) organizationId: string,
     @Body() body: AdminOrganizationOwnerBody,
   ): Promise<AdminOrganizationOwnerResponse> {
     try {
+      const now = new Date();
+      requireRecentSession({ session, now });
       await this.organizations.assignOwner({
         organizationId,
         userId: body.userId,
         adminUserId: staff.userId,
         reason: body.reason,
-        now: new Date(),
+        now,
       });
       return { status: 'assigned' };
     } catch (error) {
