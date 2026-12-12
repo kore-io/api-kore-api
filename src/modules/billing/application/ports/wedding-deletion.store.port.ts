@@ -5,6 +5,8 @@ export interface DeletionTarget {
   blocked: boolean;
   /** AAAA-MM-DD; nulo sem exclusão agendada. */
   deletionScheduledFor: string | null;
+  /** A exclusão agendada é a da conta da única pessoa dona (Conta RN09). */
+  accountDeletion: boolean;
   /** "Ana & Marcos" (decisão 163). */
   weddingName: string;
 }

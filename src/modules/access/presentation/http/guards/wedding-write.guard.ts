@@ -12,6 +12,7 @@ import {
   type WeddingWriteState,
 } from '@/modules/access/application/ports/wedding-write-state.port';
 import { ALLOW_WHEN_BLOCKED } from '@/modules/access/presentation/http/decorators/allow-when-blocked.decorator';
+import { ALLOW_WHEN_DELETION_SCHEDULED } from '@/modules/access/presentation/http/decorators/allow-when-deletion-scheduled.decorator';
 import { READ_ONLY_ROUTE } from '@/modules/access/presentation/http/decorators/read-only-route.decorator';
 import type { AuthenticatedRequest } from '@/modules/access/presentation/http/authenticated-request';
 
@@ -48,7 +49,7 @@ export class WeddingWriteGuard implements CanActivate {
         error: 'WEDDING_BLOCKED',
         message: 'The wedding is blocked.',
       });
-    if (block === 'deletion_scheduled')
+    if (block === 'deletion_scheduled' && !marked(ALLOW_WHEN_DELETION_SCHEDULED))
       throw new ConflictException({
         statusCode: 409,
         error: 'WEDDING_DELETION_SCHEDULED',

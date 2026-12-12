@@ -134,6 +134,8 @@ describe('Meus casamentos e alertas (banco real; decisões 223 e 224)', () => {
           guestsTotal: 0,
           origin: 'couple_invite',
           createdByMe: false,
+          deletionSource: null,
+          deletionHold: null,
           // Comissões RN08: sem Pix pendente.
           awaitingPayment: false,
           // RN15: fora da janela do evento.
@@ -152,6 +154,8 @@ describe('Meus casamentos e alertas (banco real; decisões 223 e 224)', () => {
           eventDate: null,
           origin: 'referral_link',
           createdByMe: false,
+          deletionSource: null,
+          deletionHold: null,
         }),
       ]);
       expect(response.body.summary).toEqual({
@@ -398,6 +402,8 @@ describe('Meus casamentos e alertas (banco real; decisões 223 e 224)', () => {
 
       expect(body).toMatchObject({
         createdByMe: false,
+        deletionSource: null,
+        deletionHold: null,
         hasOwner: true,
         canEditIdentity: false,
         coupleInvitations: [],

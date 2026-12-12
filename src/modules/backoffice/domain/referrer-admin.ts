@@ -49,6 +49,23 @@ export class ReferrerNotFoundError extends Error {
   override name = 'ReferrerNotFoundError';
 }
 
+/**
+ * 403 ACTION_NOT_ALLOWED: a conta foi excluída (Conta RN15; 499(5)). Bloquear não tem mais efeito
+ * e o documento é a conferência da chave do encerramento.
+ */
+export class ReferrerAccountClosedError extends Error {
+  override name = 'ReferrerAccountClosedError';
+}
+
+/** O acesso já saiu, com ou sem a lápide. */
+export const isReferrerAccountClosed = ({
+  status,
+  userStatus,
+}: {
+  status: string;
+  userStatus: string;
+}) => status === 'inactive' || userStatus === 'deleted';
+
 export class CommissionNotFoundError extends Error {
   override name = 'CommissionNotFoundError';
 }
@@ -63,6 +80,16 @@ export class CommissionNotBlockableError extends Error {
 
 export class ReferrerTaxIdInUseError extends Error {
   override name = 'ReferrerTaxIdInUseError';
+}
+
+/** 409 NOT_CLOSING: a conta não está em encerramento (Conta RN15). */
+export class NotClosingError extends Error {
+  override name = 'NotClosingError';
+}
+
+/** 409 PAYOUT_OPEN: há repasse aberto; a chave não troca por baixo dele (Conta RN15). */
+export class ClosingPayoutOpenError extends Error {
+  override name = 'ClosingPayoutOpenError';
 }
 
 export class InvalidReferrerTaxIdError extends Error {

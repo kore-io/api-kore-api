@@ -54,6 +54,8 @@ export class PrismaWeddingRetentionStore implements WeddingRetentionStore {
         ...(weddingId ? { id: weddingId } : {}),
         // Bloqueado: nem aviso, nem expurgo (decisão 86).
         blockedAt: null,
+        // O casamento que sai com a conta é do pedido dela (Conta RN13; decisão 102).
+        accountDeletionRequestId: null,
         status: { not: 'purged' },
         OR: [
           { status: 'expired', deletionScheduledFor: null, purgeAt: { lte: noticeFrom } },
@@ -156,11 +158,17 @@ export class PrismaWeddingRetentionStore implements WeddingRetentionStore {
           skipDuplicates: true,
         });
       return {
-        recipients: owners.map(({ userId, user }) => ({
-          userId,
-          email: user.email,
-          firstName: firstName(user.partners[0]?.displayName ?? user.name),
-        })),
+        recipients: owners.flatMap(({ userId, user }) =>
+          user.email
+            ? [
+                {
+                  userId,
+                  email: user.email,
+                  firstName: firstName(user.partners[0]?.displayName ?? user.name),
+                },
+              ]
+            : [],
+        ),
         partnerNames: [firstName(partners[0]?.displayName), firstName(partners[1]?.displayName)],
       };
     });

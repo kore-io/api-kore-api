@@ -59,7 +59,7 @@ export class ConfirmPixKey {
     });
     if (result.result === 'expired') throw new WeddingPixKeyLinkExpiredError();
     if (result.result !== 'ok') throw pixKeyRefusalError(result);
-    const { id, kind, status, activeFrom, keyMasked, holderName, city } = result;
+    const { id, kind, status, activeFrom, keyMasked, holderName, city, afterEmailChange } = result;
 
     await this.log.record({
       entry: {
@@ -73,11 +73,13 @@ export class ConfirmPixKey {
         ...(ip ? { ip } : {}),
       },
     });
-    if (result.firstActivation)
+    // A primeira chave que espera o Cancelar da troca do e-mail é contada aqui,
+    // com a data em que passa a valer: a ativação roda no worker, sem os eventos.
+    if (result.firstActivation || (kind === 'first' && afterEmailChange))
       this.afterCommit.schedule(() =>
         this.productEvents.record({
           event: { name: 'chave_pix_ativa', weddingId },
-          occurredAt: now,
+          occurredAt: activeFrom,
         }),
       );
 
@@ -98,6 +100,7 @@ export class ConfirmPixKey {
             keyMasked,
             holderName,
             screenUrl: this.notices.screenUrl,
+            ...(afterEmailChange ? { activeFrom } : {}),
           },
         });
     if (kind === 'change')
@@ -112,6 +115,7 @@ export class ConfirmPixKey {
             keyMasked,
             holderName,
             activeFrom,
+            afterEmailChange,
             cancelUrl: await this.notices.cancelUrl({
               weddingId,
               pixKeyId: id,

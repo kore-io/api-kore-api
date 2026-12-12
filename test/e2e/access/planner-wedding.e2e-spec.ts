@@ -250,7 +250,7 @@ describe('Novo casamento pela cerimonialista (banco real; decisões 223 e 224)',
 
     const response = await invite(planner.cookie, weddingId, {
       kind: 'couple',
-      emails: [email.toUpperCase()],
+      emails: [email!.toUpperCase()],
     }).expect(422);
 
     expect(response.body.error).toBe('SELF_INVITATION');

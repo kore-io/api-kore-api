@@ -10,7 +10,9 @@ import {
   CommissionNotFoundError,
   InvalidReferrerTaxIdError,
   isCommissionBlockable,
+  isReferrerAccountClosed,
   opensManualAdjustmentAlert,
+  ReferrerAccountClosedError,
   ReferrerAlreadyBlockedError,
   ReferrerNotBlockedError,
   ReferrerNotFoundError,
@@ -56,6 +58,7 @@ export class ReferrerAdminActions {
     return this.transaction.run(async () => {
       const referrer = await this.store.lockReferrer({ referrerId });
       if (!referrer) throw new ReferrerNotFoundError();
+      if (isReferrerAccountClosed(referrer)) throw new ReferrerAccountClosedError();
       if (referrer.status === 'blocked') throw new ReferrerAlreadyBlockedError();
       return this.store.blockReferrer({ referrer, adminUserId, reason, now });
     });
@@ -203,6 +206,7 @@ export class ReferrerAdminActions {
     const result = await this.transaction.run(async () => {
       const referrer = await this.store.lockReferrer({ referrerId });
       if (!referrer) throw new ReferrerNotFoundError();
+      if (isReferrerAccountClosed(referrer)) throw new ReferrerAccountClosedError();
       return this.store.correctTaxId({
         referrerId,
         type,

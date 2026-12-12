@@ -30,6 +30,7 @@ export interface RefundCommissionState {
   paymentId: string;
   referrerId: string;
   referrerName: string;
+  referrerNameAccountDeleted: boolean;
   amountCents: number;
   status: string;
   payoutStatus: string | null;
@@ -66,7 +67,12 @@ export interface RefundSituation {
       amountCents: number;
     }[];
     /** Uma linha por indicador; o `paidCents` já saiu e vira ajuste negativo. */
-    commissions: { referrerName: string; totalCents: number; paidCents: number }[];
+    commissions: {
+      referrerName: string;
+      referrerNameAccountDeleted: boolean;
+      totalCents: number;
+      paidCents: number;
+    }[];
     /** Para onde a saída do ar volta; só no reembolso de extensão. */
     endDateAfter: string | null;
   } | null;
@@ -115,12 +121,16 @@ function extensionBlock(
 
 /** A comissão que o estorno desfaz, por indicador (Comissões do indicador RN05). */
 function commissionLines(commissions: RefundCommissionState[]) {
-  const lines = new Map<string, { referrerName: string; totalCents: number; paidCents: number }>();
+  const lines = new Map<
+    string,
+    NonNullable<RefundSituation['refundPreview']>['commissions'][number]
+  >();
   for (const commission of commissions) {
     const paid = commission.status === 'paid';
     if (commission.status === 'reversed' || (paid && commission.adjusted)) continue;
     const line = lines.get(commission.referrerId) ?? {
       referrerName: commission.referrerName,
+      referrerNameAccountDeleted: commission.referrerNameAccountDeleted,
       totalCents: 0,
       paidCents: 0,
     };

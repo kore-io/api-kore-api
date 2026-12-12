@@ -16,6 +16,7 @@ import { publishByPayment } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const ORIGIN = process.env.ALLOWED_ORIGINS?.split(',')[0] ?? 'http://localhost:5173';
 
@@ -149,7 +150,12 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
       (response.body.items as { id: string }[]).find((row) => row.id === payoutId),
     ).toMatchObject({
       status: 'requested',
-      referrer: { id: referrerId, kind: 'planner', name: 'Fabiana Soares' },
+      referrer: {
+        id: referrerId,
+        kind: 'planner',
+        name: 'Fabiana Soares',
+        accountDeleted: false,
+      },
       amountCents: total,
       pixKeyMasked: 'fab***@soares.com.br',
       holdReason: null,
@@ -277,7 +283,12 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
       ),
     ).toMatchObject({
       weddingBlocked: false,
-      data: { reason: 'transfer_not_found', amountCents: total, referrerName: 'Fabiana Soares' },
+      data: {
+        reason: 'transfer_not_found',
+        amountCents: total,
+        referrerName: 'Fabiana Soares',
+        referrerNameAccountDeleted: false,
+      },
     });
     expect(
       (await db.alert.findFirstOrThrow({ where: { type: 'payout_failed', entityId: payoutId } }))
@@ -414,7 +425,7 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
       where: { action: 'payout.rejected', entityId: person.payoutId, actorUserId: admin.userId },
     });
     const user = await db.user.findUniqueOrThrow({ where: { id: person.userId } });
-    const [email] = await waitForInbox({ to: user.email });
+    const [email] = await waitForInbox({ to: user.email! });
     expect(email.Subject).toBe('Repasse recusado');
     expect(
       (
@@ -591,5 +602,30 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
         replacedAt: '2026-02-10T12:00:00.000Z',
       },
     ]);
+  });
+  it('Conta RN11 - o repasse e o alerta de quem teve a conta excluída vêm com a marca', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const { payoutId, referrerId } = await fabiana();
+    await db.alert.create({
+      data: {
+        id: uuidV7(),
+        type: 'payout_failed',
+        entityType: 'payout',
+        entityId: payoutId,
+        data: { reason: 'transfer_not_found' },
+      },
+    });
+    const { userId } = await db.referrer.findUniqueOrThrow({ where: { id: referrerId } });
+    await markAccountDeleted({ db, userId });
+
+    const response = await list(admin.cookie, 'requested', referrerId).expect(200);
+
+    expect(response.body.items[0].referrer).toMatchObject({ accountDeleted: true });
+    const shown = await http().get('/v1/admin/alerts').set('Cookie', admin.cookie).expect(200);
+    expect(
+      (shown.body.items as { entityId: string; data: unknown }[]).find(
+        (item) => item.entityId === payoutId,
+      )?.data,
+    ).toMatchObject({ referrerNameAccountDeleted: true });
   });
 });

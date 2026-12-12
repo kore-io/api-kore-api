@@ -9,7 +9,15 @@ import { pixKeyRows } from '@/modules/gifts/infrastructure/persistence/pix-key-r
 export class PrismaAdminPixKeyReader implements AdminPixKeyReader {
   constructor(private readonly db: BackofficePrismaService) {}
 
-  rows({ weddingId }: { weddingId: string }): Promise<(PixKeyRecord & RequestedBy)[]> {
-    return pixKeyRows({ client: this.db, weddingId });
+  async rows({ weddingId }: { weddingId: string }): Promise<(PixKeyRecord & RequestedBy)[]> {
+    const deleted = await this.db.user.findMany({
+      where: { status: 'deleted', memberships: { some: { weddingId } } },
+      select: { id: true },
+    });
+    return pixKeyRows({
+      client: this.db,
+      weddingId,
+      deletedUserIds: new Set(deleted.map(({ id }) => id)),
+    });
   }
 }

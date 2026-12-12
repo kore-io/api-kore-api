@@ -229,6 +229,12 @@ export class UpdateSongQuestionBody {
   @ValidateIf((_, value) => value !== null)
   @IsString()
   text: string | null;
+
+  /** "Salvar assim" no aviso de chave Pix, como nas seções (Agradecimento RN11; 484(16)). */
+  @ApiProperty({ required: false })
+  @OptionalNotNull()
+  @IsBoolean()
+  pixKeyWarningConfirmed?: boolean;
 }
 
 /** A tela Publicar o site: os limites da data de saída do ar (Publicação RN04; a Cortesia saiu na F3). */

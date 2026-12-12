@@ -125,6 +125,7 @@ export async function purgeWeddingData({
       blockedByUserId: null,
       deletionScheduledFor: null,
       deletionRequestedByUserId: null,
+      accountDeletionRequestId: null,
     },
   });
   return images.map(({ keyToken }) => keyToken);

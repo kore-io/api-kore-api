@@ -23,6 +23,7 @@ export interface EventStaffList {
     name: string | null;
     situation: EventStaffSituation;
     invitedBy: string | null;
+    invitedByAccountDeleted: boolean;
     invitedByMembershipId: string | null;
     /** Nulo no aceito: o acesso dele segue a janela. */
     expiresAt: Date | null;
@@ -67,6 +68,7 @@ export class ListEventStaff {
         name: names.get(row.id)?.name ?? null,
         situation,
         invitedBy: names.get(row.id)?.invitedBy ?? null,
+        invitedByAccountDeleted: names.get(row.id)?.invitedByAccountDeleted ?? false,
         invitedByMembershipId: inviters.get(row.id) ?? null,
         expiresAt: situation === 'accepted' ? null : inviteExpiresAt({ ...row, window }),
         acceptedAt: row.acceptedAt,

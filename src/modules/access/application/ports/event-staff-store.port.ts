@@ -22,6 +22,7 @@ export interface EventStaffInvitation {
   expiresAt: Date;
   revokedAt: Date | null;
   inviterName: string | null;
+  inviterDeleted: boolean;
   eventDate: Date | null;
   timezone: string | null;
   city: string | null;
@@ -51,7 +52,9 @@ export interface EventStaffStore {
   /** Nome de quem entrou e de quem convidou, por acesso (decisão 417(6)). */
   names(input: {
     weddingId: string;
-  }): Promise<Map<string, { name: string | null; invitedBy: string | null }>>;
+  }): Promise<
+    Map<string, { name: string | null; invitedBy: string | null; invitedByAccountDeleted: boolean }>
+  >;
   /**
    * O vínculo ativo de quem convidou, por acesso; sem entrada quando quem
    * convidou não tem mais vínculo no casamento (decisão 480(5)).

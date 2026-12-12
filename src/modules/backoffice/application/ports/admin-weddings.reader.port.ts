@@ -1,3 +1,5 @@
+import type { DataSubjectState } from '@/modules/backoffice/domain/data-subject-request';
+import type { DeletionHold } from '@/shared/kernel/account/deletion-hold';
 import type { AdminLogRow } from './admin-insights.reader.port';
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
 
@@ -25,6 +27,7 @@ export interface AdminReferrer {
   id: string;
   kind: 'planner' | 'seller';
   name: string;
+  accountDeleted: boolean;
 }
 
 export interface AdminWeddingRow {
@@ -67,6 +70,8 @@ export interface AdminWeddingGeneral extends AdminWeddingRow {
     name: string | null;
     email: string;
     role: 'owner' | 'collaborator';
+    /** O estado do pedido de exclusão da conta, sem os dados do pedido (Conta RN19); nulo sem pedido. */
+    deletionState: DataSubjectState | null;
     /**
      * Até quando a pessoa não troca chave Pix nem remove membros, depois de o
      * staff trocar o e-mail de acesso (decisão 253(2)); nulo fora das 48 h.
@@ -94,6 +99,7 @@ export interface AdminWeddingGeneral extends AdminWeddingRow {
     window: { start: Date; end: Date } | null;
     timezone: string;
     invitedBy: string | null;
+    invitedByAccountDeleted: boolean;
   }[];
   /**
    * O Dialog da troca do e-mail de acesso (RN09; decisão 316(11)(b)): se pede
@@ -105,6 +111,8 @@ export interface AdminWeddingGeneral extends AdminWeddingRow {
   graceUntil: string | null;
   purgeAt: string | null;
   deletionScheduledFor: string | null;
+  /** A lápide da conta espera uma trava: o motivo no lugar da data que já passou (S2). */
+  deletionHold: DeletionHold | null;
   /** O Pix pendente (só para o Admin; RN02 e RN06). */
   pendingPayment: {
     paymentId: string;
@@ -121,7 +129,11 @@ export interface AdminWeddingGeneral extends AdminWeddingRow {
    * A última reatribuição do indicador, com o nome de quem era antes; só para o
    * Admin. Nula sem reatribuição.
    */
-  reassignment: { at: Date; previousName: string | null } | null;
+  reassignment: {
+    at: Date;
+    previousName: string | null;
+    previousNameAccountDeleted: boolean;
+  } | null;
   block: {
     blockedAt: Date;
     blockedBy: { userId: string; name: string | null } | null;

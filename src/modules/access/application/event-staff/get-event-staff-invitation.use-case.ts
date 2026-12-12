@@ -34,6 +34,7 @@ export interface EventStaffInvitationView {
     state: string | null;
   };
   invitedBy: string;
+  invitedByAccountDeleted: boolean;
   window: EventWindow | null;
   terms: {
     termsVersion: string;
@@ -113,7 +114,8 @@ export class GetEventStaffInvitation {
         city: invitation.city,
         state: invitation.state,
       },
-      invitedBy: firstName({ name: invitation.inviterName ?? '' }),
+      invitedBy: invitation.inviterDeleted ? '' : firstName({ name: invitation.inviterName ?? '' }),
+      invitedByAccountDeleted: invitation.inviterDeleted,
       window: eventWindow(invitation),
       terms: {
         termsVersion: this.termsVersion,

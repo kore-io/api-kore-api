@@ -246,6 +246,20 @@ export class ReferrerNotFoundErrorBody {
   @ApiProperty() message: string;
 }
 
+export class NotClosingErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['NOT_CLOSING'] }) error: 'NOT_CLOSING';
+  @ApiProperty() message: string;
+}
+
+export class ClosingPayoutOpenErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['PAYOUT_OPEN'] }) error: 'PAYOUT_OPEN';
+  @ApiProperty() message: string;
+}
+
 export class CommissionNotFoundErrorBody {
   static readonly status = 404;
   @ApiProperty({ enum: [404] }) statusCode: 404;
@@ -284,5 +298,29 @@ export class IntegrationNotConfiguredErrorBody {
   static readonly status = 409;
   @ApiProperty({ enum: [409] }) statusCode: 409;
   @ApiProperty({ enum: ['INTEGRATION_NOT_CONFIGURED'] }) error: 'INTEGRATION_NOT_CONFIGURED';
+  @ApiProperty() message: string;
+}
+
+/** Conta 484(15)(B): a assessoria não existe. */
+export class OrganizationNotFoundErrorBody {
+  static readonly status = 404;
+  @ApiProperty({ enum: [404] }) statusCode: 404;
+  @ApiProperty({ enum: ['ORGANIZATION_NOT_FOUND'] }) error: 'ORGANIZATION_NOT_FOUND';
+  @ApiProperty() message: string;
+}
+
+/** A assessoria já tem dona: o Admin só indica quando não há. */
+export class OrganizationHasOwnerErrorBody {
+  static readonly status = 409;
+  @ApiProperty({ enum: [409] }) statusCode: 409;
+  @ApiProperty({ enum: ['ORGANIZATION_HAS_OWNER'] }) error: 'ORGANIZATION_HAS_OWNER';
+  @ApiProperty() message: string;
+}
+
+/** Quem o Admin indicou não é membro ativo da assessoria. */
+export class NotAnOrganizationMemberErrorBody {
+  static readonly status = 422;
+  @ApiProperty({ enum: [422] }) statusCode: 422;
+  @ApiProperty({ enum: ['NOT_AN_ORGANIZATION_MEMBER'] }) error: 'NOT_AN_ORGANIZATION_MEMBER';
   @ApiProperty() message: string;
 }

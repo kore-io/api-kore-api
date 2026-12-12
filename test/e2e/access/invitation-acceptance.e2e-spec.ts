@@ -17,6 +17,7 @@ import { seedReferrer } from '../support/factories/referrers';
 import { SESSION_COOKIE } from '@/modules/access/presentation/http/cookies/session-cookie';
 import { openSession, signedInUser } from '../support/harness/sessions';
 import { seedReferrerWedding, seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const APP_ORIGIN = 'http://localhost:5173';
 
@@ -91,7 +92,7 @@ describe('Convites de acesso: ler, aceitar e recusar (banco real; decisões 168 
       expect(response.body).toEqual({
         kind: 'partner',
         email: 'marcos@kore.local',
-        invitedBy: { name: 'Ana', role: 'owner' },
+        invitedBy: { name: 'Ana', role: 'owner', accountDeleted: false },
         wedding: {
           names: 'Ana & Marcos',
           eventDate: null,
@@ -133,7 +134,7 @@ describe('Convites de acesso: ler, aceitar e recusar (banco real; decisões 168 
       expect(response.body).toEqual({
         kind: 'couple',
         email: null,
-        invitedBy: { name: 'Juliana Prado', role: 'planner' },
+        invitedBy: { name: 'Juliana Prado', role: 'planner', accountDeleted: false },
         wedding: {
           names: 'Fernanda & João',
           eventDate: '2027-03-20',
@@ -213,6 +214,22 @@ describe('Convites de acesso: ler, aceitar e recusar (banco real; decisões 168 
     it('RN12 - token desconhecido: 410 used', async () => {
       expect((await read('token-que-nao-existe').expect(410)).body.reason).toBe('used');
     });
+  });
+
+  it('Conta RN11 - quem convidou com a conta excluída vem sem nome e com a marca', async () => {
+    const { ana, weddingId } = await anaWedding();
+    const { token } = await seedInvitation({
+      db,
+      weddingId,
+      kind: 'partner',
+      email: 'marcos@kore.local',
+      invitedByUserId: ana.userId,
+    });
+    await markAccountDeleted({ db, userId: ana.userId });
+
+    const response = await read(token).expect(200);
+
+    expect(response.body.invitedBy).toEqual({ name: '', role: 'owner', accountDeleted: true });
   });
 
   describe('POST /v1/access-invitations/{token}/accept', () => {
@@ -680,7 +697,7 @@ describe('Convites de acesso: ler, aceitar e recusar (banco real; decisões 168 
   describe('POST /v1/access-invitations/{token}/decline (RN11; decisão 136)', () => {
     it('RN11 - recusa sem login: 204, o link cai e quem convidou recebe o e-mail 5', async () => {
       const { ana, weddingId } = await anaWedding();
-      const anaEmail = (await db.user.findUniqueOrThrow({ where: { id: ana.userId } })).email;
+      const anaEmail = (await db.user.findUniqueOrThrow({ where: { id: ana.userId } })).email!;
       const { token } = await seedInvitation({
         db,
         weddingId,
@@ -702,7 +719,7 @@ describe('Convites de acesso: ler, aceitar e recusar (banco real; decisões 168 
 
     it('Casamento bloqueado RN06 (decisão 282(2)) - com o casamento bloqueado, a recusa vale e o e-mail 5 não sai', async () => {
       const { ana, weddingId } = await anaWedding();
-      const anaEmail = (await db.user.findUniqueOrThrow({ where: { id: ana.userId } })).email;
+      const anaEmail = (await db.user.findUniqueOrThrow({ where: { id: ana.userId } })).email!;
       const admin = (await db.user.create({ data: { email: `${randomUUID()}@kore.local` } })).id;
       await db.wedding.update({
         where: { id: weddingId },
@@ -736,7 +753,7 @@ describe('Convites de acesso: ler, aceitar e recusar (banco real; decisões 168 
     it('RN11 e Cadastro e perfil do cerimonialista RN07 - no convite do casal, o aviso usa o e-mail convidado e leva ao detalhe do casamento', async () => {
       const { referrerUserId, weddingId } = await plannerWedding();
       const julianaEmail = (await db.user.findUniqueOrThrow({ where: { id: referrerUserId } }))
-        .email;
+        .email!;
       const fernanda = `${randomUUID()}@kore.local`;
       const { token } = await seedInvitation({
         db,

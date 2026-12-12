@@ -80,15 +80,17 @@ export class AdminReferrers {
     tab,
     page,
     ip,
+    now,
   }: {
     staff: StaffMember;
     referrerId: string;
     tab: AdminReferrerTab;
     page: number;
     ip: string | null;
+    now: Date;
   }): Promise<AdminReferrerDetail> {
     if (tab === 'payouts' && staff.role !== 'admin') throw new WeddingActionForbiddenError();
-    const profile = await this.reader.profile({ referrerId, role: staff.role });
+    const profile = await this.reader.profile({ referrerId, role: staff.role, now });
     if (!profile) throw new ReferrerNotFoundError();
     const { taxIdEncrypted, ...rest } = profile;
     const referrer: AdminReferrerHeader = {

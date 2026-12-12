@@ -34,6 +34,26 @@ export function repeatChangeAdminOnlyUntil({
   return until > now ? until : null;
 }
 
+/**
+ * Até quando o suporte não troca o e-mail desta pessoa, só o Admin: a 2ª troca
+ * em 7 dias, ou o Cancelar de uma troca própria que ainda vale (Conta RN07;
+ * decisão 484(11)). Vale a data mais distante.
+ */
+export function supportChangeAdminOnlyUntil({
+  changedAt,
+  cancelExpiresAt,
+  now,
+}: {
+  changedAt: Date | null;
+  cancelExpiresAt: Date | null;
+  now: Date;
+}): Date | null {
+  const repeat = repeatChangeAdminOnlyUntil({ changedAt, now });
+  const cancel = cancelExpiresAt && cancelExpiresAt > now ? cancelExpiresAt : null;
+  if (!repeat || !cancel) return repeat ?? cancel;
+  return repeat > cancel ? repeat : cancel;
+}
+
 const BRASILIA = 'America/Sao_Paulo';
 
 /** O começo do dia de Brasília de `now` e o do dia seguinte (o `retryAt` do 429). */

@@ -38,6 +38,19 @@ import {
   type EventWindow,
 } from '@/modules/access/domain/event-staff/event-staff';
 import { firstName } from '@/modules/access/domain/invitations/access-invitation';
+import {
+  cancelableUntil,
+  nextOwnEmailChangeAt,
+} from '@/modules/access/domain/account/email-change';
+import {
+  OWN_ACCOUNT_DELETION,
+  type OwnAccountDeletion,
+} from '@/modules/access/application/ports/own-account-deletion.port';
+import { accessEndsAt } from '@/modules/access/domain/account/account-deletion';
+import {
+  OWN_EMAIL_CHANGE,
+  type OwnEmailChange,
+} from '@/modules/access/application/ports/own-email-change.port';
 
 export interface MyEventStaffAccess {
   weddingId: string;
@@ -54,6 +67,20 @@ export interface MyEventStaffAccess {
 
 export interface Me extends AccountOverview {
   user: UserProfile;
+  /**
+   * A troca do próprio e-mail (Conta RN01): nulo para Admin e suporte, que não
+   * trocam pelo app.
+   */
+  emailChange: { availableAt: Date | null; cancelableUntil: Date | null } | null;
+  /**
+   * A exclusão da conta nos 7 dias (Conta RN09): a faixa "Cancelar a exclusão".
+   * `soleOwnerAfterCancel` lista os casamentos em que o Cancelar a deixa sozinha.
+   */
+  deletion: {
+    requestedAt: Date;
+    accessEndsAt: Date;
+    soleOwnerAfterCancel: { weddingId: string; name: string }[];
+  } | null;
   /** Os acessos de equipe do evento cuja janela não acabou, na ordem em que abrem. */
   eventStaffAccesses: MyEventStaffAccess[];
   activeProfile: ProfileKind | null;
@@ -89,6 +116,8 @@ export class GetMe {
     @Inject(IDENTITY_DIRECTORY) private readonly identities: IdentityDirectory,
     @Inject(SUPPORT_SESSION_STORE) private readonly support: SupportSessionStore,
     @Inject(OWN_EVENT_STAFF) private readonly eventStaff: OwnEventStaff,
+    @Inject(OWN_EMAIL_CHANGE) private readonly emailChanges: OwnEmailChange,
+    @Inject(OWN_ACCOUNT_DELETION) private readonly accountDeletions: OwnAccountDeletion,
   ) {}
 
   async execute({
@@ -112,8 +141,28 @@ export class GetMe {
       support && !support.endedAt
         ? await this.support.coupleWedding({ weddingId: support.weddingId })
         : null;
+    const lastChange =
+      user.platformRole === 'none'
+        ? await this.emailChanges.latest({ userId: session.userId })
+        : null;
+    const deletion = await this.accountDeletions.current({ userId: session.userId });
     return {
       user,
+      deletion: deletion && {
+        requestedAt: deletion.requestedAt,
+        accessEndsAt: accessEndsAt({ endsOn: deletion.accessEndsOn }),
+        soleOwnerAfterCancel: deletion.soleOwnerAfterCancel,
+      },
+      emailChange:
+        user.platformRole === 'none'
+          ? {
+              availableAt: nextOwnEmailChangeAt({
+                lastChangedAt: lastChange?.changedAt ?? null,
+                now,
+              }),
+              cancelableUntil: cancelableUntil({ change: lastChange, now }),
+            }
+          : null,
       ...overview,
       eventStaffAccesses: await this.eventStaffAccesses({ now }),
       // Perfil que a conta já não tem (ex.: dono que saiu, noutro aparelho) vale

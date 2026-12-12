@@ -12,6 +12,7 @@ import { createTestApp } from '../support/harness/create-test-app';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
 import { seedReferrer } from '../support/factories/referrers';
 import { seedReferrerWedding, seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const APP_ORIGIN = 'http://localhost:5173';
 const DAY = 24 * 60 * 60_000;
@@ -35,7 +36,7 @@ interface PartyView {
     rsvpStatus: string;
     table: { id: string; name: string } | null;
     checkedInAt: string | null;
-    checkedInBy: { name: string | null } | null;
+    checkedInBy: { name: string | null; accountDeleted: boolean } | null;
   }[];
 }
 
@@ -403,7 +404,7 @@ describe('Check-in (banco real)', () => {
       expect(response.body).toEqual({
         guestId: p.celia.id,
         checkedInAt: after.checkedInAt?.toISOString(),
-        checkedInBy: { name: 'Carla Souza' },
+        checkedInBy: { name: 'Carla Souza', accountDeleted: false },
       });
       expect(after).toMatchObject({ checkedInByUserId: p.carla.userId, rsvpStatus: 'confirmed' });
       expect((await db.party.findUniqueOrThrow({ where: { id: p.partyId } })).version).toBe(
@@ -580,14 +581,28 @@ describe('Check-in (banco real)', () => {
 
       expect(await celia()).toMatchObject({
         checkedInAt: expect.any(String),
-        checkedInBy: { name: 'Carla Souza' },
+        checkedInBy: { name: 'Carla Souza', accountDeleted: false },
       });
       await db.guest.update({ where: { id: p.celia.id }, data: { checkedInByUserId: null } });
       expect(await celia()).toMatchObject({
         checkedInAt: expect.any(String),
-        checkedInBy: { name: null },
+        checkedInBy: { name: null, accountDeleted: false },
       });
     });
+  });
+
+  it('Conta RN11 - quem marcou com a conta excluída vem sem nome e com a marca, nas três leituras', async () => {
+    const p = await party();
+    await arrive(p, p.carla.cookie, p.celia.id).expect(200);
+    await markAccountDeleted({ db, userId: p.carla.userId });
+    const gone = { name: null, accountDeleted: true };
+    const celia = (body: unknown) =>
+      (body as PartyView).guests.find(({ guestId }) => guestId === p.celia.id)?.checkedInBy;
+
+    expect(celia((await openParty(p, p.juliana.cookie).expect(200)).body)).toEqual(gone);
+    expect(celia((await lookup(p, p.ana.cookie).expect(200)).body)).toEqual(gone);
+    const again = await arrive(p, p.ana.cookie, p.celia.id).expect(200);
+    expect(again.body.checkedInBy).toEqual(gone);
   });
 
   describe('quando grava (RN02, RN03 e RN12)', () => {
@@ -706,7 +721,7 @@ describe('Check-in (banco real)', () => {
         const read = (await lookup(p, staff.cookie).expect(200)).body as PartyView;
 
         expect(read).toMatchObject({ mode: 'read_only', reason: 'support' });
-        expect(read.guests[0]?.checkedInBy).toEqual({ name: 'Carla Souza' });
+        expect(read.guests[0]?.checkedInBy).toEqual({ name: 'Carla Souza', accountDeleted: false });
         await search(p, staff.cookie, 'celia').expect(200);
         await openParty(p, staff.cookie).expect(200);
         await tables(p, staff.cookie).expect(200);

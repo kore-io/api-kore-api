@@ -3,6 +3,7 @@ import {
   Controller,
   HttpCode,
   HttpStatus,
+  Ip,
   Param,
   ParseUUIDPipe,
   Post,
@@ -17,6 +18,7 @@ import {
   ActionNotAllowedErrorBody,
   ReauthRequiredErrorBody,
 } from '@/modules/access/presentation/dto/access-error.dto';
+import { requireRecentSession } from '@/modules/access/domain/sessions/recent-session';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
 import { OwnTransactions } from '@/modules/access/presentation/http/decorators/own-transactions.decorator';
 import { TaxIdInUseErrorBody } from '@/modules/referral/presentation/dto/payout-data.dto';
@@ -27,13 +29,32 @@ import {
   AdjustmentResponse,
   CommissionBlockResponse,
   CommissionUnblockResponse,
+  ChangeReferrerAccessEmailBody,
+  ClosingPixKeyBody,
+  ClosingPixKeyResponse,
   CorrectTaxIdBody,
   CorrectTaxIdResponse,
   ReferrerBlockResponse,
   ReferrerUnblockResponse,
 } from '@/modules/backoffice/presentation/dto/admin-referrers.dto';
-import { AdminReasonBody } from '@/modules/backoffice/presentation/dto/admin-weddings.dto';
+import { SetClosingPixKey } from '@/modules/backoffice/application/set-closing-pix-key.use-case';
+import { ChangeReferrerAccessEmail } from '@/modules/backoffice/application/change-referrer-access-email.use-case';
 import {
+  AccessEmailChangedResponse,
+  AccessEmailUnlockedResponse,
+  AdminReasonBody,
+} from '@/modules/backoffice/presentation/dto/admin-weddings.dto';
+import {
+  AccessChangeRateLimitedErrorBody,
+  AccessEmailChangeTooSoonErrorBody,
+  AccessEmailLockedErrorBody,
+  ChecksFailedErrorBody,
+  ChecksRequiredErrorBody,
+  ClosingPayoutOpenErrorBody,
+  EmailInUseErrorBody,
+  NotClosingErrorBody,
+  NotLockedErrorBody,
+  UnlockTooSoonErrorBody,
   AlreadyBlockedErrorBody,
   CommissionNotBlockableErrorBody,
   CommissionNotFoundErrorBody,
@@ -59,7 +80,83 @@ const idPipe = new ParseUUIDPipe({
 @UseGuards(StaffGuard)
 @StaffRoles('admin')
 export class AdminReferrersController {
-  constructor(private readonly actions: ReferrerAdminActions) {}
+  constructor(
+    private readonly actions: ReferrerAdminActions,
+    private readonly accessEmail: ChangeReferrerAccessEmail,
+    private readonly closingPixKey: SetClosingPixKey,
+  ) {}
+
+  /** Trocar o e-mail de quem não consegue entrar (Conta RN07): Admin e suporte. */
+  @Put('referrers/:id/access-email')
+  @OwnTransactions()
+  @StaffRoles('admin', 'support')
+  @ApiOkResponse({ type: AccessEmailChangedResponse })
+  @ApiErrorResponses(
+    ...commonErrors({ validated: true, session: true, write: true }),
+    StaffOnlyErrorBody,
+    ActionNotAllowedErrorBody,
+    AccessEmailChangeTooSoonErrorBody,
+    ReferrerNotFoundErrorBody,
+    ChecksRequiredErrorBody,
+    ChecksFailedErrorBody,
+    EmailInUseErrorBody,
+    AccessEmailLockedErrorBody,
+    AccessChangeRateLimitedErrorBody,
+  )
+  async changeAccessEmail(
+    @CurrentStaff() staff: StaffMember,
+    @Param('id', idPipe) referrerId: string,
+    @Body() body: ChangeReferrerAccessEmailBody,
+    @Ip() ip: string,
+  ): Promise<AccessEmailChangedResponse> {
+    try {
+      await this.accessEmail.execute({
+        staff,
+        referrerId,
+        newEmail: body.newEmail,
+        taxId: body.taxId,
+        reason: body.reason,
+        ip,
+        now: new Date(),
+      });
+      return { status: 'changed' };
+    } catch (error) {
+      throw toHttpError(error);
+    }
+  }
+
+  /** Liberar a trava das conferências erradas desta pessoa indicadora: só o Admin. */
+  @Post('referrers/:id/access-email-unlock')
+  @OwnTransactions()
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: AccessEmailUnlockedResponse })
+  @ApiErrorResponses(
+    ...commonErrors({ validated: true, session: true, write: true }),
+    StaffOnlyErrorBody,
+    ActionNotAllowedErrorBody,
+    ReferrerNotFoundErrorBody,
+    NotLockedErrorBody,
+    UnlockTooSoonErrorBody,
+  )
+  async unlockAccessEmail(
+    @CurrentStaff() staff: StaffMember,
+    @Param('id', idPipe) referrerId: string,
+    @Body() body: AdminReasonBody,
+    @Ip() ip: string,
+  ): Promise<AccessEmailUnlockedResponse> {
+    try {
+      await this.accessEmail.unlock({
+        staff,
+        referrerId,
+        reason: body.reason,
+        ip,
+        now: new Date(),
+      });
+      return { status: 'unlocked' };
+    } catch (error) {
+      throw toHttpError(error);
+    }
+  }
 
   /** Bloquear a cerimonialista (decisão 68; 230 D15), com motivo. */
   @Post('referrers/:id/block')
@@ -146,6 +243,48 @@ export class AdminReferrersController {
         taxId: body.taxId,
         reason: body.reason,
         now: new Date(),
+      });
+    } catch (error) {
+      throw toHttpError(error);
+    }
+  }
+
+  /**
+   * Cadastrar a chave do saldo guardado de quem saiu (Conta RN15; 484(4)): o Admin confere o
+   * CPF ou CNPJ informado com o do cadastro; a rotina cria o repasse de encerramento.
+   */
+  @Post('referrers/:id/closing-pix-key')
+  @OwnTransactions()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiCreatedResponse({ type: ClosingPixKeyResponse })
+  @ApiErrorResponses(
+    ...commonErrors({ validated: true, session: true, write: true }),
+    StaffOnlyErrorBody,
+    ActionNotAllowedErrorBody,
+    ReauthRequiredErrorBody,
+    ReferrerNotFoundErrorBody,
+    NotClosingErrorBody,
+    ClosingPayoutOpenErrorBody,
+    ChecksRequiredErrorBody,
+    ChecksFailedErrorBody,
+  )
+  async setClosingPixKey(
+    @CurrentStaff() staff: StaffMember,
+    @CurrentSession() session: AuthenticatedSession,
+    @Param('id', idPipe) referrerId: string,
+    @Body() body: ClosingPixKeyBody,
+  ): Promise<ClosingPixKeyResponse> {
+    try {
+      const now = new Date();
+      requireRecentSession({ session, now });
+      return await this.closingPixKey.execute({
+        adminUserId: staff.userId,
+        referrerId,
+        keyType: body.keyType,
+        key: body.key,
+        taxId: body.taxId,
+        reason: body.reason,
+        now,
       });
     } catch (error) {
       throw toHttpError(error);

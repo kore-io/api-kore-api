@@ -86,7 +86,7 @@ describe('Avisos dos presentes informados (banco real)', () => {
     const rocha = await site.party('Família Rocha', 'Bruno Lima');
     const silva = await site.party('Família Silva', 'Joana Silva');
     const emailOf = async (userId: string) =>
-      (await db.user.findUniqueOrThrow({ where: { id: userId } })).email;
+      (await db.user.findUniqueOrThrow({ where: { id: userId } })).email!;
     return { ...site, rocha, silva, email: await emailOf(site.ana.userId), emailOf };
   };
   type Scenario = Awaited<ReturnType<typeof scenario>>;

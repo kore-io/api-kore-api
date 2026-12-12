@@ -15,6 +15,7 @@ import { devPaymentEvent, expectStatus, payForPublication } from '../support/fac
 import { seedReferrer } from '../support/factories/referrers';
 import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const ORIGIN = process.env.ALLOWED_ORIGINS?.split(',')[0] ?? 'http://localhost:5173';
 const DAY_MS = 86_400_000;
@@ -439,17 +440,17 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       { action: 'wedding.expired', actor: null, coupleNames: 'Ana & Marcos' },
       {
         action: 'guest.updated',
-        actor: { name: 'Juliana Prado', role: 'collaborator' },
+        actor: { name: 'Juliana Prado', role: 'collaborator', accountDeleted: false },
         coupleNames: 'Ana & Marcos',
       },
       {
         action: 'guest.created',
-        actor: { name: 'Ana Beatriz Moreira', role: 'owner' },
+        actor: { name: 'Ana Beatriz Moreira', role: 'owner', accountDeleted: false },
         coupleNames: 'Ana & Marcos',
       },
       {
         action: 'wedding.blocked',
-        actor: { name: 'Bruno Tavares', role: 'support' },
+        actor: { name: 'Bruno Tavares', role: 'support', accountDeleted: false },
         coupleNames: 'Ana & Marcos',
       },
     ]);
@@ -466,7 +467,7 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     }).expect(200);
     expect(byUser.body.items).toEqual([
       expect.objectContaining({
-        actor: { name: 'Juliana Prado', role: 'planner' },
+        actor: { name: 'Juliana Prado', role: 'planner', accountDeleted: false },
         coupleNames: null,
       }),
     ]);
@@ -684,6 +685,7 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
         userId: user.userId,
         name: `${['Ana', 'Bruno', 'Carla'][index]} ${mark}`,
         email: user.email,
+        accountDeleted: false,
       })),
       total: 3,
     });
@@ -901,6 +903,31 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     expect((await read(support.cookie)).filter((item) => hidden.includes(item.id))).toEqual([]);
   });
 
+  it('Conta RN11 - cada alerta com o nome do indicador traz a marca da conta excluída', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const seller = await seedReferrer({ db, kind: 'seller', name: 'Lucas Andrade' });
+    const { id } = await db.referrer.findUniqueOrThrow({ where: { userId: seller.userId } });
+    await markAccountDeleted({ db, userId: seller.userId });
+    const alerts = [
+      { type: 'manual_adjustment' as const, entityId: randomUUID(), data: { referrerId: id } },
+      { type: 'pix_key_churn' as const, entityId: id, data: { changes: 3 } },
+      { type: 'referrer_possible_return' as const, entityId: id, data: {} },
+    ];
+    for (const alert of alerts)
+      await db.alert.create({ data: { entityType: 'referrer', ...alert } });
+
+    const items = (await get(admin.cookie, '/alerts').expect(200)).body.items as {
+      type: string;
+      entityId: string;
+      data: unknown;
+    }[];
+
+    for (const { type, entityId } of alerts)
+      expect(
+        items.find((item) => item.type === type && item.entityId === entityId)?.data,
+      ).toMatchObject({ referrerNameAccountDeleted: true });
+  });
+
   it('decisão 441(1) - o pix_key_churn traz o indicador: o id e o nome (a Prado Assessoria, ou o nome da conta), lidos na hora; o alerta grava só a contagem', async () => {
     const admin = await staffUser({ app, role: 'admin' });
     const planner = await seedReferrer({ db, kind: 'planner', name: 'Prado Assessoria' });
@@ -925,11 +952,13 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       changes: 3,
       referrerId: plannerId,
       referrerName: 'Prado Assessoria',
+      referrerNameAccountDeleted: false,
     });
     expect(items.find((item) => item.entityId === sellerId)?.data).toEqual({
       changes: 3,
       referrerId: sellerId,
       referrerName: 'Lucas Andrade',
+      referrerNameAccountDeleted: false,
     });
     expect(
       (await db.alert.findFirstOrThrow({ where: { type: 'pix_key_churn', entityId: sellerId } }))

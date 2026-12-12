@@ -65,7 +65,7 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
     const wedding = await db.wedding.findUniqueOrThrow({ where: { id: weddingId } });
     expect(wedding.purgeNoticeSentAt).toEqual(now);
     expect(wedding.status).toBe('awaiting_couple');
-    const [message] = await waitForInbox({ to: creator.email });
+    const [message] = await waitForInbox({ to: creator.email! });
     expect(message?.Subject).toBe('O casamento de Fernanda e João será excluído em 30 dias');
     // Novo casamento pelo cerimonialista RN10: Abrir o casamento leva ao detalhe
     // na Área do cerimonialista.
@@ -178,7 +178,7 @@ describe('Expurgo do casamento sem dono (RN13 de Convites; decisões 136 e 180; 
 
     const noticed = await db.wedding.findUniqueOrThrow({ where: { id: weddingId } });
     expect(noticed).toMatchObject({ status: 'draft', purgeNoticeSentAt: noticeAt });
-    const [message] = await waitForInbox({ to: creator.email });
+    const [message] = await waitForInbox({ to: creator.email! });
     expect(message?.Subject).toBe('O casamento de Fernanda e João será excluído em 30 dias');
 
     await purge.execute({ now: new Date(purgeDate.getTime() - 1000) });

@@ -140,6 +140,7 @@ describe('Os e-mails da chave Pix do casal (RN10 e RN14; decisões 380 e 383)', 
     deletion_scheduled: 'A exclusão do casamento foi agendada.',
     requester_removed: 'Quem fez o pedido não está mais no casamento no Kore.',
     access_email_changed: 'O suporte trocou o e-mail de acesso de uma das pessoas do casal.',
+    own_email_changed: 'Uma das pessoas do casal trocou o e-mail de acesso.',
   } as const;
   const RESULTS = [
     [
@@ -222,5 +223,120 @@ describe('Os e-mails da chave Pix do casal (RN10 e RN14; decisões 380 e 383)', 
     });
     expect(message.text).toContain('Alguém do casamento salvou no site');
     expect(message.text).not.toContain('Ver o site');
+  });
+});
+
+/** Letra por letra com a Voz & Microcopy (Conta, E-mails 5, 6 e 14). */
+describe('E-mails da chave Pix e do texto com chave, na Conta: o texto inteiro da Voz (Conta RN04)', () => {
+  const SUPPORT = 'Dúvidas? Escreva para suporte@kore.com.br.';
+  const activeFrom = new Date('2026-12-18T17:00:00Z');
+  const cases: {
+    email: string;
+    notice: PixKeyNotice;
+    subject: string;
+    preheader: string;
+    text: string[];
+  }[] = [
+    {
+      email: '5 - chave cancelada pela troca do e-mail',
+      notice: {
+        ...common,
+        email: 'system_canceled',
+        kind: 'change',
+        reason: 'own_email_changed',
+        screenUrl,
+      },
+      subject: 'Troca da chave Pix cancelada',
+      preheader: 'Veja o motivo neste e-mail.',
+      text: [
+        'Olá, Ana.',
+        'Uma das pessoas do casal trocou o e-mail de acesso.',
+        'Por isso, a troca da chave Pix foi cancelada. A chave atual continua valendo.',
+        `Ver a chave Pix: ${screenUrl}`,
+        'Se tiver dúvidas sobre o motivo, escreva para suporte@kore.com.br.',
+        SUPPORT,
+        `${FOOTER} um pedido sobre a chave Pix dos presentes foi cancelado no Kore.`,
+      ],
+    },
+    {
+      email: '6 - primeira chave que só vale depois',
+      notice: { ...common, ...key, email: 'first_confirmed', requesterName, screenUrl, activeFrom },
+      subject: 'A chave Pix dos presentes foi cadastrada',
+      preheader: 'Ela ainda não vale.',
+      text: [
+        'Olá, Ana.',
+        'Ana cadastrou a chave Pix ana***@gmail.com, no nome de Ana Beatriz Moreira. Como um e-mail de acesso foi trocado há pouco, ela vale a partir de 18 de dez. às 14h.',
+        `Ver a chave Pix: ${screenUrl}`,
+        'Se vocês não combinaram isso, escreva agora para suporte@kore.com.br.',
+        SUPPORT,
+        `${FOOTER} o cadastro de uma chave Pix foi pedido no casamento de vocês no Kore.`,
+      ],
+    },
+    {
+      email: '6 - troca que só vale depois',
+      notice: {
+        ...common,
+        ...key,
+        email: 'change_confirmed',
+        activeFrom,
+        afterEmailChange: true,
+        cancelUrl,
+      },
+      subject: 'Troca da chave Pix confirmada',
+      preheader: 'Dá para cancelar antes de a nova chave valer.',
+      text: [
+        'Olá, Ana.',
+        'A nova chave Pix ana***@gmail.com, no nome de Ana Beatriz Moreira, vale a partir de 18 de dez. às 14h, porque um e-mail de acesso foi trocado há pouco. Até lá, o site usa a atual.',
+        `Cancelar a troca: ${cancelUrl}`,
+        'Se vocês não combinaram isso, escreva agora para suporte@kore.com.br.',
+        SUPPORT,
+        `${FOOTER} a troca da chave Pix dos presentes foi pedida no Kore.`,
+      ],
+    },
+    {
+      email: '14 - texto com chave Pix salvo',
+      notice: {
+        ...common,
+        email: 'pix_like_text',
+        actorName: 'Juliana',
+        sections: ['Agradecimento', 'Pergunta de música'],
+        siteUrl: 'http://site/ana-e-marcos',
+      },
+      subject: 'Confira um texto do site de vocês',
+      preheader: 'Ele parece ter uma chave Pix.',
+      text: [
+        'Olá, Ana.',
+        'Juliana salvou no site um texto que parece ter uma chave Pix, em: Agradecimento, Pergunta de música.',
+        'Quem abrir o site vai ver. Confiram se a chave é de vocês.',
+        'Ver o site: http://site/ana-e-marcos',
+        'Se vocês não combinaram isso, apaguem o texto e escrevam para suporte@kore.com.br.',
+        SUPPORT,
+        `${FOOTER} faz parte deste casamento no Kore.`,
+      ],
+    },
+    {
+      email: '14 - a cópia ao e-mail antigo',
+      notice: {
+        ...common,
+        firstName: null,
+        email: 'pix_like_text',
+        toOldEmail: true,
+      },
+      subject: 'Confira um texto do site de vocês',
+      preheader: 'Ele parece ter uma chave Pix.',
+      text: [
+        'Olá!',
+        'O site de um casamento ligado a este endereço recebeu um texto que parece ter uma chave Pix. Se você não reconhece, cancele a troca de e-mail pelo aviso que enviamos antes ou escreva para suporte@kore.com.br.',
+        SUPPORT,
+        `${FOOTER} este era o endereço da sua conta no Kore.`,
+      ],
+    },
+  ];
+
+  it.each(cases)('e-mail $email', ({ notice, subject, preheader, text }) => {
+    const message = pixKeyEmail({ notice });
+    expect(message.subject).toBe(subject);
+    expect(message.html).toContain(`>${preheader}</span>`);
+    expect(message.text).toBe(text.join('\n\n'));
   });
 });

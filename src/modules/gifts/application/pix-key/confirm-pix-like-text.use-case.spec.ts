@@ -2,7 +2,7 @@ import { SECTION_NAMES, ConfirmPixLikeText } from './confirm-pix-like-text.use-c
 import { RecentAccessChangeError } from '@/modules/access/domain/members/recent-access-change';
 
 describe('ConfirmPixLikeText', () => {
-  it('RN11 - o e-mail usa os nomes das seções como estão no Editor, os 8', () => {
+  it('RN11 - o e-mail usa os nomes das seções como estão no Editor, os 9', () => {
     expect(SECTION_NAMES).toEqual({
       thank_you: 'Agradecimento',
       story: 'Nossa história',
@@ -12,10 +12,11 @@ describe('ConfirmPixLikeText', () => {
       dress_code: 'Dress code',
       faq: 'FAQ',
       gifts: 'Presentes',
+      song_question: 'Pergunta de música',
     });
   });
 
-  const build = (accessEmailChangedAt: Date | null) => {
+  const build = (accessEmailChangedAt: Date | null, openOldEmail: string | null = null) => {
     const log = { record: jest.fn() };
     const send = jest.fn();
     const notices = {
@@ -26,9 +27,12 @@ describe('ConfirmPixLikeText', () => {
       send,
     };
     const store = {
-      context: jest
-        .fn()
-        .mockResolvedValue({ accessEmailChangedAt, actorFirstName: 'Ana', slug: 'Ana-E-Marcos' }),
+      context: jest.fn().mockResolvedValue({
+        accessEmailChangedAt,
+        actorFirstName: 'Ana',
+        slug: 'Ana-E-Marcos',
+        openOldEmail,
+      }),
     };
     const config = { get: () => 'http://site/' };
     const useCase = new ConfirmPixLikeText(store, log, notices as never, config as never);
@@ -59,6 +63,16 @@ describe('ConfirmPixLikeText', () => {
       actorName: 'Ana',
       sections: ['Dress code', 'FAQ'],
       siteUrl: 'http://site/ana-e-marcos',
+    });
+  });
+
+  it('RN11 - com o Cancelar de uma troca valendo, uma cópia vai também ao endereço antigo', async () => {
+    const { useCase, send } = build(null, 'ana.antiga@x');
+    await useCase.execute({ userId: 'u', weddingId: 'w', fields: ['faq'], now });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0]).toMatchObject({
+      owner: { userId: 'u', email: 'ana.antiga@x', firstName: null },
+      notice: { email: 'pix_like_text', toOldEmail: true },
     });
   });
 });

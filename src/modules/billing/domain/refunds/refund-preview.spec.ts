@@ -36,6 +36,7 @@ const commission = (over: Partial<RefundCommissionState>): RefundCommissionState
   paymentId: 'pub',
   referrerId: 'r1',
   referrerName: 'Juliana Prado',
+  referrerNameAccountDeleted: false,
   amountCents: 6742,
   status: 'pending',
   payoutStatus: null,
@@ -85,7 +86,12 @@ describe('refundSituation (Backoffice - cobrança RN05 e RN11; decisão 420)', (
       }),
     });
     expect(refundPreview?.commissions).toEqual([
-      { referrerName: 'Juliana Prado', totalCents: 7442, paidCents: 6842 },
+      {
+        referrerName: 'Juliana Prado',
+        referrerNameAccountDeleted: false,
+        totalCents: 7442,
+        paidCents: 6842,
+      },
     ]);
     expect(
       refundSituation({
@@ -218,6 +224,8 @@ describe('refundSituation (Backoffice - cobrança RN05 e RN11; decisão 420)', (
     expect(all.items.map((line) => line.code)).toEqual(['P-pub', 'P-a']);
     expect(all.commissions.map((line) => line.referrerName)).toEqual(['Bruno', 'Juliana Prado']);
     const only = refundSituation({ paymentId: 'a', wedding: state }).refundPreview!;
-    expect(only.commissions).toEqual([{ referrerName: 'Bruno', totalCents: 1740, paidCents: 0 }]);
+    expect(only.commissions).toEqual([
+      { referrerName: 'Bruno', referrerNameAccountDeleted: false, totalCents: 1740, paidCents: 0 },
+    ]);
   });
 });

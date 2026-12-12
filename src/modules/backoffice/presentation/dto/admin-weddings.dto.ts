@@ -1,4 +1,9 @@
+import {
+  DATA_SUBJECT_STATES,
+  type DataSubjectState,
+} from '@/modules/backoffice/domain/data-subject-request';
 import { ApiProperty } from '@nestjs/swagger';
+import { DeletionHoldResponse } from '@/modules/access/presentation/dto/deletion-hold.dto';
 import { Transform, Type } from 'class-transformer';
 import {
   IsIn,
@@ -114,6 +119,8 @@ class AdminReferrerResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ enum: ['planner', 'seller'] }) kind: 'planner' | 'seller';
   name: string;
+  /** A conta foi excluída (Conta RN11). */
+  @ApiProperty() accountDeleted: boolean;
 }
 
 export class AdminWeddingRowResponse {
@@ -158,6 +165,9 @@ class AdminPersonResponse {
   @ApiProperty({ type: String, nullable: true }) name: string | null;
   email: string;
   @ApiProperty({ enum: ['owner', 'collaborator'] }) role: 'owner' | 'collaborator';
+  /** O estado do pedido de exclusão da conta, sem os dados do pedido (Conta RN19). */
+  @ApiProperty({ enum: [...DATA_SUBJECT_STATES], nullable: true })
+  deletionState: DataSubjectState | null;
   /** A troca do e-mail pelo staff trava chave Pix e remoção de membros até aqui (decisão 253(2)). */
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   accessChangeLockedUntil: string | null;
@@ -165,7 +175,8 @@ class AdminPersonResponse {
   @ApiProperty({ format: 'date-time' }) since: string;
   /**
    * Até quando uma nova troca do e-mail desta pessoa é só do Admin (a 2ª em 7
-   * dias; RN09 e decisão 253(1)): o suporte vê o botão desabilitado com a causa.
+   * dias; RN09 e decisão 253(1); ou o Cancelar de uma troca própria ainda
+   * valendo, decisão 484(11)): o suporte vê o botão desabilitado com a causa.
    */
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   accessEmailAdminOnlyUntil: string | null;
@@ -209,6 +220,8 @@ export class AdminReassignmentResponse {
   /** Nulo quando não havia indicador antes. */
   @ApiProperty({ type: String, nullable: true, example: 'Juliana Prado' })
   previousName: string | null;
+  /** A conta foi excluída (Conta RN11). */
+  @ApiProperty() previousNameAccountDeleted: boolean;
 }
 
 /** A aba Geral (RN06), ou a lápide do casamento expurgado. */
@@ -224,6 +237,8 @@ class AdminEventStaffResponse {
   /** O fuso do casamento, em que a janela é mostrada. */
   @ApiProperty({ example: 'America/Sao_Paulo' }) timezone: string;
   @ApiProperty({ type: String, nullable: true }) invitedBy: string | null;
+  /** A conta de quem convidou foi excluída (Conta RN11): o nome vem nulo. */
+  @ApiProperty() invitedByAccountDeleted: boolean;
 }
 
 export class AdminWeddingGeneralResponse {
@@ -260,6 +275,9 @@ export class AdminWeddingGeneralResponse {
   @ApiProperty({ type: String, nullable: true, required: false }) purgeAt?: string | null;
   @ApiProperty({ type: String, nullable: true, required: false }) deletionScheduledFor?:
     string | null;
+  /** A lápide da conta espera uma trava: o motivo no lugar da data de exclusão que já passou. */
+  @ApiProperty({ type: DeletionHoldResponse, nullable: true, required: false })
+  deletionHold?: DeletionHoldResponse | null;
   /** O Pix pendente: só para o Admin (RN02); para o suporte, sempre nulo. */
   @ApiProperty({ type: AdminPendingPaymentResponse, nullable: true, required: false })
   pendingPayment?: AdminPendingPaymentResponse | null;
@@ -329,6 +347,7 @@ export class AdminWeddingGeneralResponse {
       graceUntil: wedding.graceUntil,
       purgeAt: wedding.purgeAt,
       deletionScheduledFor: wedding.deletionScheduledFor,
+      deletionHold: wedding.deletionHold,
       pendingPayment: wedding.pendingPayment
         ? { ...wedding.pendingPayment, createdAt: wedding.pendingPayment.createdAt.toISOString() }
         : null,
@@ -336,6 +355,7 @@ export class AdminWeddingGeneralResponse {
       reassignment: wedding.reassignment && {
         at: wedding.reassignment.at.toISOString(),
         previousName: wedding.reassignment.previousName,
+        previousNameAccountDeleted: wedding.reassignment.previousNameAccountDeleted,
       },
       block: wedding.block
         ? {
@@ -408,6 +428,8 @@ class AdminWeddingPaymentCommissionResponse {
   status: string;
   /** "R$ 67,42 de Juliana Prado, Disponível". */
   referrerName: string;
+  /** A conta foi excluída (Conta RN11). */
+  @ApiProperty() referrerNameAccountDeleted: boolean;
 }
 
 class AdminWeddingPaymentResponse {

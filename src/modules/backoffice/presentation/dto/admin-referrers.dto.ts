@@ -1,7 +1,21 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsInt, IsString, Max, MaxLength, Min, MinLength, NotEquals } from 'class-validator';
-import { SetTaxIdBody } from '@/modules/referral/presentation/dto/payout-data.dto';
+import {
+  IsEmail,
+  IsInt,
+  IsNotEmpty,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  NotEquals,
+} from 'class-validator';
+import { AdminReasonBody } from './admin-weddings.dto';
+import {
+  RequestPixKeyBody,
+  SetTaxIdBody,
+} from '@/modules/referral/presentation/dto/payout-data.dto';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -13,6 +27,29 @@ export class CorrectTaxIdBody extends SetTaxIdBody {
   @MinLength(10)
   @MaxLength(500)
   reason: string;
+}
+
+/**
+ * Cadastrar a chave do saldo guardado de quem saiu (Conta RN15): a chave, o CPF ou CNPJ que a
+ * pessoa informou (conferido com o do cadastro) e o motivo.
+ */
+export class ClosingPixKeyBody extends RequestPixKeyBody {
+  @ApiProperty({ example: '529.982.247-25', description: 'Conferido com o documento do cadastro.' })
+  @IsString()
+  @MaxLength(20)
+  taxId: string;
+
+  @ApiProperty({ minLength: 10, maxLength: 500 })
+  @Transform(trim)
+  @IsString()
+  @MinLength(10)
+  @MaxLength(500)
+  reason: string;
+}
+
+export class ClosingPixKeyResponse {
+  /** "jul***@pradoassessoria.com.br" */
+  @ApiProperty({ example: 'jul***@pradoassessoria.com.br' }) pixKeyMasked: string;
 }
 
 /** Ajustar a comissão (RN08): Somar (+) ou Descontar (−), em centavos, e o motivo. */
@@ -62,4 +99,23 @@ export class AdjustmentResponse {
 export class CorrectTaxIdResponse {
   @ApiProperty({ enum: ['cpf', 'cnpj'] }) taxIdType: 'cpf' | 'cnpj';
   @ApiProperty({ example: '***.982.247-**' }) taxIdMasked: string;
+}
+
+/**
+ * Trocar o e-mail de quem não consegue entrar, pela pessoa indicadora (Conta
+ * RN07): a única conferência é o CPF ou CNPJ que a pessoa informou.
+ */
+export class ChangeReferrerAccessEmailBody extends AdminReasonBody {
+  @ApiProperty({ example: 'juliana.nova@gmail.com' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsEmail()
+  @MaxLength(254)
+  newEmail: string;
+
+  /** Comparado pelo hash; o número guardado nunca é mostrado. */
+  @ApiProperty({ example: '123.456.789-09' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(20)
+  taxId: string;
 }

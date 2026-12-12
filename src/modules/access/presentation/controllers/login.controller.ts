@@ -1,3 +1,4 @@
+import { EmailReservedErrorBody } from '@/modules/access/presentation/dto/email-change-error.dto';
 import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-responses.decorator';
 import {
   ChallengeExpiredErrorBody,
@@ -73,6 +74,7 @@ export class LoginController {
     ChallengeExpiredErrorBody,
     ChallengeLockedErrorBody,
     UserBlockedErrorBody,
+    EmailReservedErrorBody,
   )
   @HttpCode(HttpStatus.OK)
   async verify(

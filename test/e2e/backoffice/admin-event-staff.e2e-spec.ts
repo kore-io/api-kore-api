@@ -5,6 +5,7 @@ import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.ser
 import { createTestApp } from '../support/harness/create-test-app';
 import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const APP_ORIGIN = 'http://localhost:5173';
 const DAY = 24 * 60 * 60_000;
@@ -99,6 +100,7 @@ describe('Backoffice: equipe do evento (banco real)', () => {
         windowEnd: '2099-11-15T16:00:00.000Z',
         timezone: 'America/Manaus',
         invitedBy: 'Ana Beatriz',
+        invitedByAccountDeleted: false,
       };
       expect(response.body.general.eventStaff).toEqual([
         {
@@ -168,7 +170,7 @@ describe('Backoffice: equipe do evento (banco real)', () => {
 
     const expected = expect.objectContaining({
       action: 'event_staff.accepted',
-      actor: { name: `Carla ${mark}`, role: 'event_staff' },
+      actor: { name: `Carla ${mark}`, role: 'event_staff', accountDeleted: false },
     });
     const log = await get(support.cookie, '/logs', { userId: carla.userId }).expect(200);
     expect(log.body.items).toEqual([expected]);
@@ -176,5 +178,15 @@ describe('Backoffice: equipe do evento (banco real)', () => {
     expect(tab.body.log.items).toContainEqual(expected);
     const actors = await get(support.cookie, '/logs/actors', { q: mark }).expect(200);
     expect(actors.body.items).toEqual([expect.objectContaining({ userId: carla.userId })]);
+  });
+  it('Conta RN11 - o Admin vê sem nome e com a marca quem convidou e teve a conta excluída', async () => {
+    const { ana, weddingId } = await wedding();
+    await seedStaff({ weddingId, grantedByUserId: ana.userId, email: 'bruno@exemplo.kore.local' });
+    await markAccountDeleted({ db, userId: ana.userId });
+    const admin = await staffUser({ app, role: 'admin' });
+
+    expect((await general(admin.cookie, weddingId)).eventStaff).toEqual([
+      expect.objectContaining({ invitedBy: null, invitedByAccountDeleted: true }),
+    ]);
   });
 });

@@ -14,7 +14,7 @@ export interface SessionRecord {
   staffDomain: string | null;
   supportSessionId: string | null;
   revokedAt: Date | null;
-  userStatus: 'active' | 'blocked';
+  userStatus: 'active' | 'blocked' | 'deleted';
 }
 
 export interface SessionRepository {

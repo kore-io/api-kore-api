@@ -9,6 +9,7 @@ import { createTestWorker } from '../support/harness/create-test-worker';
 import { inbox, messageText, waitForInbox } from '../support/harness/mailpit';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const APP_ORIGIN = 'http://localhost:5173';
 const MAILPIT_API_URL = process.env.MAILPIT_API_URL ?? 'http://localhost:8025';
@@ -156,7 +157,12 @@ describe('Chave Pix do casal: pedir, confirmar, ler e ativar (banco real)', () =
           kind: 'first',
           status: 'pending_confirmation',
           keyMasked: masked(data.key),
-          requestedBy: { firstName: 'Ana', emailMasked: 'ana***@kore.local', isMe: false },
+          requestedBy: {
+            firstName: 'Ana',
+            emailMasked: 'ana***@kore.local',
+            isMe: false,
+            accountDeleted: false,
+          },
         },
       });
       const other = await mail(c.marcos.email, 'Pedido de cadastro da chave Pix');
@@ -496,6 +502,32 @@ describe('Chave Pix do casal: pedir, confirmar, ler e ativar (banco real)', () =
       });
       await ask(c, c.ana.cookie, emailKey('nova')).expect(201);
     });
+  });
+
+  it('Conta RN11 - quem pediu com a conta excluída vem sem nome nem e-mail e com a marca, no casal e no Admin', async () => {
+    const c = await couple();
+    await withChange(c);
+    await markAccountDeleted({ db, userId: c.ana.userId });
+
+    const screen = await read(c.weddingId, c.marcos.cookie);
+
+    expect(screen.body.pending.requestedBy).toEqual({
+      firstName: null,
+      emailMasked: null,
+      isMe: false,
+      accountDeleted: true,
+    });
+    const gone = { requestedByName: null, requestedByNameAccountDeleted: true };
+    expect(screen.body.history).toEqual([
+      expect.objectContaining(gone),
+      expect.objectContaining(gone),
+    ]);
+    const admin = await staffUser({ app, role: 'admin' });
+    const general = await http()
+      .get(`/v1/admin/weddings/${c.weddingId}`)
+      .set('Cookie', admin.cookie)
+      .expect(200);
+    expect(general.body.general.pixKey.history[0]).toMatchObject(gone);
   });
 
   describe('Os dados, ao gravar (RN02)', () => {

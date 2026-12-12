@@ -4,9 +4,12 @@ import {
   CommissionNotFoundError,
   InvalidReferrerTaxIdError,
   ReferrerAlreadyBlockedError,
+  ReferrerAccountClosedError,
   ReferrerNotBlockedError,
   ReferrerNotFoundError,
   ReferrerTaxIdInUseError,
+  ClosingPayoutOpenError,
+  NotClosingError,
 } from '@/modules/backoffice/domain/referrer-admin';
 import {
   ConflictException,
@@ -27,6 +30,7 @@ import {
   EmailInUseError,
   NotAnOwnerError,
   NotLockedError,
+  ReferrerAccessChangeNotAllowedError,
   UnlockTooSoonError,
   GuestNotFoundForErasureError,
   AlreadyPaidError,
@@ -40,6 +44,9 @@ import {
   InvalidReferralSettingsError,
   AlreadyBlockedError,
   NotBlockedError,
+  NotAnOrganizationMemberError,
+  OrganizationHasOwnerError,
+  OrganizationNotFoundError,
 } from '@/modules/backoffice/domain/backoffice.errors';
 
 import {
@@ -59,6 +66,24 @@ import { toHttpError as toBillingHttpError } from '@/modules/billing/presentatio
 
 /** Erros do Backoffice para HTTP. */
 export function toHttpError(error: unknown): unknown {
+  if (error instanceof OrganizationNotFoundError)
+    return new NotFoundException({
+      statusCode: 404,
+      error: 'ORGANIZATION_NOT_FOUND',
+      message: 'Organization not found.',
+    });
+  if (error instanceof OrganizationHasOwnerError)
+    return new ConflictException({
+      statusCode: 409,
+      error: 'ORGANIZATION_HAS_OWNER',
+      message: 'The organization already has an owner.',
+    });
+  if (error instanceof NotAnOrganizationMemberError)
+    return new UnprocessableEntityException({
+      statusCode: 422,
+      error: 'NOT_AN_ORGANIZATION_MEMBER',
+      message: 'The user is not an active member of the organization.',
+    });
   if (error instanceof AdminWeddingNotFoundError)
     return new NotFoundException({
       statusCode: 404,
@@ -165,7 +190,7 @@ export function toHttpError(error: unknown): unknown {
     return new ConflictException({
       statusCode: 409,
       error: 'ACCESS_EMAIL_LOCKED',
-      message: 'Too many failed checks for this wedding. Ask the Admin.',
+      message: 'Too many failed checks. Ask the Admin.',
       availableAt: error.availableAt.toISOString(),
     });
   // A 2ª troca em 7 dias tem código próprio, para a tela não confundir com quem
@@ -181,6 +206,12 @@ export function toHttpError(error: unknown): unknown {
       statusCode: 403,
       error: 'ACTION_NOT_ALLOWED',
       message: 'Only an owner of the wedding can have the access e-mail changed.',
+    });
+  if (error instanceof ReferrerAccessChangeNotAllowedError)
+    return new ForbiddenException({
+      statusCode: 403,
+      error: 'ACTION_NOT_ALLOWED',
+      message: 'This account cannot have its access e-mail changed.',
     });
   if (error instanceof NotLockedError)
     return new ConflictException({
@@ -315,11 +346,29 @@ export function toHttpError(error: unknown): unknown {
       message: 'This commission cannot be blocked or unblocked in its current status.',
       status: error.status,
     });
+  if (error instanceof NotClosingError)
+    return new ConflictException({
+      statusCode: 409,
+      error: 'NOT_CLOSING',
+      message: 'This account is not in closing: there is no stored balance to pay.',
+    });
+  if (error instanceof ClosingPayoutOpenError)
+    return new ConflictException({
+      statusCode: 409,
+      error: 'PAYOUT_OPEN',
+      message: 'There is an open payout; it already points to a Pix key.',
+    });
   if (error instanceof ReferrerTaxIdInUseError)
     return new ConflictException({
       statusCode: 409,
       error: 'TAX_ID_IN_USE',
       message: 'This CPF or CNPJ already belongs to another referrer.',
+    });
+  if (error instanceof ReferrerAccountClosedError)
+    return new ForbiddenException({
+      statusCode: 403,
+      error: 'ACTION_NOT_ALLOWED',
+      message: 'This account was deleted.',
     });
   if (error instanceof ReferrerAlreadyBlockedError)
     return new ConflictException({

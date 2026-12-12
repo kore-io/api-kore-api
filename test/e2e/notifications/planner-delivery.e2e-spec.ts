@@ -150,7 +150,7 @@ describe('Envio das notificações da cerimonialista (worker)', () => {
       await emails.send({ userId: juliana.userId, weddingId, mode: 'immediate', now: new Date() }),
     ).toEqual({ kind: 'sent' });
 
-    const [message] = await waitForInbox({ to: juliana.email });
+    const [message] = await waitForInbox({ to: juliana.email! });
     expect(message.Subject).toBe('1 grupo respondeu em Ana e Marcos');
     const text = await textOf(message.ID);
     expect(text).toContain('Olá, Juliana.');
@@ -186,7 +186,7 @@ describe('Envio das notificações da cerimonialista (worker)', () => {
     expect(
       await emails.send({ userId: juliana.userId, weddingId, mode: 'immediate', now: new Date() }),
     ).toEqual({ kind: 'skipped' });
-    expect(await inbox({ to: juliana.email })).toEqual([]);
+    expect(await inbox({ to: juliana.email! })).toEqual([]);
     // O push da fila também é descartado (RN07): a mesma reconferência do vínculo.
     const { calls, push } = await subscribedPush(juliana.userId);
     expect(await push.send({ userId: juliana.userId, weddingId, now: new Date() })).toEqual({
@@ -251,7 +251,7 @@ describe('Envio das notificações da cerimonialista (worker)', () => {
 
     expect(await digest.send({ userId: juliana.userId, now })).toBe(true);
 
-    const [message] = await waitForInbox({ to: juliana.email });
+    const [message] = await waitForInbox({ to: juliana.email! });
     expect(message.Subject).toBe('Resumo do dia: novidades em 2 casamentos');
     const text = await textOf(message.ID);
     expect(text).toContain('Hoje, nos seus casamentos:');
@@ -279,7 +279,7 @@ describe('Envio das notificações da cerimonialista (worker)', () => {
 
     // No mesmo dia, não sai outro.
     expect(await digest.send({ userId: juliana.userId, now })).toBe(false);
-    expect(await inbox({ to: juliana.email })).toHaveLength(1);
+    expect(await inbox({ to: juliana.email! })).toHaveLength(1);
   });
 
   /** Ana e Marcos com o site publicado em `publishedAt` e uma resposta em `answeredAt`, para ela. */
@@ -351,7 +351,7 @@ describe('Envio das notificações da cerimonialista (worker)', () => {
 
     expect(await digest.send({ userId: juliana.userId, now: evening(3) })).toBe(true);
 
-    const messages = await waitForInbox({ to: juliana.email, count: 2 });
+    const messages = await waitForInbox({ to: juliana.email!, count: 2 });
     const summary = messages.find((message) => message.Subject.startsWith('Resumo do dia'));
     expect(summary?.Subject).toBe('Resumo do dia: novidades em 1 casamento');
     const text = await textOf(summary!.ID);
@@ -374,7 +374,7 @@ describe('Envio das notificações da cerimonialista (worker)', () => {
     expect(
       await emails.send({ userId: juliana.userId, weddingId, mode: 'immediate', now: new Date() }),
     ).toEqual({ kind: 'sent' });
-    const messages = await waitForInbox({ to: juliana.email, count: 2 });
+    const messages = await waitForInbox({ to: juliana.email!, count: 2 });
     expect(messages.map((message) => message.Subject).sort()).toEqual([
       '1 grupo respondeu em Ana e Marcos',
       'Resumo do dia: novidades em 1 casamento',
@@ -391,7 +391,7 @@ describe('Envio das notificações da cerimonialista (worker)', () => {
     const now = evening(3);
 
     expect(await digest.send({ userId: juliana.userId, now })).toBe(false);
-    expect(await inbox({ to: juliana.email })).toHaveLength(0);
+    expect(await inbox({ to: juliana.email! })).toHaveLength(0);
     expect(
       await db.notificationEmailState.findUnique({
         where: { userId_weddingId: { userId: juliana.userId, weddingId: collaborating.weddingId } },
@@ -408,7 +408,7 @@ describe('Envio das notificações da cerimonialista (worker)', () => {
       sent: 0,
       failed: 0,
     });
-    expect(await inbox({ to: juliana.email })).toEqual([]);
+    expect(await inbox({ to: juliana.email! })).toEqual([]);
 
     await db.membership.updateMany({
       where: { weddingId, userId: juliana.userId },
@@ -434,7 +434,7 @@ describe('Envio das notificações da cerimonialista (worker)', () => {
     });
 
     expect(await digest.send({ userId: juliana.userId, now: evening(5) })).toBe(false);
-    expect(await inbox({ to: juliana.email })).toEqual([]);
+    expect(await inbox({ to: juliana.email! })).toEqual([]);
   });
 
   it('RN07 - com a preferência geral fora do resumo, a resposta não entra', async () => {

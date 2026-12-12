@@ -88,7 +88,7 @@ export class PixKeyNotices {
     now,
   }: {
     weddingId: string;
-    owner: PixKeyOwner;
+    owner: Pick<PixKeyOwner, 'userId' | 'email' | 'firstName'>;
     timezone: string;
     notice: DistributiveOmit<PixKeyNotice, 'to' | 'firstName' | 'weddingTimezone'>;
     now: Date;

@@ -3,6 +3,10 @@ import { BackofficeTransaction } from '@/shared/database/backoffice-transaction'
 import { localDate } from '@/shared/kernel/time/local-date';
 import { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
 import { WeddingScope } from '@/modules/access/application/services/wedding-scope.service';
+import {
+  AccountDeletionScheduledError,
+  accessEndsAt,
+} from '@/modules/access/domain/account/account-deletion';
 import { WeddingNotFoundError } from '@/modules/access/domain/access.errors';
 import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
 import { requireRecentSession } from '@/modules/access/domain/sessions/recent-session';
@@ -172,6 +176,11 @@ export class CancelWeddingDeletion extends WeddingDeletionBase {
     return this.transaction.run(async () => {
       const target = await this.lock({ weddingId });
       if (!target.deletionScheduledFor) throw new NoDeletionScheduledError();
+      // A exclusão da conta é desfeita só pelo cancelar dela (Conta RN09).
+      if (target.accountDeletion)
+        throw new AccountDeletionScheduledError(
+          accessEndsAt({ endsOn: target.deletionScheduledFor }),
+        );
       await this.store.cancel({ weddingId, userId, now });
       return this.store.lifecycle({ weddingId });
     });

@@ -34,10 +34,10 @@ export class StartSession {
     authMethod: AuthMethod;
     staffDomain?: string | null;
     userAgent?: string;
-  }): Promise<{ token: string; expiresAt: Date }> {
+  }): Promise<{ token: string; expiresAt: Date; sessionId: string }> {
     const { token, tokenHash } = this.tokens.generate();
     const expiresAt = renewedExpiry({ now });
-    await this.sessions.create({
+    const { id: sessionId } = await this.sessions.create({
       userId,
       tokenHash,
       now,
@@ -46,6 +46,6 @@ export class StartSession {
       staffDomain,
       userAgent,
     });
-    return { token, expiresAt };
+    return { token, expiresAt, sessionId };
   }
 }

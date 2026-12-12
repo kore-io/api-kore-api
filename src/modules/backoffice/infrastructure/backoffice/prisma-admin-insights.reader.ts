@@ -14,7 +14,7 @@ import type {
 } from '@/modules/backoffice/application/ports/admin-insights.reader.port';
 import type { Page } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
 import { MONEY_ALERT_TYPES, type StaffRole } from '@/modules/backoffice/domain/staff';
-import { loadAlertDetails } from './alert-details';
+import { alertUserId, loadAlertDetails } from './alert-details';
 import { loadLogActors } from './log-actors';
 import { ROW_SELECT, toRow } from './prisma-admin-weddings.reader';
 
@@ -174,7 +174,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
           kind: true,
           status: true,
           referralCode: true,
-          user: { select: { name: true, email: true } },
+          user: { select: { name: true, email: true, status: true } },
           planner: { select: { creditName: true } },
         },
       }),
@@ -186,6 +186,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
         kind: referrer.kind,
         name: referrer.planner?.creditName ?? referrer.user.name ?? '',
         email: referrer.user.email,
+        accountDeleted: referrer.user.status === 'deleted',
         referralCode: referrer.referralCode,
         status: referrer.status,
       })),
@@ -249,7 +250,8 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
   }): Promise<{ items: AdminLogActorOption[]; total: number }> {
     const pattern = `%${escapeLike(term)}%`;
     const rows = await this.db.$queryRaw<(AdminLogActorOption & { total: bigint })[]>`
-      SELECT u.id::text AS "userId", u.name, u.email::text AS email, count(*) OVER () AS total
+      SELECT u.id::text AS "userId", u.name, u.email::text AS email, (u.status = 'deleted') AS "accountDeleted",
+             count(*) OVER () AS total
       FROM users u
       WHERE (u.name ILIKE ${pattern} OR u.email::text ILIKE ${pattern})
         AND EXISTS (
@@ -261,7 +263,12 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
       ORDER BY u.name NULLS LAST, u.email, u.id
       LIMIT ${ACTOR_SEARCH_LIMIT}`;
     return {
-      items: rows.map(({ userId, name, email }) => ({ userId, name, email })),
+      items: rows.map(({ userId, name, email, accountDeleted }) => ({
+        userId,
+        name,
+        email,
+        accountDeleted,
+      })),
       total: num(rows[0]?.total),
     };
   }
@@ -291,13 +298,21 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
     const resolverIds = [
       ...new Set(rows.flatMap((row) => (row.resolvedByUserId ? [row.resolvedByUserId] : []))),
     ];
-    const alertUserIds = [...new Set(rows.flatMap((row) => (row.userId ? [row.userId] : [])))];
+    const alertUserIds = [...new Set(rows.flatMap((row) => alertUserId(row) ?? []))];
     const resolvers = await this.db.user.findMany({
       where: { id: { in: [...resolverIds, ...alertUserIds] } },
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true, email: true, status: true },
     });
     const resolverName = new Map(resolvers.map((user) => [user.id, user.name] as const));
     const userOf = new Map(resolvers.map((user) => [user.id, user] as const));
+    const personOf = (userId: string | null) =>
+      userId
+        ? {
+            name: userOf.get(userId)?.name ?? null,
+            email: userOf.get(userId)?.email ?? null,
+            accountDeleted: userOf.get(userId)?.status === 'deleted',
+          }
+        : null;
     const details = await loadAlertDetails({ db: this.db, rows, weddingIds });
     return {
       items: rows.map((row) => ({
@@ -307,14 +322,9 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
         createdAt: row.createdAt,
         weddingId: row.weddingId,
         coupleNames: details.coupleNames(row.weddingId),
-        userId: row.userId,
+        userId: alertUserId(row),
         // A tela 19 mostra a pessoa do alerta de usuário (sugestão do Crivo no 11b).
-        user: row.userId
-          ? {
-              name: userOf.get(row.userId)?.name ?? null,
-              email: userOf.get(row.userId)?.email ?? null,
-            }
-          : null,
+        user: personOf(alertUserId(row)),
         weddingBlocked: details.blocked(row.weddingId),
         entityType: row.entityType,
         entityId: row.entityId,

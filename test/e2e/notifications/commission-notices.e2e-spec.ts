@@ -78,7 +78,7 @@ describe('Comissão disponível: central, push e e-mail (Comissões RN09; decis�
     const commission = await db.commission.findUniqueOrThrow({ where: { paymentId } });
     const now = new Date(commission.availableAt.getTime() + 60_000);
     await worker.get(ReleaseCommissions).execute({ now, referrerId: referrer.id });
-    return { ...juliana, address, weddingId, commission, now };
+    return { ...juliana, address: address!, weddingId, commission, now };
   }
 
   async function text(id: string): Promise<string> {

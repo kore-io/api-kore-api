@@ -1,3 +1,4 @@
+import type { DeletionHold } from '@/shared/kernel/account/deletion-hold';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@/shared/config/app-config.service';
 import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
@@ -53,6 +54,9 @@ export interface MyWeddingItem {
   awaitingPayment: boolean;
   /** A janela do evento, só enquanto ela está aberta: o botão "Dia do evento" (RN15). */
   eventDayWindow: EventWindow | null;
+  /** Quem pediu a exclusão agendada, se houver (Conta RN09). */
+  deletionSource: 'account' | 'wedding' | null;
+  deletionHold: DeletionHold | null;
 }
 
 export interface MyWeddingsView {
@@ -126,6 +130,8 @@ function itemOf({
     origin: originOf({ row, userId }),
     createdByMe: row.createdByUserId === userId,
     awaitingPayment,
+    deletionSource: row.deletionSource,
+    deletionHold: row.deletionHold,
     eventDayWindow: window && window.start <= now && now < window.end ? window : null,
   };
 }

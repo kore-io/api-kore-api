@@ -330,7 +330,7 @@ describe('Backoffice: acesso e casamentos (Backoffice - acesso RN01, RN02, RN05 
         status: 'purged',
         purgedAt: purgedAt.toISOString(),
         referralSource: 'referral_link',
-        referrer: { id: juliana.id, kind: 'planner', name: 'Juliana Prado' },
+        referrer: { id: juliana.id, kind: 'planner', name: 'Juliana Prado', accountDeleted: false },
         createdAt: expect.any(String),
       });
       const missing = await get(

@@ -12,22 +12,31 @@ export class PrismaPixLikeTextStore implements PixLikeTextStore {
   async context({
     weddingId,
     userId,
+    now,
   }: {
     weddingId: string;
     userId: string;
+    now: Date;
   }): Promise<PixLikeTextContext> {
     const tx = this.tenant.client();
-    const [user, wedding] = await Promise.all([
+    const [user, wedding, change] = await Promise.all([
       tx.user.findUniqueOrThrow({
         where: { id: userId },
         select: { name: true, accessEmailChangedAt: true },
       }),
       tx.wedding.findUniqueOrThrow({ where: { id: weddingId }, select: { slug: true } }),
+      // A RLS só mostra a troca da própria pessoa; o mais antigo é o endereço original.
+      tx.emailChange.findFirst({
+        where: { userId, canceledAt: null, cancelExpiresAt: { gt: now } },
+        orderBy: { changedAt: 'asc' },
+        select: { oldEmail: true },
+      }),
     ]);
     return {
       accessEmailChangedAt: user.accessEmailChangedAt,
       actorFirstName: user.name?.trim().split(/\s+/)[0] || null,
       slug: wedding.slug,
+      openOldEmail: change?.oldEmail ?? null,
     };
   }
 }

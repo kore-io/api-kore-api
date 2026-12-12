@@ -64,7 +64,7 @@ export interface AdminPaymentDetail extends AdminPaymentRow {
   gatewayPaymentId: string | null;
   appliedAt: Date | null;
   appliedByAdminAt: Date | null;
-  referrer: { id: string; name: string } | null;
+  referrer: { id: string; name: string; accountDeleted: boolean } | null;
   commission: { amountCents: number; ratePercent: number; status: string } | null;
   refund: {
     origin: string | null;
@@ -98,7 +98,12 @@ export interface AdminPaymentsReader {
       timezone: string | null;
     };
     payments: (AdminPaymentRow & {
-      commission: { amountCents: number; status: string; referrerName: string } | null;
+      commission: {
+        amountCents: number;
+        status: string;
+        referrerName: string;
+        referrerNameAccountDeleted: boolean;
+      } | null;
     })[];
     courtesies: {
       id: string;

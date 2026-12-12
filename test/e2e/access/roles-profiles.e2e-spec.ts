@@ -91,6 +91,8 @@ describe('Papéis e perfis: /me, perfil ativo e colaboradores (banco real; decis
             expiredAt: null,
             paidThrough: null,
             deletionScheduledFor: null,
+            deletionSource: null,
+            deletionHold: null,
           },
         },
         {
@@ -109,6 +111,8 @@ describe('Papéis e perfis: /me, perfil ativo e colaboradores (banco real; decis
             expiredAt: null,
             paidThrough: null,
             deletionScheduledFor: null,
+            deletionSource: null,
+            deletionHold: null,
           },
         },
       ]);

@@ -27,6 +27,8 @@ export interface PixKeyRecord {
   activeFrom: Date | null;
   canceledAt: Date | null;
   cancelReason: PixKeyCancelReason | null;
+  /** `email_change`: só vale quando o Cancelar da troca de um e-mail vencer (Conta RN04). */
+  activationCause: string | null;
 }
 
 /** A troca confirmada cuja hora já chegou: vale, mesmo antes de a rotina gravar (RN07). */

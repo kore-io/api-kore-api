@@ -37,23 +37,29 @@ export type ReleaseRefusal =
  */
 export function releaseRefusal({
   referrerStatus,
+  closing = false,
   pendingPixKey,
   commissions,
   adjustmentsCents,
   minimumCents,
 }: {
   referrerStatus: string;
+  /** O repasse de encerramento (Conta RN15): o indicador está inativo, e não há mínimo. */
+  closing?: boolean;
   pendingPixKey: boolean;
   commissions: { status: string; amountCents: number }[];
   adjustmentsCents: number;
   minimumCents: number;
 }): ReleaseRefusal | null {
-  if (referrerStatus !== 'active') return { result: 'referrer_blocked' };
+  if (referrerStatus !== 'active' && !(closing && referrerStatus === 'inactive'))
+    return { result: 'referrer_blocked' };
   if (pendingPixKey) return { result: 'pix_key_change_pending' };
   if (commissions.some((commission) => commission.status === 'held'))
     return { result: 'still_held' };
   const amountCents = releaseAmountCents({ commissions, adjustmentsCents });
-  if (amountCents < minimumCents) return { result: 'below_minimum', amountCents, minimumCents };
+  // O encerramento paga o saldo inteiro, sem o repasse mínimo, desde que sobre algum.
+  const minimum = closing ? 1 : minimumCents;
+  if (amountCents < minimum) return { result: 'below_minimum', amountCents, minimumCents: minimum };
   return null;
 }
 

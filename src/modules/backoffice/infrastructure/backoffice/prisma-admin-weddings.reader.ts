@@ -1,3 +1,4 @@
+import { deletionStatesOf } from './deletion-states';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
@@ -9,7 +10,7 @@ import { RECENT_ACCESS_CHANGE_MS } from '@/modules/access/domain/members/recent-
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
 import {
   failedChecksLockedUntil,
-  repeatChangeAdminOnlyUntil,
+  supportChangeAdminOnlyUntil,
 } from '@/modules/backoffice/domain/access-email-change';
 import { recentFailedChecks } from './prisma-access-email-changes';
 import type {
@@ -26,6 +27,8 @@ import type {
   Page,
   WeddingOrigin,
 } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
+import { deletionHoldsOf } from '@/modules/access/infrastructure/persistence/wedding-lifecycle';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 export const ADMIN_PAGE_SIZE = 25;
 const LOG_PAGE_SIZE = 50;
@@ -49,7 +52,7 @@ export const ROW_SELECT = {
     select: {
       id: true,
       kind: true,
-      user: { select: { name: true } },
+      user: { select: { name: true, status: true } },
       planner: { select: { creditName: true } },
     },
   },
@@ -80,6 +83,7 @@ function referrerOf(source: RowSource['referrer']): AdminReferrer | null {
     id: source.id,
     kind: source.kind,
     name: source.planner?.creditName ?? source.user.name ?? '',
+    accountDeleted: source.user.status === 'deleted',
   };
 }
 
@@ -201,6 +205,20 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
         ? await Promise.all([this.publicationPaidAt(weddingId), this.lastReassignment(weddingId)])
         : [null, null];
     // O Dialog da troca do e-mail (RN09): a mesma conta da troca (316(11)(b)).
+    const openCancels = await this.db.emailChange.findMany({
+      where: {
+        userId: { in: wedding.memberships.map((membership) => membership.user.id) },
+        canceledAt: null,
+        cancelExpiresAt: { gt: now },
+      },
+      orderBy: { cancelExpiresAt: 'asc' },
+      select: { userId: true, cancelExpiresAt: true },
+    });
+    const cancelOf = new Map(openCancels.map((change) => [change.userId, change.cancelExpiresAt]));
+    const deletionStates = await deletionStatesOf({
+      db: this.db,
+      userIds: wedding.memberships.map((membership) => membership.user.id),
+    });
     const [paid, failures] = await Promise.all([
       this.db.payment.count({ where: { weddingId, paidAt: { not: null } } }),
       recentFailedChecks({ db: this.db, weddingId, now }),
@@ -237,12 +255,14 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
         return {
           userId: user.id,
           name: user.name,
-          email: user.email,
+          email: activeEmail(user),
           role: membershipRole,
+          deletionState: deletionStates.get(user.id) ?? null,
           accessChangeLockedUntil: until && until > now ? until : null,
           since,
-          accessEmailAdminOnlyUntil: repeatChangeAdminOnlyUntil({
+          accessEmailAdminOnlyUntil: supportChangeAdminOnlyUntil({
             changedAt: user.accessEmailChangedAt,
+            cancelExpiresAt: cancelOf.get(user.id) ?? null,
             now,
           }),
         };
@@ -261,6 +281,10 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
       graceUntil: day(wedding.graceUntil),
       purgeAt: day(wedding.purgeAt),
       deletionScheduledFor: day(wedding.deletionScheduledFor),
+      deletionHold:
+        (
+          await deletionHoldsOf({ client: this.db, weddingIds: [weddingId], now, backoffice: true })
+        ).get(weddingId) ?? null,
       pendingPayment: pending
         ? {
             paymentId: pending.id,
@@ -296,7 +320,7 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
         status: true,
         expiresAt: true,
         user: { select: { name: true } },
-        grantedBy: { select: { name: true } },
+        grantedBy: { select: { name: true, status: true } },
       },
     });
     const window = eventWindow({ eventDate, timezone });
@@ -311,7 +335,8 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
           situation,
           window,
           timezone: timezone ?? DEFAULT_TIMEZONE,
-          invitedBy: row.grantedBy?.name ?? null,
+          invitedBy: row.grantedBy?.status === 'deleted' ? null : (row.grantedBy?.name ?? null),
+          invitedByAccountDeleted: row.grantedBy?.status === 'deleted',
         },
       ];
     });
@@ -343,7 +368,12 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
             select: ROW_SELECT.referrer.select,
           })
         : null;
-    return { at: log.createdAt, previousName: referrerOf(previous)?.name || null };
+    const before = referrerOf(previous);
+    return {
+      at: log.createdAt,
+      previousName: before?.name || null,
+      previousNameAccountDeleted: before?.accountDeleted ?? false,
+    };
   }
 
   async numbers({ weddingId }: { weddingId: string }): Promise<AdminWeddingNumbers | null> {

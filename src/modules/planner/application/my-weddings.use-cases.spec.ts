@@ -32,6 +32,8 @@ const detail = (extra: Partial<CollaborationDetail> = {}): CollaborationDetail =
   referralSource: 'created_by_planner',
   referrerUserId: 'u-j',
   rsvpDeadline: null,
+  deletionSource: null,
+  deletionHold: null,
   stats: { guestsTotal: 0, confirmed: 0, declined: 0, pending: 0, rsvpPercent: 0 },
   slug: 'fernanda-e-joao',
   hasOwner: false,

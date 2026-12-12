@@ -1,3 +1,7 @@
+import {
+  deletionHoldsOf,
+  deletionSourceOf,
+} from '@/modules/access/infrastructure/persistence/wedding-lifecycle';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@/generated/prisma/client';
 import { TenantTransaction } from '@/shared/database/tenant-transaction';
@@ -23,6 +27,8 @@ const WEDDING_SELECT = {
   createdByUserId: true,
   referralSource: true,
   rsvpDeadline: true,
+  deletionScheduledFor: true,
+  accountDeletionRequestId: true,
   referrer: { select: { userId: true } },
   partners: { select: { slot: true, displayName: true }, orderBy: { slot: 'asc' } },
   stats: {
@@ -41,7 +47,10 @@ type WeddingRow = Prisma.WeddingGetPayload<{ select: typeof WEDDING_SELECT }>;
 const day = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
 const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? '';
 
-function toRow(wedding: WeddingRow): CollaborationRow {
+function toRow(
+  wedding: WeddingRow,
+  deletionHold: CollaborationRow['deletionHold'] = null,
+): CollaborationRow {
   const name = (slot: number) =>
     firstName(wedding.partners.find((partner) => partner.slot === slot)?.displayName ?? '');
   return {
@@ -57,6 +66,8 @@ function toRow(wedding: WeddingRow): CollaborationRow {
     referralSource: wedding.referralSource,
     referrerUserId: wedding.referrer?.userId ?? null,
     rsvpDeadline: day(wedding.rsvpDeadline),
+    deletionSource: deletionSourceOf({ wedding }),
+    deletionHold,
     stats: {
       guestsTotal: wedding.stats?.guestsTotal ?? 0,
       confirmed: wedding.stats?.confirmed ?? 0,
@@ -84,7 +95,11 @@ export class PrismaPlannerWeddingsReader implements PlannerWeddingsReader {
       },
       select: { wedding: { select: WEDDING_SELECT } },
     });
-    return memberships.map(({ wedding }) => toRow(wedding));
+    const holds = await deletionHoldsOf({
+      client: this.tenant.client(),
+      weddingIds: memberships.map(({ wedding }) => wedding.id),
+    });
+    return memberships.map(({ wedding }) => toRow(wedding, holds.get(wedding.id) ?? null));
   }
 
   async awaitingPayment({ weddingIds }: { weddingIds: string[] }): Promise<Set<string>> {
@@ -169,7 +184,10 @@ export class PrismaPlannerWeddingsReader implements PlannerWeddingsReader {
       orderBy: { createdAt: 'asc' },
     });
     return {
-      ...toRow(membership.wedding),
+      ...toRow(
+        membership.wedding,
+        (await deletionHoldsOf({ client: tx, weddingIds: [weddingId] })).get(weddingId) ?? null,
+      ),
       slug: membership.wedding.slug,
       hasOwner: owners > 0,
       blocked: membership.wedding.blockedAt !== null,

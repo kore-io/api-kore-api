@@ -1,3 +1,4 @@
+import type { DataSubjectState } from '@/modules/backoffice/domain/data-subject-request';
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
 import type { AdminWeddingRow, Page } from './admin-weddings.reader.port';
 
@@ -31,7 +32,9 @@ export interface AdminReferrerRow {
   name: string;
   /** O nome da assinatura e do destaque da indicação. */
   creditName: string | null;
-  email: string;
+  /** Nulo na conta excluída (Conta RN11 e C15). */
+  email: string | null;
+  accountDeleted: boolean;
   cities: string[];
   status: AdminReferrerStatus;
   /** Casais trazidos: os casamentos com ela de indicadora, sem a lápide. */
@@ -54,8 +57,40 @@ export interface AdminReferrerListQuery {
   page: number;
 }
 
+/** O repasse de encerramento de quem saiu (Conta RN15; contrato 484 v2 g). */
+export interface AdminReferrerClosing {
+  state: 'waiting_commissions' | 'checking' | 'no_pix_key' | 'created' | 'paid';
+  /** Só em `checking`: por que a rotina não criou o repasse. */
+  reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
+  balanceCents: number;
+  since: Date;
+  /** Parado há 30 dias (L3): desde quando; nulo antes disso. */
+  stalledSince: Date | null;
+}
+
+/** As conferências do encerramento que ainda não têm repasse para listar (aba Repasses). */
+export interface AdminClosingCheck {
+  referrerId: string;
+  /** Nulo na conta excluída (a lápide apaga o nome). */
+  name: string | null;
+  state: 'checking' | 'no_pix_key';
+  reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
+  balanceCents: number;
+  since: Date;
+}
+
 /** O cabeçalho do detalhe, igual em todas as abas. */
 export interface AdminReferrerProfile extends AdminReferrerRow {
+  userId: string;
+  /** O estado do pedido de exclusão da conta, sem os dados do pedido (Conta RN19); nulo sem pedido. */
+  deletionState: DataSubjectState | null;
+  /** O Dialog da troca do e-mail pela pessoa indicadora (Conta RN07). */
+  accessEmailChange: {
+    /** Falso sem CPF ou CNPJ cadastrado: não há o que conferir. */
+    taxIdCheck: boolean;
+    lockedUntil: Date | null;
+    adminOnlyUntil: Date | null;
+  };
   createdAt: Date;
   /** O percentual em leitura ("20% · padrão das Configurações"; decisão 75). */
   ratePercent: number;
@@ -64,6 +99,8 @@ export interface AdminReferrerProfile extends AdminReferrerRow {
   taxIdEncrypted: string | null;
   /** A chave Pix vigente, mascarada; só para o Admin (decisão 69). */
   pixKeyMasked?: string | null;
+  /** O encerramento de quem saiu; nulo se a conta não está em encerramento. Só para o Admin. */
+  closing?: AdminReferrerClosing | null;
   block: {
     blockedAt: Date;
     blockedBy: { userId: string; name: string | null } | null;
@@ -117,6 +154,8 @@ export interface AdminReferrerPayout {
   id: string;
   status: 'requested' | 'held' | 'processing' | 'paid' | 'rejected';
   holdReason: string | null;
+  /** O repasse de encerramento da conta excluída (Conta RN15; decisão 496(4)). */
+  closing: boolean;
   amountCents: number;
   pixKeyMasked: string;
   /** Nulo até o Pix de saída do Asaas (decisão 424(1)). */
@@ -140,7 +179,11 @@ export interface AdminReferrerPixKey {
 export interface AdminReferrersReader {
   list(input: AdminReferrerListQuery & { role: StaffRole }): Promise<Page<AdminReferrerRow>>;
   /** Nulo sem o indicador (ou fora dos tipos do lançamento). */
-  profile(input: { referrerId: string; role: StaffRole }): Promise<AdminReferrerProfile | null>;
+  profile(input: {
+    referrerId: string;
+    role: StaffRole;
+    now: Date;
+  }): Promise<AdminReferrerProfile | null>;
   weddings(input: { referrerId: string; page: number }): Promise<Page<AdminWeddingRow>>;
   statement(input: {
     referrerId: string;

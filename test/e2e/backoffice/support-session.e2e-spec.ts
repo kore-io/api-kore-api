@@ -14,6 +14,7 @@ import { publishByPayment } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedReferrerWedding, seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const ORIGIN = process.env.ALLOWED_ORIGINS?.split(',')[0] ?? 'http://localhost:5173';
 const MINUTE_MS = 60_000;
@@ -114,6 +115,48 @@ describe('Backoffice: Ver como o casal (Backoffice - acesso RN08; banco real)', 
     expect(queue.body.error).toBe('SUPPORT_READ_ONLY');
   });
 
+  it('Conta RN11 - no Ver como o casal, a última resposta de quem teve a conta excluída vem com a marca', async () => {
+    const { support, ana, weddingId } = await viewing();
+    await db.party.updateMany({
+      where: { weddingId },
+      data: {
+        deliveryStatus: 'responded',
+        respondedAt: new Date(),
+        lastResponseActor: 'couple',
+        lastResponseUserId: ana.userId,
+      },
+    });
+    await markAccountDeleted({ db, userId: ana.userId });
+
+    const response = await http()
+      .get(`/v1/weddings/${weddingId}/parties`)
+      .set('Cookie', support.cookie)
+      .expect(200);
+
+    expect(response.body.data[0].lastResponse).toMatchObject({
+      actorName: null,
+      actorNameAccountDeleted: true,
+    });
+  });
+
+  it('Conta RN11 - a função das contas excluídas só responde pelo casamento da sessão', async () => {
+    const { ana, weddingId } = await viewing();
+    const other = await couple();
+    await markAccountDeleted({ db, userId: ana.userId });
+    await markAccountDeleted({ db, userId: other.ana.userId });
+    const prisma = app.get(PrismaService);
+
+    for (const role of ['kore_app', 'kore_support']) {
+      const rows = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT set_config('app.wedding_id', ${weddingId}, true)`;
+        await tx.$executeRawUnsafe(`SET LOCAL ROLE ${role}`);
+        return tx.$queryRaw<{ id: string }[]>`
+          SELECT id::text AS id FROM wedding_deleted_accounts() AS id`;
+      });
+      expect(rows).toEqual([{ id: ana.userId }]);
+    }
+  });
+
   it('RN08 - começa com o motivo; o /me traz a faixa; as telas do casal leem como a colaboradora', async () => {
     const { support, weddingId, supportSessionId } = await viewing();
     const me = await http().get('/v1/me').set('Cookie', support.cookie).expect(200);
@@ -131,6 +174,8 @@ describe('Backoffice: Ver como o casal (Backoffice - acesso RN08; banco real)', 
         expiredAt: null,
         paidThrough: endDate,
         deletionScheduledFor: null,
+        deletionSource: null,
+        deletionHold: null,
       },
       startedAt: expect.any(String),
       expiresAt: expect.any(String),
@@ -204,6 +249,23 @@ describe('Backoffice: Ver como o casal (Backoffice - acesso RN08; banco real)', 
       .set('Cookie', support.cookie)
       .expect(403);
     expect(exported.body.error).toBe('SUPPORT_READ_ONLY');
+  });
+
+  it('Conta RN21 - no Ver como o casal, pedir e baixar a exportação dos dados é 403, e nada é criado', async () => {
+    const { support } = await viewing();
+    for (const [path, body] of [
+      ['/v1/me/data-export', {}],
+      ['/v1/me/data-export/download', { token: 'x'.repeat(43) }],
+    ] as const) {
+      const response = await http()
+        .post(path)
+        .set('Cookie', support.cookie)
+        .set('Origin', ORIGIN)
+        .send(body)
+        .expect(403);
+      expect((response.body as { error: string }).error).toBe('ACTION_NOT_ALLOWED');
+    }
+    expect(await db.dataExportRequest.count({ where: { userId: support.userId } })).toBe(0);
   });
 
   it('RN08 - outro casamento é 403 ACTION_NOT_ALLOWED; a central do dono também fica fora', async () => {

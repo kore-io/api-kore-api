@@ -4,7 +4,13 @@ import type { PixKeyKind } from '@/modules/gifts/domain/pix-key-view';
 
 /** O que mudou no casamento, ou em quem é dono dele, e derruba o pedido (RN11). */
 export type PixKeyDropReason =
-  'blocked' | 'deletion_scheduled' | 'requester_removed' | 'access_email_changed';
+  | 'blocked'
+  | 'deletion_scheduled'
+  | 'requester_removed'
+  /** O suporte trocou o e-mail de acesso. */
+  | 'access_email_changed'
+  /** A própria pessoa trocou (Conta RN02); no banco, o mesmo motivo do suporte. */
+  | 'own_email_changed';
 
 /** O pedido que caiu e quem recebe o aviso: as pessoas donas que ficam. */
 export interface DroppedPixKey {
@@ -29,7 +35,20 @@ export interface PixKeyDrop<Input> {
 export type SystemPixKeyDrop = PixKeyDrop<{
   weddingId: string;
   reason: Exclude<PixKeyDropReason, 'requester_removed'>;
-}>;
+}> & {
+  /**
+   * O pedido que o Cancelar da troca do e-mail já derrubou (Conta RN03): grava o
+   * log e devolve quem recebe o aviso.
+   */
+  recordCanceledByEmailChange(input: {
+    weddingId: string;
+    pixKeyId: string;
+    kind: PixKeyKind;
+    keyMasked: string;
+    userId: string;
+    now: Date;
+  }): Promise<Pick<DroppedPixKey, 'owners' | 'timezone'>>;
+};
 
 /** Pela transação de quem sai, ainda como pessoa dona: só o pedido que ela fez. */
 export type LeavingOwnerPixKeyDrop = PixKeyDrop<{ weddingId: string; userId: string }>;

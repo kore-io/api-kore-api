@@ -40,6 +40,7 @@ export interface InvitationSnapshot {
     userId: string;
     email: string;
     name: string | null;
+    accountDeleted: boolean;
     partnerName: string | null;
     referrerKind: 'planner' | 'seller' | null;
     creditName: string | null;

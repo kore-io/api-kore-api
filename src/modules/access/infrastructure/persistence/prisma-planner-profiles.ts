@@ -14,6 +14,7 @@ import {
   nextReferralCode,
   referralCodeBase,
 } from '@/modules/access/domain/invitations/invitation-acceptance';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /**
  * Conflitos seguidos no código antes de desistir. Cada um é outro aceite que
@@ -164,12 +165,13 @@ export class PrismaPlannerProfiles implements PlannerProfiles {
       referralCode: referrer.referralCode,
       referralDiscountEnabled: referrer.referralDiscountEnabled,
       ratePercent: referrer.ratePercent,
-      creditName: planner.creditName,
+      // Nulo só na conta excluída, que já não entra (484(14)).
+      creditName: planner.creditName ?? '',
       phone: planner.phone,
       whatsapp: planner.whatsapp,
       cities: planner.cities,
       creditHidden: planner.creditHiddenAt !== null,
-      user: referrer.user,
+      user: { ...referrer.user, email: activeEmail(referrer.user) },
     };
   }
 

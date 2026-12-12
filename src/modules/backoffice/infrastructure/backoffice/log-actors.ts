@@ -22,7 +22,7 @@ export async function loadLogActors({
   const [users, memberships, referrers, partners] = await Promise.all([
     db.user.findMany({
       where: { id: { in: userIds } },
-      select: { id: true, name: true, platformRole: true },
+      select: { id: true, name: true, platformRole: true, status: true },
     }),
     db.membership.findMany({
       where: { userId: { in: userIds }, weddingId: { in: weddingIds } },
@@ -78,7 +78,7 @@ export async function loadLogActors({
         (row.weddingId ? membershipRole.get(`${row.actorUserId}:${row.weddingId}`) : null) ??
         referrerKind.get(row.actorUserId) ??
         null;
-      return { name: user?.name ?? null, role };
+      return { name: user?.name ?? null, role, accountDeleted: user?.status === 'deleted' };
     },
     coupleOf: (weddingId: string) => couple.get(weddingId)?.join(' & ') ?? null,
   };

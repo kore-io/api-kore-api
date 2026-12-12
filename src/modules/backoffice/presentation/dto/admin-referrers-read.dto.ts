@@ -1,3 +1,7 @@
+import {
+  DATA_SUBJECT_STATES,
+  type DataSubjectState,
+} from '@/modules/backoffice/domain/data-subject-request';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
@@ -98,7 +102,9 @@ export class AdminReferrerRowResponse {
   @ApiProperty({ example: 'Juliana Prado' }) name: string;
   @ApiProperty({ type: String, nullable: true, example: 'Prado Assessoria' })
   creditName: string | null;
-  email: string;
+  @ApiProperty({ type: String, nullable: true }) email: string | null;
+  @ApiProperty({ description: 'A conta foi excluída: sem e-mail nem nome (Conta RN11).' })
+  accountDeleted: boolean;
   @ApiProperty({ type: [String], example: ['Campinas', 'Valinhos'] }) cities: string[];
   @ApiProperty({ enum: ADMIN_REFERRER_STATUSES }) status: AdminReferrerStatus;
   /** Casais trazidos (sem os casamentos apagados). */
@@ -114,6 +120,7 @@ export class AdminReferrerRowResponse {
       name: row.name,
       creditName: row.creditName,
       email: row.email,
+      accountDeleted: row.accountDeleted,
       cities: [...row.cities],
       status: row.status,
       couplesCount: row.couplesCount,
@@ -146,7 +153,42 @@ class AdminReferrerBlockResponse {
   @ApiProperty({ type: String, nullable: true }) reason: string | null;
 }
 
+/** A troca do e-mail de quem não consegue entrar (Conta RN07). */
+class AdminReferrerAccessEmailChangeResponse {
+  /** Falso sem CPF ou CNPJ cadastrado: não dá para conferir nem trocar. */
+  taxIdCheck: boolean;
+  /** As 3 conferências erradas em 24 h travam a troca até aqui (o Admin libera). */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) lockedUntil: string | null;
+  /** Até aqui a troca é só do Admin: a 2ª em 7 dias ou um Cancelar ainda valendo. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) adminOnlyUntil: string | null;
+}
+
+/** O repasse de encerramento de quem saiu (Conta RN15), só para o Admin. */
+class AdminReferrerClosingResponse {
+  @ApiProperty({ enum: ['waiting_commissions', 'checking', 'no_pix_key', 'created', 'paid'] })
+  state: 'waiting_commissions' | 'checking' | 'no_pix_key' | 'created' | 'paid';
+  /** Em `checking`: outro repasse aberto ou a chave pedida na janela de uma troca de e-mail. */
+  @ApiProperty({
+    type: String,
+    enum: ['open_payout', 'recent_pix_key', 'rejected_payout'],
+    nullable: true,
+  })
+  reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
+  /** O saldo guardado, em centavos. */
+  balanceCents: number;
+  @ApiProperty({ format: 'date-time' }) since: string;
+  /** Parado há 30 dias: desde quando. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) stalledSince: string | null;
+}
+
 class AdminReferrerHeaderResponse extends AdminReferrerRowResponse {
+  /** A conta da pessoa indicadora. */
+  @ApiProperty({ format: 'uuid' }) userId: string;
+  /** O estado do pedido de exclusão da conta, sem os dados do pedido (Conta RN19). */
+  @ApiProperty({ enum: [...DATA_SUBJECT_STATES], nullable: true })
+  deletionState: DataSubjectState | null;
+  @ApiProperty({ type: AdminReferrerAccessEmailChangeResponse })
+  accessEmailChange: AdminReferrerAccessEmailChangeResponse;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
   /** "20% · padrão das Configurações" (decisão 75). */
   @ApiProperty({ example: 20 }) ratePercent: number;
@@ -158,6 +200,9 @@ class AdminReferrerHeaderResponse extends AdminReferrerRowResponse {
   /** A chave Pix vigente, mascarada; o servidor omite para o suporte (decisão 69). */
   @ApiProperty({ type: String, nullable: true, required: false, example: 'jul***@prado.com.br' })
   pixKeyMasked?: string | null;
+  /** O encerramento de quem saiu; nulo se não está em encerramento. Omitido para o suporte. */
+  @ApiProperty({ type: AdminReferrerClosingResponse, nullable: true, required: false })
+  closing?: AdminReferrerClosingResponse | null;
   @ApiProperty({ type: AdminReferrerBlockResponse, nullable: true })
   block: AdminReferrerBlockResponse | null;
 }
@@ -279,6 +324,8 @@ class AdminReferrerPayoutResponse {
     nullable: true,
   })
   holdReason: string | null;
+  /** O repasse de encerramento, criado pela API para a conta excluída (Conta RN15). */
+  closing: boolean;
   @ApiProperty({ example: 15804 }) amountCents: number;
   @ApiProperty({ example: 'jul***@prado.com.br' }) pixKeyMasked: string;
   /** Nulo até o Pix de saída do Asaas (424(1)). */
@@ -341,12 +388,30 @@ export class AdminReferrerDetailResponse {
     const { referrer } = detail;
     const header: AdminReferrerHeaderResponse = {
       ...AdminReferrerRowResponse.from({ row: referrer }),
+      userId: referrer.userId,
+      deletionState: referrer.deletionState,
+      accessEmailChange: {
+        taxIdCheck: referrer.accessEmailChange.taxIdCheck,
+        lockedUntil: iso(referrer.accessEmailChange.lockedUntil),
+        adminOnlyUntil: iso(referrer.accessEmailChange.adminOnlyUntil),
+      },
       createdAt: referrer.createdAt.toISOString(),
       ratePercent: referrer.ratePercent,
       rateIsDefault: referrer.rateIsDefault,
       taxIdType: referrer.taxIdType,
       taxIdMasked: referrer.taxIdMasked,
       ...(referrer.pixKeyMasked !== undefined ? { pixKeyMasked: referrer.pixKeyMasked } : {}),
+      ...(referrer.closing !== undefined
+        ? {
+            closing: referrer.closing
+              ? {
+                  ...referrer.closing,
+                  since: referrer.closing.since.toISOString(),
+                  stalledSince: iso(referrer.closing.stalledSince),
+                }
+              : null,
+          }
+        : {}),
       block: referrer.block
         ? {
             blockedAt: referrer.block.blockedAt.toISOString(),

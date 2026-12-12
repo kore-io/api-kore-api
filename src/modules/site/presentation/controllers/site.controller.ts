@@ -37,6 +37,8 @@ import {
   UpdateSiteSectionBody,
   UpdateSongQuestionBody,
 } from '@/modules/site/presentation/dto/site.dto';
+import { FrozenDuringAccountDeletion } from '@/modules/access/presentation/http/decorators/frozen-during-account-deletion.decorator';
+import { AccountDeletionScheduledErrorBody } from '@/modules/access/presentation/dto/account-deletion-error.dto';
 import { UpdateSongQuestion } from '@/modules/site/application/editor/update-song-question.use-case';
 
 /** Editor do site (F2): leitura e Dados básicos. */
@@ -53,10 +55,13 @@ export class SiteController {
 
   /** A pergunta de música do RSVP: ligada e o texto (Música RN01 e RN02). */
   @Put('song-question')
+  @FrozenDuringAccountDeletion({ field: 'pixKeyWarningConfirmed' })
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
     WeddingNotFoundErrorBody,
+    RecentAccessChangeErrorBody,
   )
   async songQuestion(
     @CurrentSession() session: AuthenticatedSession,
@@ -69,6 +74,7 @@ export class SiteController {
         weddingId,
         enabled: body.enabled,
         text: body.text,
+        pixKeyWarningConfirmed: body.pixKeyWarningConfirmed,
         now: new Date(),
       });
     } catch (error) {
@@ -78,7 +84,9 @@ export class SiteController {
 
   /** Grava uma seção inteira: ligada, título e conteúdo (Seções RN04 a RN13). */
   @Put('sections/:type')
+  @FrozenDuringAccountDeletion({ field: 'pixKeyWarningConfirmed' })
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
     WeddingNotFoundErrorBody,
@@ -162,7 +170,9 @@ export class SiteController {
 
   /** Grava os Dados básicos; só o enviado muda (Dados básicos RN02 a RN10). */
   @Patch()
+  @FrozenDuringAccountDeletion({ field: 'pixKeyWarningConfirmed' })
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ActionNotAllowedErrorBody,
     WeddingNotFoundErrorBody,

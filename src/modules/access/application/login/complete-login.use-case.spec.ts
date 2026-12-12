@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import type { AccessIpLogWriter } from '@/modules/logs/application/ports/access-ip-log-writer.port';
 import type { ProductEventRecorder } from '@/modules/product-events/application/ports/product-event-recorder.port';
 import { UserBlockedError } from '@/modules/access/domain/access.errors';
+import { EmailReservedError } from '@/modules/access/domain/account/email-change';
 import { CompleteLogin } from './complete-login.use-case';
 import type { ProfileDirectory } from '@/modules/access/application/ports/profile-directory.port';
 import type {
@@ -18,6 +19,7 @@ function build({ account, created }: { account: UserAccount; created: boolean })
     createOrGet: jest.fn().mockResolvedValue({ account, created }),
     ensureIdentity: jest.fn().mockResolvedValue(undefined),
     recordLogin: jest.fn().mockResolvedValue(undefined),
+    keepLoginIfEmailUnchanged: jest.fn().mockResolvedValue(true),
   };
   const profiles: ProfileDirectory = {
     listProfiles: jest.fn().mockResolvedValue([]),
@@ -28,7 +30,7 @@ function build({ account, created }: { account: UserAccount; created: boolean })
     record: jest.fn().mockResolvedValue(undefined),
   } satisfies ProductEventRecorder;
   const startSession = {
-    execute: jest.fn().mockResolvedValue({ token: 'tok', expiresAt: now }),
+    execute: jest.fn().mockResolvedValue({ token: 'tok', expiresAt: now, sessionId: 's1' }),
   } as unknown as jest.Mocked<StartSession>;
   return {
     useCase: new CompleteLogin(accounts, profiles, ipLog, productEvents, startSession),
@@ -133,5 +135,18 @@ describe('CompleteLogin', () => {
 
     await expect(useCase.execute(input)).rejects.toThrow(UserBlockedError);
     expect(startSession.execute).not.toHaveBeenCalled();
+  });
+
+  it('Conta RN02 - se uma troca de e-mail valeu no meio do login, a sessão cai e o endereço está reservado', async () => {
+    const { useCase, accounts } = build({
+      account: { id: 'u1', email: 'novo@kore.local', status: 'active' },
+      created: false,
+    });
+    accounts.keepLoginIfEmailUnchanged.mockResolvedValue(false);
+
+    await expect(useCase.execute(input)).rejects.toThrow(EmailReservedError);
+    expect(accounts.keepLoginIfEmailUnchanged).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'u1', email: 'novo@kore.local', sessionId: 's1' }),
+    );
   });
 });

@@ -9,6 +9,7 @@ import type {
   EventStaffStore,
   EventStaffWedding,
 } from '@/modules/access/application/ports/event-staff-store.port';
+import { activeEmail } from '@/shared/kernel/account/active-email';
 
 type Json = Omit<EventStaffInvitation, 'expiresAt' | 'revokedAt' | 'eventDate'> & {
   expiresAt: string;
@@ -73,10 +74,16 @@ export class PrismaEventStaffStore implements EventStaffStore {
 
   async names({ weddingId }: { weddingId: string }) {
     const rows = await this.tenant.client().$queryRaw<
-      { id: string; name: string | null; invitedBy: string | null }[]
-    >`SELECT access_id::text AS id, name, granted_by_name AS "invitedBy"
+      { id: string; name: string | null; invitedBy: string | null; deleted: boolean }[]
+    >`SELECT access_id::text AS id, name, granted_by_name AS "invitedBy",
+             granted_by_deleted AS deleted
       FROM event_staff_names(${weddingId}::uuid)`;
-    return new Map(rows.map(({ id, ...names }) => [id, names]));
+    return new Map(
+      rows.map(({ id, name, invitedBy, deleted }) => [
+        id,
+        { name, invitedBy: deleted ? null : invitedBy, invitedByAccountDeleted: deleted },
+      ]),
+    );
   }
 
   async inviterMemberships({ weddingId }: { weddingId: string }): Promise<Map<string, string>> {
@@ -223,7 +230,11 @@ export class PrismaEventStaffStore implements EventStaffStore {
     });
     if (!user) return null;
     const { eventStaffTermsVersion, ...account } = user;
-    return { ...account, confidentialityVersion: eventStaffTermsVersion };
+    return {
+      ...account,
+      email: activeEmail(account),
+      confidentialityVersion: eventStaffTermsVersion,
+    };
   }
 
   async isMember({ weddingId, userId }: { weddingId: string; userId: string }): Promise<boolean> {

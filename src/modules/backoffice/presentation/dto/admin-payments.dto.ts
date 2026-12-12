@@ -135,6 +135,8 @@ export class AdminPaymentsResponse {
 class AdminPaymentReferrerResponse {
   @ApiProperty({ format: 'uuid' }) id: string;
   name: string;
+  /** A conta foi excluída (Conta RN11). */
+  @ApiProperty() accountDeleted: boolean;
 }
 
 class AdminPaymentCommissionResponse {
@@ -172,6 +174,8 @@ class RefundPreviewItemResponse {
 
 class RefundPreviewCommissionResponse {
   referrerName: string;
+  /** A conta foi excluída (Conta RN11). */
+  @ApiProperty() referrerNameAccountDeleted: boolean;
   totalCents: number;
   /** O que já saiu num repasse (pago ou em processamento) e vira ajuste negativo. */
   paidCents: number;

@@ -57,6 +57,13 @@ export interface DashboardGifts {
   keyState: 'none' | 'awaiting_confirmation' | 'active';
 }
 
+/** O e-mail de contato trocado pela outra pessoa, enquanto o Cancelar dela vale. */
+export interface ContactEmailChange {
+  email: string;
+  changedAt: Date;
+  until: Date;
+}
+
 /** As leituras do Dashboard, na transação da requisição (RLS do vínculo). */
 export interface DashboardReader {
   wedding({ weddingId }: { weddingId: string }): Promise<DashboardWedding | null>;
@@ -65,6 +72,11 @@ export interface DashboardReader {
   delivery({ weddingId }: { weddingId: string }): Promise<DeliveryCounts>;
   reminderQueue({ weddingId }: { weddingId: string }): Promise<ReminderQueue>;
   gifts({ weddingId, now }: { weddingId: string; now: Date }): Promise<DashboardGifts>;
+  /**
+   * Nulo para quem fez a troca e para quem não é pessoa dona nem o Ver como o
+   * casal: quem decide é a função do banco (Conta RN05).
+   */
+  contactEmailChange(input: { weddingId: string; now: Date }): Promise<ContactEmailChange | null>;
   /** As 5 notificações mais recentes do usuário neste casamento, lidas ou não. */
   notifications({
     userId,

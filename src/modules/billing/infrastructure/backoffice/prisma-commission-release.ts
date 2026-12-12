@@ -30,8 +30,23 @@ export class PrismaCommissionRelease implements CommissionRelease {
         RETURNING c.id::text AS id, r.user_id::text AS "referrerUserId",
                   c.wedding_id::text AS "weddingId", c.amount_cents AS "amountCents"`;
       if (released.length === 0) return released;
+      // A conta excluída não recebe notificação nova (Conta RN10, 475 A11): o dinheiro segue
+      // para o repasse de encerramento, e a lápide não guarda o nome do casal de quem saiu.
+      const deletedUsers = new Set(
+        (
+          await tx.user.findMany({
+            where: {
+              id: { in: [...new Set(released.map((row) => row.referrerUserId))] },
+              status: 'deleted',
+            },
+            select: { id: true },
+          })
+        ).map((user) => user.id),
+      );
+      const notifiable = released.filter((row) => !deletedUsers.has(row.referrerUserId));
+      if (notifiable.length === 0) return released;
       const partners = await tx.partner.findMany({
-        where: { weddingId: { in: [...new Set(released.map((row) => row.weddingId))] } },
+        where: { weddingId: { in: [...new Set(notifiable.map((row) => row.weddingId))] } },
         select: { weddingId: true, slot: true, displayName: true },
       });
       const namesOf = (weddingId: string): [string, string] => {
@@ -44,7 +59,7 @@ export class PrismaCommissionRelease implements CommissionRelease {
       // "R$ 67,42 de comissão de Ana e Marcos disponível para repasse" (RN09): o
       // app monta o texto; os nomes vão no payload (a lápide não os apaga daqui).
       await tx.notification.createMany({
-        data: released.map((row, index) => ({
+        data: notifiable.map((row, index) => ({
           id: uuidV7({ now: now.getTime() + index }),
           userId: row.referrerUserId,
           weddingId: row.weddingId,

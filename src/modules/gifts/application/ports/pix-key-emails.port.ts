@@ -18,6 +18,8 @@ export type PixKeyNotice = { to: string; firstName: string | null; weddingTimezo
       keyMasked: string;
       holderName: string;
       screenUrl: string;
+      /** Só a chave que espera o Cancelar da troca de um e-mail (Conta RN04). */
+      activeFrom?: Date;
     }
   | {
       email: 'change_confirm';
@@ -39,6 +41,8 @@ export type PixKeyNotice = { to: string; firstName: string | null; weddingTimezo
       holderName: string;
       activeFrom: Date;
       cancelUrl: string;
+      /** A data saiu do Cancelar da troca de um e-mail, não das 48 h. */
+      afterEmailChange?: boolean;
     }
   | { email: 'holder_confirm'; holderName: string; city: string; confirmUrl: string }
   | {
@@ -52,12 +56,15 @@ export type PixKeyNotice = { to: string; firstName: string | null; weddingTimezo
   | {
       /** Texto do site que parece ter chave Pix, salvo com o aviso confirmado (Agradecimento RN11). */
       email: 'pix_like_text';
+      toOldEmail?: false;
       actorName: string | null;
       /** Os nomes das seções, em português. */
       sections: string[];
       /** Nulo antes de o casamento ter endereço. */
       siteUrl: string | null;
     }
+  /** A cópia ao e-mail antigo na janela do Cancelar: sem nome, seção nem botão (484(6)). */
+  | { email: 'pix_like_text'; toOldEmail: true }
   | { email: 'change_canceled'; screenUrl: string }
   | { email: 'registration_canceled'; screenUrl: string }
   | { email: 'holder_canceled'; screenUrl: string }

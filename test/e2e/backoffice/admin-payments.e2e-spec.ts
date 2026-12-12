@@ -17,6 +17,7 @@ import {
 import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedReferrer } from '../support/factories/referrers';
 import { seedWedding } from '../support/factories/weddings';
+import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const ORIGIN = process.env.ALLOWED_ORIGINS?.split(',')[0] ?? 'http://localhost:5173';
 const DAY_MS = 86_400_000;
@@ -274,7 +275,7 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
       netCents: 1000,
       gatewayPaymentId: stored.gatewayPaymentId,
       appliedAt: stored.appliedAt!.toISOString(),
-      referrer: { id: referrer.id, name: expect.any(String) },
+      referrer: { id: referrer.id, name: expect.any(String), accountDeleted: false },
       commission: {
         amountCents: commission.amountCents,
         ratePercent: commission.ratePercent,
@@ -300,7 +301,19 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
       amountCents: commission.amountCents,
       status: 'pending',
       referrerName: expect.any(String),
+      referrerNameAccountDeleted: false,
     });
+
+    const { userId } = await db.referrer.findUniqueOrThrow({ where: { id: referrer.id } });
+    await markAccountDeleted({ db, userId });
+    const gone = (await get(admin.cookie, `/payments/${paymentId}`).expect(200)).body;
+    expect(gone.referrer).toMatchObject({ accountDeleted: true });
+    const billing = await get(admin.cookie, `/weddings/${weddingId}`, { tab: 'billing' });
+    expect(billing.body.billing.payments[0].commission).toMatchObject({
+      referrerNameAccountDeleted: true,
+    });
+    const general = await get(admin.cookie, `/weddings/${weddingId}`).expect(200);
+    expect(general.body.general.referrer).toMatchObject({ accountDeleted: true });
   });
 
   it('RN07 - o CSV traz a linha de estorno com os valores negativos e sem a taxa, e a coluna aplicado', async () => {

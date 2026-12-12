@@ -23,10 +23,13 @@ export function renderEmailHtml({
   preheader,
   blocks,
   footer,
+  closing = SUPPORT_LINE,
 }: {
   preheader: string;
   blocks: EmailBlock[];
   footer: string;
+  /** O fecho antes do rodapé; o padrão é a linha do suporte. */
+  closing?: string;
 }): string {
   const body = blocks
     .map((block) => {
@@ -55,7 +58,7 @@ export function renderEmailHtml({
 <table role="presentation" width="600" style="max-width:600px;background:${EMAIL_THEME.cardBackground};padding:32px;font-family:Arial,sans-serif;color:${EMAIL_THEME.text}">
 <tr><td><p style="font-size:20px;font-weight:bold;margin:0 0 24px">Kore</p>
 ${body}
-<p style="margin:24px 0 16px">${escapeHtml({ text: SUPPORT_LINE })}</p>
+<p style="margin:24px 0 16px">${escapeHtml({ text: closing })}</p>
 <p style="font-size:12px;color:${EMAIL_THEME.mutedText};margin:0">${escapeHtml({ text: footer })}</p>
 </td></tr></table></td></tr></table></body></html>`;
 }

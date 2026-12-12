@@ -1,3 +1,5 @@
+import { AccountDeletionScheduledErrorBody } from '@/modules/access/presentation/dto/account-deletion-error.dto';
+import { FrozenDuringAccountDeletion } from '@/modules/access/presentation/http/decorators/frozen-during-account-deletion.decorator';
 import {
   Body,
   Controller,
@@ -78,8 +80,12 @@ export class PayoutDataController {
     try {
       const rows = await this.payoutData.listPixKeys({ now: new Date() });
       return {
-        items: rows.map((row) => ({
+        items: rows.map(({ activationCause, ...row }) => ({
           ...row,
+          cause:
+            activationCause === 'email_change' && row.status.startsWith('pending')
+              ? 'email_change'
+              : null,
           createdAt: row.createdAt.toISOString(),
           confirmExpiresAt: iso(row.confirmExpiresAt),
           confirmedAt: iso(row.confirmedAt),
@@ -95,8 +101,10 @@ export class PayoutDataController {
 
   /** RN03: cadastrar a primeira chave ou pedir a troca; o link vai por e-mail. */
   @Post('pix-keys')
+  @FrozenDuringAccountDeletion()
   @HttpCode(HttpStatus.CREATED)
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ProfileNotOwnedErrorBody,
     ReauthRequiredErrorBody,
@@ -123,8 +131,10 @@ export class PayoutDataController {
 
   /** RN03: a confirmação pelo token do e-mail; a primeira vale na hora, a troca em 48 h. */
   @Post('pix-keys/confirm')
+  @FrozenDuringAccountDeletion()
   @HttpCode(HttpStatus.OK)
   @ApiErrorResponses(
+    AccountDeletionScheduledErrorBody,
     ...commonErrors({ validated: true, session: true, write: true }),
     ProfileNotOwnedErrorBody,
     PixKeyNotFoundErrorBody,

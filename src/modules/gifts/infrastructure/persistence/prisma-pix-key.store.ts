@@ -88,6 +88,8 @@ export class PrismaPixKeyStore implements PixKeyStore {
         holderName: row.holder_name,
         city: row.city,
         firstActivation: row.first_activation,
+        // No `ok`, a coluna `cause` da função leva a causa da data.
+        afterEmailChange: (row.cause as string | null) === 'email_change',
       };
     if (row.result === 'expired') return { result: 'expired' };
     return refusal(row);
@@ -105,8 +107,11 @@ export class PrismaPixKeyStore implements PixKeyStore {
         ${input.now}::timestamptz)`;
   }
 
-  rows({ weddingId }: { weddingId: string }): Promise<(PixKeyRecord & RequestedBy)[]> {
-    return pixKeyRows({ client: this.tenant.client(), weddingId });
+  async rows({ weddingId }: { weddingId: string }): Promise<(PixKeyRecord & RequestedBy)[]> {
+    const client = this.tenant.client();
+    const deleted = await client.$queryRaw<{ id: string }[]>`
+      SELECT id::text AS id FROM wedding_deleted_accounts() AS id`;
+    return pixKeyRows({ client, weddingId, deletedUserIds: new Set(deleted.map(({ id }) => id)) });
   }
 
   async memberView({

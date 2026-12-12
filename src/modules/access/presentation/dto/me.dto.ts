@@ -5,6 +5,7 @@ import type {
   PlatformRole,
   ProfileKind,
 } from '@/modules/access/domain/sessions/authenticated-session';
+import { DeletionHoldResponse } from './deletion-hold.dto';
 import { PROFILE_KINDS } from '@/modules/access/domain/profiles/profiles';
 
 class MeUserResponse {
@@ -12,6 +13,34 @@ class MeUserResponse {
   @ApiProperty({ type: String, nullable: true }) name: string | null;
   email: string;
   @ApiProperty({ enum: ['none', 'admin', 'support'] }) platformRole: PlatformRole;
+  /** A troca do próprio e-mail; nulo para Admin e suporte (Conta RN01). */
+  @ApiProperty({ type: () => MeEmailChangeResponse, nullable: true })
+  emailChange: MeEmailChangeResponse | null;
+  /** A exclusão pedida, nos 7 dias para desistir (Conta RN09); nulo sem pedido. */
+  @ApiProperty({ type: () => MeDeletionResponse, nullable: true })
+  deletion: MeDeletionResponse | null;
+}
+
+class MeSoleOwnerWeddingResponse {
+  weddingId: string;
+  name: string;
+}
+
+class MeDeletionResponse {
+  @ApiProperty({ format: 'date-time' }) requestedAt: string;
+  /** 00:00 de Brasília do dia em que o acesso sai. */
+  @ApiProperty({ format: 'date-time' }) accessEndsAt: string;
+  /** Os casamentos em que o outro dono saiu ou pediu para sair: o Cancelar a deixa sozinha. */
+  @ApiProperty({ type: [MeSoleOwnerWeddingResponse] })
+  soleOwnerAfterCancel: MeSoleOwnerWeddingResponse[];
+}
+
+class MeEmailChangeResponse {
+  /** Preenchido nos 7 dias depois de uma troca: quando dá para trocar de novo. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) availableAt: string | null;
+  /** Preenchido enquanto o Cancelar da última troca vale. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  cancelableUntil: string | null;
 }
 
 class MeLifecycleResponse {
@@ -32,6 +61,12 @@ class MeLifecycleResponse {
    */
   @ApiProperty({ type: String, nullable: true, example: '2027-02-14' }) paidThrough: string | null;
   @ApiProperty({ type: String, nullable: true }) deletionScheduledFor: string | null;
+  /** Quem pediu a exclusão: a conta da única pessoa dona ou o casal (Conta RN09). */
+  @ApiProperty({ enum: ['account', 'wedding'], nullable: true })
+  deletionSource: 'account' | 'wedding' | null;
+  /** A lápide da conta espera uma trava: o motivo no lugar da data que já passou (Conta RN11). */
+  @ApiProperty({ type: DeletionHoldResponse, nullable: true })
+  deletionHold: DeletionHoldResponse | null;
 }
 
 class MeMembershipResponse {
@@ -59,6 +94,11 @@ class MePlannerResponse {
 class MeReferrerResponse {
   @ApiProperty({ enum: ['planner', 'seller'] }) kind: 'planner' | 'seller';
   referralCode: string;
+  /**
+   * O saldo guardado (disponível + aguardando + ajustes), em centavos, só no vendedor: a tela de
+   * excluir a conta mostra o valor e o caminho do privacidade@ (Conta RN08; 484(7)).
+   */
+  @ApiProperty({ type: Number, nullable: true }) balanceCents: number | null;
 }
 
 /** GET /v1/me (decisões 163, 174 e 177). */
@@ -129,7 +169,18 @@ export class MeResponse {
 
   static from({ me }: { me: Me }): MeResponse {
     return {
-      user: me.user,
+      user: {
+        ...me.user,
+        deletion: me.deletion && {
+          requestedAt: me.deletion.requestedAt.toISOString(),
+          accessEndsAt: me.deletion.accessEndsAt.toISOString(),
+          soleOwnerAfterCancel: me.deletion.soleOwnerAfterCancel,
+        },
+        emailChange: me.emailChange && {
+          availableAt: me.emailChange.availableAt?.toISOString() ?? null,
+          cancelableUntil: me.emailChange.cancelableUntil?.toISOString() ?? null,
+        },
+      },
       memberships: me.memberships.map((membership) => ({
         ...membership,
         eventDate: membership.eventDate?.toISOString().slice(0, 10) ?? null,

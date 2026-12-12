@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
 import {
+  type CheckedInBy,
   CHECK_IN_STORE,
   type CheckInPartyRow,
   type CheckInScore,
@@ -44,8 +45,7 @@ export interface CheckInParty {
   partyId: string;
   partyName: string;
   guests: (Omit<CheckInPartyRow['guests'][number], 'checkedInByUserId'> & {
-    /** Com a chegada e sem nome: a conta de quem marcou foi excluída (RN17). */
-    checkedInBy: { name: string | null } | null;
+    checkedInBy: CheckedInBy | null;
   })[];
 }
 
@@ -69,7 +69,10 @@ export class CheckInParties {
       guests: party.guests.map(({ checkedInByUserId, ...guest }) => ({
         ...guest,
         checkedInBy: guest.checkedInAt
-          ? { name: (checkedInByUserId ? names.get(checkedInByUserId) : null) ?? null }
+          ? ((checkedInByUserId ? names.get(checkedInByUserId) : undefined) ?? {
+              name: null,
+              accountDeleted: false,
+            })
           : null,
       })),
     };

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@/generated/prisma/client';
 import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
@@ -7,11 +7,17 @@ import type {
   LockedPayout,
   PayoutLedger,
 } from '@/modules/billing/application/ports/payout-ledger.port';
+import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
+
+const CLOSING_EMAIL_CONTEXT = { table: 'referrers', column: 'closing_email_encrypted' };
 
 /** As escritas do repasse, na transação corrente do backoffice (fora da RLS). */
 @Injectable()
 export class PrismaPayoutLedger implements PayoutLedger {
-  constructor(private readonly transaction: BackofficeTransaction) {}
+  constructor(
+    private readonly transaction: BackofficeTransaction,
+    @Inject(FIELD_CIPHER) private readonly cipher: FieldCipher,
+  ) {}
 
   private db(): Prisma.TransactionClient {
     return this.transaction.client();
@@ -30,12 +36,13 @@ export class PrismaPayoutLedger implements PayoutLedger {
     const [payout] = await this.db().$queryRaw<
       {
         status: LockedPayout['status'];
+        is_closing: boolean;
         amount_cents: number;
         external_ref: string;
         key_type: PixKeyType;
         key_encrypted: string;
       }[]
-    >`SELECT p.status::text AS status, p.amount_cents, p.external_ref,
+    >`SELECT p.status::text AS status, p.is_closing, p.amount_cents, p.external_ref,
              k.key_type::text AS key_type, k.key_encrypted
       FROM payouts p JOIN referrer_pix_keys k ON k.id = p.pix_key_id
       WHERE p.id = ${payoutId}::uuid FOR UPDATE OF p`;
@@ -57,6 +64,7 @@ export class PrismaPayoutLedger implements PayoutLedger {
       referrerId: target.referrerId,
       referrerUserId: referrer.user_id,
       referrerStatus: referrer.status,
+      isClosing: payout.is_closing,
       pixKeyChangePending: pending > 0,
       itemsCents: items.cents,
       heldCommissions: items.held,
@@ -134,6 +142,11 @@ export class PrismaPayoutLedger implements PayoutLedger {
       where: { payoutId, status: { in: ['available', 'held'] } },
       data: { status: 'paid', paidAt: now },
     });
+    // De quem já saiu, o e-mail guardado sai com o pago de fato, se não sobrou saldo nem
+    // repasse aberto (484(4) e 499(3)); a falha e a recusa deixam como está.
+    await this.db().$executeRaw`
+      SELECT drop_settled_closing_email(p.referrer_id, ${now}::timestamptz)
+      FROM payouts p WHERE p.id = ${payoutId}::uuid`;
   }
 
   async markFailed({
@@ -288,15 +301,34 @@ export class PrismaPayoutLedger implements PayoutLedger {
     return payout?.id ?? null;
   }
 
-  async recipient({
-    userId,
-  }: {
-    userId: string;
-  }): Promise<{ email: string; firstName: string | null }> {
+  async recipient({ userId }: { userId: string }): Promise<{
+    email: string | null;
+    firstName: string | null;
+    accountClosed: boolean;
+  }> {
     const user = await this.db().user.findUniqueOrThrow({
       where: { id: userId },
-      select: { email: true, name: true },
+      select: {
+        email: true,
+        name: true,
+        status: true,
+        referrer: { select: { status: true, closingEmailEncrypted: true } },
+      },
     });
-    return { email: user.email, firstName: user.name?.trim().split(/\s+/)[0] || null };
+    const kept = user.referrer?.closingEmailEncrypted;
+    // A conta em lápide não tem e-mail: usa o guardado para o encerramento, se ainda houver.
+    // Um e-mail que não decifra não derruba o repasse: o aviso é que não sai.
+    const email =
+      user.email ??
+      (kept
+        ? await this.cipher
+            .decrypt({ ciphertext: kept, context: CLOSING_EMAIL_CONTEXT })
+            .catch(() => null)
+        : null);
+    return {
+      email,
+      firstName: user.name?.trim().split(/\s+/)[0] || null,
+      accountClosed: user.status === 'deleted' || user.referrer?.status === 'inactive',
+    };
   }
 }

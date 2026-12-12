@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@/generated/prisma/client';
 import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
 import type {
+  ClosingCheckRow,
   PayoutAdminStore,
   PayoutQueueRow,
   PayoutQueueTab,
@@ -40,10 +41,12 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
     tab,
     referrerId,
     page,
+    now,
   }: {
     tab: PayoutQueueTab;
     referrerId?: string;
     page: number;
+    now: Date;
   }) {
     const where: Prisma.PayoutWhereInput = {
       status: TAB_STATUSES[tab],
@@ -69,12 +72,13 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
           paidAt: true,
           rejectedAt: true,
           rejectReason: true,
+          isClosing: true,
           referrer: {
             select: {
               id: true,
               kind: true,
               status: true,
-              user: { select: { name: true } },
+              user: { select: { name: true, status: true } },
               pixKeys: {
                 where: { status: 'pending_activation' },
                 select: { activeFrom: true },
@@ -120,6 +124,7 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
           ? releaseRefusal({
               ...amounts,
               referrerStatus: payout.referrer.status,
+              closing: payout.isClosing,
               pendingPixKey: payout.referrer.pixKeys.length > 0,
               minimumCents,
             })
@@ -127,10 +132,12 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
       return {
         id: payout.id,
         status: payout.status,
+        closing: payout.isClosing,
         referrer: {
           id: payout.referrer.id,
           kind: payout.referrer.kind,
           name: payout.referrer.user.name ?? '',
+          accountDeleted: payout.referrer.user.status === 'deleted',
         },
         amountCents: payout.amountCents,
         pixKeyMasked: payout.pixKeyMasked,
@@ -164,7 +171,50 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
         rejectReason: payout.rejectReason,
       };
     });
-    return { items, total, pageSize: PAGE_SIZE };
+    return {
+      items,
+      total,
+      pageSize: PAGE_SIZE,
+      closingChecks: await this.closingChecks({ referrerId, now }),
+    };
+  }
+
+  /** Quem saiu e espera o Admin: a conferência ou a chave (a mesma função da rotina). */
+  private async closingChecks({
+    referrerId,
+    now,
+  }: {
+    referrerId?: string;
+    now: Date;
+  }): Promise<ClosingCheckRow[]> {
+    const rows = await this.db().$queryRaw<
+      {
+        referrer_id: string;
+        name: string | null;
+        account_deleted: boolean;
+        state: ClosingCheckRow['state'];
+        reason: ClosingCheckRow['reason'];
+        balance_cents: number;
+        since: Date;
+      }[]
+    >`SELECT r.id::text AS referrer_id, u.name, (u.status = 'deleted') AS account_deleted,
+             s.state, s.reason, s.balance_cents,
+             COALESCE(s.since, r.closing_held_since, r.deactivated_at, ${now}::timestamptz) AS since
+      FROM referrers r
+      JOIN users u ON u.id = r.user_id
+      CROSS JOIN LATERAL referrer_closing_state(r.id, ${now}::timestamptz) s
+      WHERE r.status = 'inactive' AND s.state IN ('checking', 'no_pix_key')
+        AND (${referrerId ?? null}::uuid IS NULL OR r.id = ${referrerId ?? null}::uuid)
+      ORDER BY 7, r.id`;
+    return rows.map((row) => ({
+      referrerId: row.referrer_id,
+      name: row.account_deleted ? null : row.name,
+      accountDeleted: row.account_deleted,
+      state: row.state,
+      reason: row.state === 'checking' ? row.reason : null,
+      balanceCents: row.balance_cents,
+      since: row.since,
+    }));
   }
 
   private async minimumCents(): Promise<number> {
@@ -266,6 +316,12 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
   }): Promise<ReleaseResult> {
     const locked = await this.lock(payoutId);
     if (!locked) return { result: 'not_found' };
+    const closing = (
+      await this.db().payout.findUniqueOrThrow({
+        where: { id: payoutId },
+        select: { isClosing: true },
+      })
+    ).isClosing;
     if (locked.payout.status !== 'held')
       return { result: 'conflict', status: locked.payout.status };
     const pendingKey = await this.db().referrerPixKey.count({
@@ -283,6 +339,7 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
     const refusal = releaseRefusal({
       ...amounts,
       referrerStatus: locked.referrer.status,
+      closing,
       pendingPixKey: pendingKey > 0,
       minimumCents: await this.minimumCents(),
     });
@@ -298,7 +355,8 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
       });
     await this.db().payout.update({
       where: { id: payoutId },
-      data: { status: 'requested', holdReason: null, amountCents },
+      // A retenção manual (o Cancelar da troca de e-mail) acaba aqui, com o Admin.
+      data: { status: 'requested', holdReason: null, manualHold: false, amountCents },
     });
     await this.log({
       action: 'payout.released',

@@ -13,7 +13,15 @@ import { PixKeyNotices } from './pix-key-notices.service';
 
 /** Os campos de texto do site que o aviso nomeia: o agradecimento e as seções. */
 export type PixLikeTextField =
-  'thank_you' | 'story' | 'countdown' | 'ceremony' | 'lodging' | 'dress_code' | 'faq' | 'gifts';
+  | 'thank_you'
+  | 'story'
+  | 'countdown'
+  | 'ceremony'
+  | 'lodging'
+  | 'dress_code'
+  | 'faq'
+  | 'gifts'
+  | 'song_question';
 
 /** Os nomes do Editor (`site.sections.names`), os que a pessoa procura ao receber o aviso. */
 export const SECTION_NAMES: Record<PixLikeTextField, string> = {
@@ -25,6 +33,7 @@ export const SECTION_NAMES: Record<PixLikeTextField, string> = {
   dress_code: 'Dress code',
   faq: 'FAQ',
   gifts: 'Presentes',
+  song_question: 'Pergunta de música',
 };
 
 /**
@@ -32,6 +41,8 @@ export const SECTION_NAMES: Record<PixLikeTextField, string> = {
  * 484(6)). O servidor não detecta a chave (473(9)): só recusa nas 48 h depois
  * da troca do e-mail de acesso, grava `site.pix_like_text_confirmed` (os campos,
  * nunca o texto) e avisa as outras pessoas donas pela caixa de saída da chave.
+ * Enquanto valer o Cancelar de uma troca de e-mail de quem salvou, uma cópia sem
+ * nomes vai também ao endereço antigo (Conta RN03).
  * Tudo na transação do Salvar: se ele falhar, nada disso fica.
  */
 @Injectable()
@@ -59,7 +70,7 @@ export class ConfirmPixLikeText {
     fields: readonly PixLikeTextField[];
     now: Date;
   }): Promise<void> {
-    const context = await this.store.context({ weddingId, userId });
+    const context = await this.store.context({ weddingId, userId, now });
     requireNoRecentAccessChange({ accessEmailChangedAt: context.accessEmailChangedAt, now });
     if (fields.length === 0) return;
 
@@ -91,6 +102,19 @@ export class ConfirmPixLikeText {
           sections: fields.map((field) => SECTION_NAMES[field]),
           siteUrl: context.slug ? `${this.siteUrl}/${context.slug.toLowerCase()}` : null,
         },
+      });
+    if (context.openOldEmail)
+      await this.notices.send({
+        weddingId,
+        // O destinatário da linha é a própria conta; o endereço é o antigo.
+        owner: {
+          userId,
+          email: context.openOldEmail,
+          firstName: null,
+        },
+        timezone,
+        now,
+        notice: { email: 'pix_like_text', toOldEmail: true },
       });
   }
 }

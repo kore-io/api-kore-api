@@ -93,6 +93,7 @@ export class AdminReferrersReadController {
         tab: query.tab ?? 'weddings',
         page: query.page ?? 1,
         ip: request.ip ?? null,
+        now: new Date(),
       });
       return AdminReferrerDetailResponse.from({ detail });
     } catch (error) {

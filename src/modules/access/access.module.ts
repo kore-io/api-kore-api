@@ -1,3 +1,23 @@
+import { CancelEmailChange } from './application/account/cancel-email-change.use-case';
+import { ConfirmEmailChange } from './application/account/confirm-email-change.use-case';
+import { RequestEmailChange } from './application/account/request-email-change.use-case';
+import { DATA_EXPORT_MAILER } from './application/ports/data-export-mailer.port';
+import { DATA_EXPORT_STORE } from './application/ports/data-export-store.port';
+import { OWN_DATA_EXPORT } from './application/ports/own-data-export.port';
+import { DownloadDataExport } from './application/account/download-data-export.use-case';
+import { RequestDataExport } from './application/account/request-data-export.use-case';
+import { PrismaDataExportStore } from './infrastructure/backoffice/prisma-data-export.store';
+import { PrismaOwnDataExport } from './infrastructure/persistence/prisma-own-data-export';
+import { OutboxDataExportMailer } from './infrastructure/mail/outbox-data-export-mailer';
+import { MeDataExportController } from './presentation/controllers/me-data-export.controller';
+import { EMAIL_CHANGE_MAILER } from './application/ports/email-change-mailer.port';
+import { EMAIL_CHANGE_STORE } from './application/ports/email-change-store.port';
+import { OWN_EMAIL_CHANGE } from './application/ports/own-email-change.port';
+import { PrismaEmailChangeStore } from './infrastructure/backoffice/prisma-email-change.store';
+import { OutboxEmailChangeMailer } from './infrastructure/mail/outbox-email-change-mailer';
+import { PrismaOwnEmailChange } from './infrastructure/persistence/prisma-own-email-change';
+import { EmailChangeCancellationsController } from './presentation/controllers/email-change-cancellations.controller';
+import { MeEmailChangeController } from './presentation/controllers/me-email-change.controller';
 import { SUPPORT_SESSION_STORE } from './application/ports/support-session.store.port';
 import { ipFailureLimitProviders } from '@/shared/rate-limit/ip-failure-limit';
 import { PrismaSupportSessionStore } from './infrastructure/backoffice/prisma-support-session.store';
@@ -11,6 +31,11 @@ import { Module } from '@nestjs/common';
 import { AppConfigService } from '@/shared/config/app-config.service';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthenticateSession } from './application/sessions/authenticate-session.use-case';
+import { OWN_ACCOUNT_DELETION } from './application/ports/own-account-deletion.port';
+import { PrismaOwnAccountDeletion } from './infrastructure/persistence/prisma-own-account-deletion';
+import { ACCOUNT_DELETION_STATE } from './application/ports/account-deletion-state.port';
+import { PrismaAccountDeletionState } from './infrastructure/backoffice/prisma-account-deletion-state';
+import { FrozenDuringAccountDeletionGuard } from './presentation/http/guards/frozen-during-account-deletion.guard';
 import { WEDDING_WRITE_STATE } from './application/ports/wedding-write-state.port';
 import { PrismaWeddingWriteState } from './infrastructure/backoffice/prisma-wedding-write-state';
 import { WeddingWriteGuard } from './presentation/http/guards/wedding-write.guard';
@@ -150,17 +175,38 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     WeddingMembersController,
     EventStaffController,
     EventStaffInvitationsController,
+    MeEmailChangeController,
+    EmailChangeCancellationsController,
+    MeDataExportController,
   ],
   providers: [
     { provide: SESSION_REPOSITORY, useClass: PrismaSessionRepository },
     { provide: IDENTITY_DIRECTORY, useClass: PrismaIdentityDirectory },
     SendAccessEmailChanged,
+    // Trocar o próprio e-mail (Conta RN01 a RN06).
+    { provide: EMAIL_CHANGE_STORE, useClass: PrismaEmailChangeStore },
+    { provide: OWN_EMAIL_CHANGE, useClass: PrismaOwnEmailChange },
+    { provide: OWN_ACCOUNT_DELETION, useClass: PrismaOwnAccountDeletion },
+    { provide: EMAIL_CHANGE_MAILER, useClass: OutboxEmailChangeMailer },
+    RequestEmailChange,
+    // Exportar os dados da conta (Conta RN20 e RN21).
+    { provide: DATA_EXPORT_STORE, useClass: PrismaDataExportStore },
+    { provide: OWN_DATA_EXPORT, useClass: PrismaOwnDataExport },
+    { provide: DATA_EXPORT_MAILER, useClass: OutboxDataExportMailer },
+    RequestDataExport,
+    DownloadDataExport,
+    ConfirmEmailChange,
+    CancelEmailChange,
     { provide: USER_REPOSITORY, useClass: PrismaUserRepository },
     { provide: SESSION_TOKENS, useClass: OpaqueSessionTokens },
     { provide: APP_GUARD, useClass: SessionGuard },
     // Ver como o casal (Backoffice - acesso RN08): depois da sessão, antes do
     // guard das escritas e da validação.
     { provide: APP_GUARD, useClass: SupportSessionGuard },
+    // As rotas congeladas nos 7 dias da exclusão da conta (Conta RN09): antes do
+    // guard das escritas, para o erro da conta valer também nas rotas do casamento.
+    { provide: APP_GUARD, useClass: FrozenDuringAccountDeletionGuard },
+    { provide: ACCOUNT_DELETION_STATE, useClass: PrismaAccountDeletionState },
     // Depois da sessão, antes da validação (Casamento bloqueado RN02).
     { provide: APP_GUARD, useClass: WeddingWriteGuard },
     { provide: WEDDING_WRITE_STATE, useClass: PrismaWeddingWriteState },

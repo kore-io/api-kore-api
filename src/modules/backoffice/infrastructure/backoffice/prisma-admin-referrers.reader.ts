@@ -1,6 +1,8 @@
+import { deletionStatesOf } from './deletion-states';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
+import type { AdminReferrerClosing } from '@/modules/backoffice/application/ports/admin-referrers.reader.port';
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
 import type {
   AdminReferrerBalances,
@@ -16,6 +18,11 @@ import type {
   AdminWeddingRow,
   Page,
 } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
+import {
+  failedChecksLockedUntil,
+  supportChangeAdminOnlyUntil,
+} from '@/modules/backoffice/domain/access-email-change';
+import { recentFailedChecks } from './prisma-access-email-changes';
 import { paymentCode } from './prisma-admin-payments.reader';
 import { escapeLike } from './prisma-admin-insights.reader';
 import { ADMIN_PAGE_SIZE, ROW_SELECT, toRow } from './prisma-admin-weddings.reader';
@@ -30,7 +37,8 @@ interface RowSource {
   kind: 'planner';
   name: string | null;
   credit_name: string | null;
-  email: string;
+  email: string | null;
+  account_deleted: boolean;
   cities: string[] | null;
   status: AdminReferrerStatus;
   couples_count: bigint;
@@ -49,7 +57,7 @@ interface RowSource {
  * ajustes pelo estado do repasse em que estão.
  */
 const ROW_COLUMNS = Prisma.sql`
-  r.id, r.kind, u.name, pl.credit_name, u.email::text AS email, pl.cities, r.status,
+  r.id, r.kind, u.name, pl.credit_name, u.email::text AS email, (u.status = 'deleted') AS account_deleted, pl.cities, r.status,
   (SELECT count(*) FROM weddings w WHERE w.referrer_id = r.id AND w.status <> 'purged') AS couples_count,
   (SELECT coalesce(sum(c.amount_cents), 0) FROM commissions c
      WHERE c.referrer_id = r.id AND c.status = 'available' AND c.payout_id IS NULL)
@@ -90,6 +98,7 @@ function toRowOf({ row, role }: { row: RowSource; role: StaffRole }): AdminRefer
     name: row.name ?? '',
     creditName: row.credit_name,
     email: row.email,
+    accountDeleted: row.account_deleted,
     cities: row.cities ?? [],
     status: row.status,
     couplesCount: Number(row.couples_count),
@@ -104,6 +113,49 @@ const partnerNames = (first: string | null, second: string | null) =>
     .map((name) => (name ?? '').trim().split(/\s+/)[0] ?? '')
     .filter((name) => name.length > 0)
     .join(' & ');
+
+const STALLED_AFTER_MS = 30 * 86_400_000;
+
+/**
+ * O encerramento de quem saiu, pelo estado do banco (a mesma função que a rotina usa). O que
+ * a rotina ainda vai fazer (`ready`, `negative`) aparece como a espera de antes.
+ */
+async function closingOf({
+  db,
+  referrerId,
+  now,
+}: {
+  db: BackofficePrismaService;
+  referrerId: string;
+  now: Date;
+}): Promise<AdminReferrerClosing | null> {
+  const [row] = await db.$queryRaw<
+    {
+      state: string;
+      reason: AdminReferrerClosing['reason'];
+      balance_cents: number;
+      since: Date | null;
+      deactivated_at: Date | null;
+    }[]
+  >`SELECT s.state, s.reason, s.balance_cents, s.since, r.deactivated_at
+    FROM referrer_closing_state(${referrerId}::uuid, ${now}::timestamptz) s
+    JOIN referrers r ON r.id = ${referrerId}::uuid`;
+  if (!row || row.state === 'not_closing' || row.state === 'empty') return null;
+  const state: AdminReferrerClosing['state'] =
+    row.state === 'ready' || row.state === 'negative'
+      ? 'waiting_commissions'
+      : (row.state as AdminReferrerClosing['state']);
+  const since = row.since ?? row.deactivated_at ?? now;
+  const waitsOnAdmin = state === 'checking' || state === 'no_pix_key' || state === 'created';
+  return {
+    state,
+    reason: state === 'checking' ? row.reason : null,
+    balanceCents: row.balance_cents,
+    since,
+    stalledSince:
+      waitsOnAdmin && now.getTime() - since.getTime() >= STALLED_AFTER_MS ? since : null,
+  };
+}
 
 /** Pela conexão do backoffice (decisão 180(5)): fora da RLS por casamento. */
 @Injectable()
@@ -148,9 +200,11 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
   async profile({
     referrerId,
     role,
+    now,
   }: {
     referrerId: string;
     role: StaffRole;
+    now: Date;
   }): Promise<AdminReferrerProfile | null> {
     const [row] = await this.db.$queryRaw<
       (RowSource & {
@@ -158,9 +212,14 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
         rate_percent: number;
         tax_id_type: 'cpf' | 'cnpj' | null;
         tax_id_encrypted: string | null;
+        user_id: string;
+        has_tax_id_hash: boolean;
+        access_email_changed_at: Date | null;
       })[]
     >`
-      SELECT ${ROW_COLUMNS}, r.created_at, r.rate_percent, r.tax_id_type, r.tax_id_encrypted
+      SELECT ${ROW_COLUMNS}, r.created_at, r.rate_percent, r.tax_id_type, r.tax_id_encrypted,
+             r.user_id::text AS user_id, r.tax_id_hash IS NOT NULL AS has_tax_id_hash,
+             u.access_email_changed_at
       ${FROM}
       WHERE r.id = ${referrerId}::uuid AND r.kind = 'planner'`;
     if (!row) return null;
@@ -195,13 +254,37 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
             select: { keyMasked: true },
           })
         : undefined;
+    const closing =
+      role === 'admin' && row.status === 'inactive'
+        ? await closingOf({ db: this.db, referrerId, now })
+        : null;
+    const [openCancel, failures] = await Promise.all([
+      this.db.emailChange.findFirst({
+        where: { userId: row.user_id, canceledAt: null, cancelExpiresAt: { gt: now } },
+        orderBy: { cancelExpiresAt: 'desc' },
+        select: { cancelExpiresAt: true },
+      }),
+      recentFailedChecks({ db: this.db, referrerId, now }),
+    ]);
     return {
       ...toRowOf({ row, role }),
+      userId: row.user_id,
+      deletionState:
+        (await deletionStatesOf({ db: this.db, userIds: [row.user_id] })).get(row.user_id) ?? null,
+      accessEmailChange: {
+        taxIdCheck: row.has_tax_id_hash,
+        lockedUntil: failedChecksLockedUntil({ failures }),
+        adminOnlyUntil: supportChangeAdminOnlyUntil({
+          changedAt: row.access_email_changed_at,
+          cancelExpiresAt: openCancel?.cancelExpiresAt ?? null,
+          now,
+        }),
+      },
       createdAt: row.created_at,
       ratePercent: row.rate_percent,
       taxIdType: row.tax_id_type,
       taxIdEncrypted: row.tax_id_encrypted,
-      ...(role === 'admin' ? { pixKeyMasked: pixKey?.keyMasked ?? null } : {}),
+      ...(role === 'admin' ? { pixKeyMasked: pixKey?.keyMasked ?? null, closing } : {}),
       block,
     };
   }
@@ -358,6 +441,7 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
           id: true,
           status: true,
           holdReason: true,
+          isClosing: true,
           amountCents: true,
           pixKeyMasked: true,
           requestedAt: true,
@@ -370,7 +454,11 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
     ]);
     return {
       // Nada grava o receiptKey ainda (decisão 424(1)).
-      items: payouts.map((payout) => ({ ...payout, receiptUrl: null })),
+      items: payouts.map(({ isClosing, ...payout }) => ({
+        ...payout,
+        closing: isClosing,
+        receiptUrl: null,
+      })),
       page,
       pageSize: ADMIN_PAGE_SIZE,
       total,

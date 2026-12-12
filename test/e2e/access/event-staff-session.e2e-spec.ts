@@ -194,7 +194,7 @@ describe('Equipe do evento: /me, sessão e rotas abertas (banco real)', () => {
         await me(carla.cookie).expect(200);
 
         const next = await wedding(30);
-        const email = (await db.user.findUniqueOrThrow({ where: { id: carla.userId } })).email;
+        const email = (await db.user.findUniqueOrThrow({ where: { id: carla.userId } })).email!;
         const token = randomBytes(32).toString('base64url');
         await db.eventStaffAccess.create({
           data: {

@@ -62,6 +62,8 @@ export class EventStaffPersonResponse {
   @ApiProperty({ enum: SITUATIONS }) status: EventStaffSituation;
   /** O nome de quem convidou. */
   @ApiProperty({ type: String, nullable: true }) invitedBy: string | null;
+  /** A conta de quem convidou foi excluída (Conta RN11): o nome vem nulo. */
+  @ApiProperty() invitedByAccountDeleted: boolean;
   /**
    * O vínculo ativo de quem convidou, o mesmo `id` de GET .../memberships; nulo
    * quando quem convidou não tem mais vínculo no casamento. Para a frase de
@@ -92,6 +94,7 @@ export class EventStaffListResponse {
         name: person.name,
         status: person.situation,
         invitedBy: person.invitedBy,
+        invitedByAccountDeleted: person.invitedByAccountDeleted,
         invitedByMembershipId: person.invitedByMembershipId,
         expiresAt: person.expiresAt?.toISOString() ?? null,
         acceptedAt: person.acceptedAt?.toISOString() ?? null,
@@ -135,6 +138,8 @@ export class EventStaffInvitationResponse {
   wedding: EventStaffInvitationWeddingResponse;
   /** O primeiro nome de quem convidou. */
   @ApiProperty() invitedBy: string;
+  /** A conta de quem convidou foi excluída (Conta RN11): o nome vem vazio. */
+  @ApiProperty() invitedByAccountDeleted: boolean;
   @ApiProperty({ type: EventWindowResponse, nullable: true }) window: EventWindowResponse | null;
   @ApiProperty({ type: EventStaffTermsResponse }) terms: EventStaffTermsResponse;
   /** Com sessão de conta sem nome: o aceite pede o nome. */
@@ -146,6 +151,7 @@ export class EventStaffInvitationResponse {
     return {
       wedding: { ...view.wedding, eventDate: dateOnly(view.wedding.eventDate) },
       invitedBy: view.invitedBy,
+      invitedByAccountDeleted: view.invitedByAccountDeleted,
       window: EventWindowResponse.from({ window: view.window }),
       terms: view.terms,
       needsName: view.needsName,

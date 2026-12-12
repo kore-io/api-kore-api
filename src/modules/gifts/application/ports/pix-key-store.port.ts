@@ -27,6 +27,8 @@ export type PixKeyConfirmResult =
       city: string;
       /** A primeira chave do casamento passou a valer agora, uma vez só (RN18). */
       firstActivation: boolean;
+      /** A data saiu do Cancelar da troca do e-mail de quem pediu (Conta RN04). */
+      afterEmailChange: boolean;
     }
   | { result: 'expired' }
   | PixKeyRefusal;
@@ -104,6 +106,8 @@ export interface PixKeyStore {
 export interface RequestedBy {
   requestedByName: string | null;
   requestedByEmail: string | null;
+  /** Conta excluída (Conta RN11): nome e e-mail vêm nulos. */
+  requestedByAccountDeleted: boolean;
 }
 
 export const PIX_KEY_STORE = Symbol('PixKeyStore');

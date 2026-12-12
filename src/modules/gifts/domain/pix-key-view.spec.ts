@@ -17,6 +17,7 @@ function row(id: string, data: Partial<PixKeyRecord>): PixKeyRecord {
     activeFrom: at('01T10:05'),
     canceledAt: null,
     cancelReason: null,
+    activationCause: null,
     ...data,
   };
 }

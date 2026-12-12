@@ -297,7 +297,8 @@ export class PrismaReferrerAdminStore implements ReferrerAdminStore {
   }): Promise<'ok' | 'in_use'> {
     const tx = this.db();
     const other = await tx.referrer.count({
-      where: { taxIdHash: hash, id: { not: referrerId } },
+      // Único só entre os não inativos (Conta RN16): o hash de quem saiu não barra.
+      where: { taxIdHash: hash, id: { not: referrerId }, status: { not: 'inactive' } },
     });
     if (other > 0) return 'in_use';
     // O índice único decide a corrida com outro cadastro do mesmo documento.
@@ -306,7 +307,8 @@ export class PrismaReferrerAdminStore implements ReferrerAdminStore {
       SET tax_id_type = ${type}::tax_id_type, tax_id_encrypted = ${encrypted},
           tax_id_hash = ${hash}, tax_id_hash_version = ${version}, updated_at = ${now}
       WHERE id = ${referrerId}::uuid
-        AND NOT EXISTS (SELECT 1 FROM referrers o WHERE o.tax_id_hash = ${hash} AND o.id <> ${referrerId}::uuid)`;
+        AND NOT EXISTS (SELECT 1 FROM referrers o WHERE o.tax_id_hash = ${hash}
+                        AND o.id <> ${referrerId}::uuid AND o.status <> 'inactive')`;
     if (saved === 0) return 'in_use';
     // A autoindicação de novo (Comissões RN03; B6-7): as pendentes e disponíveis
     // pagas por este documento ficam bloqueadas, e o repasse pedido ou já retido,

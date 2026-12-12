@@ -21,6 +21,9 @@ export interface MembershipSummary {
   lifecycle: WeddingLifecycle;
 }
 
+import type { DeletionHold } from '@/shared/kernel/account/deletion-hold';
+export type { DeletionHold };
+
 export interface WeddingLifecycle {
   status: string;
   /** Casamento bloqueado (Casamento bloqueado RN07): a faixa do bloqueio. */
@@ -31,6 +34,10 @@ export interface WeddingLifecycle {
   /** Até onde está pago: a faixa do caso B fora de Pagamentos (decisões 293(5) e 296(2)). */
   paidThrough: string | null;
   deletionScheduledFor: string | null;
+  /** A exclusão agendada vem da conta da pessoa dona (`account`) ou do casal (`wedding`). */
+  deletionSource: 'account' | 'wedding' | null;
+  /** Esperando uma trava: a data de exclusão já passou (S2). */
+  deletionHold: DeletionHold | null;
 }
 
 export interface AccountOverview {
@@ -38,7 +45,12 @@ export interface AccountOverview {
   profiles: ProfileKind[];
   /** Com perfil de cerimonialista: a assessoria e quantos casamentos (decisão 174). */
   planner: { organization: string; weddingsCount: number } | null;
-  referrer: { kind: 'planner' | 'seller'; referralCode: string } | null;
+  /** `balanceCents`: o saldo guardado, só do vendedor (484(7)); nulo na cerimonialista. */
+  referrer: {
+    kind: 'planner' | 'seller';
+    referralCode: string;
+    balanceCents: number | null;
+  } | null;
 }
 
 /** Perfis da pessoa (RN14 de Login): casal, cerimonialista ou vendedor. */

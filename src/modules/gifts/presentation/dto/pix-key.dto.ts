@@ -175,6 +175,8 @@ export class WeddingPixKeyRequester {
   @ApiProperty({ type: String, nullable: true }) firstName: string | null;
   @ApiProperty({ type: String, nullable: true }) emailMasked: string | null;
   @ApiProperty() isMe: boolean;
+  /** A conta de quem pediu foi excluída (Conta RN11): nome e e-mail vêm nulos. */
+  @ApiProperty() accountDeleted: boolean;
 }
 
 /** O pedido em andamento (só às pessoas donas). */
@@ -185,6 +187,12 @@ export class WeddingPixKeyPending extends WeddingPixKeyShown {
   @ApiProperty({ format: 'date-time' }) requestedAt: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   confirmExpiresAt: string | null;
+  /**
+   * `email_change`: um e-mail de acesso foi trocado há pouco, e a chave só vale
+   * quando o Cancelar da troca vencer (Conta RN04). Antes da confirmação, o
+   * `activeFrom` vem nulo.
+   */
+  @ApiProperty({ enum: ['email_change'], nullable: true }) cause: 'email_change' | null;
   @ApiProperty({ type: WeddingPixKeyRequester }) requestedBy: WeddingPixKeyRequester;
 }
 
@@ -193,6 +201,8 @@ export class WeddingPixKeyHistoryItem extends WeddingPixKeyShown {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ format: 'date-time' }) requestedAt: string;
   @ApiProperty({ type: String, nullable: true }) requestedByName: string | null;
+  /** A conta de quem pediu foi excluída (Conta RN11): o nome vem nulo. */
+  @ApiProperty() requestedByNameAccountDeleted: boolean;
   @ApiProperty({ enum: PIX_KEY_KINDS }) kind: (typeof PIX_KEY_KINDS)[number];
   @ApiProperty({ enum: PIX_KEY_STATUSES }) status: (typeof PIX_KEY_STATUSES)[number];
   /** A chave em vigor quando o pedido foi feito; nula na primeira. */
@@ -215,6 +225,7 @@ export function pixKeyHistoryResponse(
     id: row.id,
     requestedAt: row.createdAt.toISOString(),
     requestedByName: row.requestedByName,
+    requestedByNameAccountDeleted: row.requestedByAccountDeleted,
     kind: row.kind,
     status: row.effectiveStatus,
     keyType: row.keyType,

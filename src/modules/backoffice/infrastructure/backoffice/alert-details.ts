@@ -8,6 +8,14 @@ interface AlertRow {
   data: unknown;
 }
 
+/** Conta RN15 e RN16: os alertas do encerramento e do recadastro, da entidade `referrer`. */
+const CLOSING_ALERT_TYPES = [
+  'referrer_possible_return',
+  'closing_adjustment_written_off',
+  'closing_payout_check',
+  'closing_payout_stalled',
+];
+
 const record = (data: unknown): Record<string, unknown> =>
   data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -19,6 +27,17 @@ const otherWeddingIdOf = (row: AlertRow): string | null =>
   row.type === 'pix_key_shared' && record(row.data).source === 'wedding'
     ? uuid(record(row.data).otherWeddingId)
     : null;
+
+/**
+ * A pessoa do alerta. O do prazo do titular é do pedido, e guarda a pessoa no
+ * `data` (a função que o abre não preenche `user_id`).
+ */
+export const alertUserId = (row: {
+  type: string;
+  userId: string | null;
+  data: unknown;
+}): string | null =>
+  row.userId ?? (row.type === 'data_subject_deadline' ? uuid(record(row.data).userId) : null);
 
 /**
  * O que a tela dos alertas mostra e o alerta não grava (decisão 415(8)): os
@@ -80,20 +99,26 @@ export async function loadAlertDetails({
     if (row.type === 'manual_adjustment') return uuid(record(row.data).referrerId);
     // Decisão 441(1): o alerta de trocas de chave é do indicador (entityType `referrer`).
     if (row.type === 'pix_key_churn' && row.entityType === 'referrer') return uuid(row.entityId);
+    if (CLOSING_ALERT_TYPES.includes(row.type) && row.entityType === 'referrer')
+      return uuid(row.entityId);
     return null;
   };
   const staffIdOf = (row: AlertRow): string | null => {
     if (row.type === 'manual_adjustment') return uuid(record(row.data).adminUserId);
-    if (row.type === 'access_email_changed' || row.type === 'access_email_unlocked')
+    if (
+      row.type === 'access_email_changed' ||
+      row.type === 'access_email_unlocked' ||
+      row.type === 'data_subject_request_by_admin'
+    )
       return uuid(record(row.data).byUserId);
     return null;
   };
-  const [referrers, staff] = await Promise.all([
+  const [referrers, staff, organizations] = await Promise.all([
     db.referrer.findMany({
       where: { id: { in: ids(rows.map(referrerIdOf)) } },
       select: {
         id: true,
-        user: { select: { name: true } },
+        user: { select: { name: true, status: true } },
         planner: { select: { creditName: true } },
       },
     }),
@@ -101,9 +126,19 @@ export async function loadAlertDetails({
       where: { id: { in: ids(rows.map(staffIdOf)) } },
       select: { id: true, name: true },
     }),
+    db.organization.findMany({
+      where: { id: { in: entityIds('organization_without_owner', 'organization') } },
+      select: { id: true, name: true },
+    }),
   ]);
+  const organizationName = new Map(
+    organizations.map((organization) => [organization.id, organization.name]),
+  );
   const referrerName = new Map(
     referrers.map((referrer) => [referrer.id, referrer.planner?.creditName ?? referrer.user.name]),
+  );
+  const deletedReferrers = new Set(
+    referrers.filter(({ user }) => user.status === 'deleted').map(({ id }) => id),
   );
   const staffName = new Map(staff.map((user) => [user.id, user.name]));
   const nameOfReferrer = (row: AlertRow) => referrerName.get(referrerIdOf(row) ?? '') ?? null;
@@ -119,11 +154,13 @@ export async function loadAlertDetails({
             ...record(row.data),
             amountCents: payoutOf.get(row.entityId)?.amountCents ?? null,
             referrerName: nameOfReferrer(row),
+            referrerNameAccountDeleted: deletedReferrers.has(referrerIdOf(row) ?? ''),
           };
         case 'manual_adjustment':
           return {
             ...record(row.data),
             referrerName: nameOfReferrer(row),
+            referrerNameAccountDeleted: deletedReferrers.has(referrerIdOf(row) ?? ''),
             adminName: nameOfStaff(row),
           };
         case 'pix_key_churn':
@@ -131,10 +168,28 @@ export async function loadAlertDetails({
             ...record(row.data),
             referrerId: referrerIdOf(row),
             referrerName: nameOfReferrer(row),
+            referrerNameAccountDeleted: deletedReferrers.has(referrerIdOf(row) ?? ''),
           };
         case 'access_email_changed':
         case 'access_email_unlocked':
+        case 'data_subject_request_by_admin':
           return { ...record(row.data), byName: nameOfStaff(row) };
+        case 'organization_without_owner':
+          return {
+            ...record(row.data),
+            organizationName: organizationName.get(row.entityId) ?? null,
+          };
+        case 'referrer_possible_return':
+        case 'closing_adjustment_written_off':
+        case 'closing_payout_check':
+        case 'closing_payout_stalled':
+          // O indicador (o novo, no possível retorno); sem o documento, que nunca entra no alerta.
+          return {
+            ...record(row.data),
+            referrerId: referrerIdOf(row),
+            referrerName: nameOfReferrer(row),
+            referrerNameAccountDeleted: deletedReferrers.has(referrerIdOf(row) ?? ''),
+          };
         case 'pix_key_shared':
           // A chave de indicador (`source = referrer`) não tem outro casal.
           return record(row.data).source === 'wedding'

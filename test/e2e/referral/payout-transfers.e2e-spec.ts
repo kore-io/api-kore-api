@@ -205,7 +205,7 @@ describe('Repasse: o Pix de saída (Repasse RN05 e RN08; banco real)', () => {
         gatewayTransferId: transfer!.id,
       }),
     });
-    const [mail] = await waitForInbox({ to: person.email });
+    const [mail] = await waitForInbox({ to: person.email! });
     expect(mail.Subject).toBe('Repasse pago');
     const balances = await http()
       .get('/v1/me/referrer/commissions')

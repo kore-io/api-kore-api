@@ -33,7 +33,10 @@ describe('Migration da F9, convite da equipe (banco real, usuário kore_api; ADR
     api = new Client({ connectionString: process.env.DATABASE_URL });
     await api.connect();
     const user = (name: string) =>
-      db.user.create({ data: { email: `${randomUUID()}@kore.local`, name } });
+      db.user.create({ data: { email: `${randomUUID()}@kore.local`, name } }) as Promise<{
+        id: string;
+        email: string;
+      }>;
     ana = await user('Ana Moreira');
     juliana = await user('Juliana Prado');
     carla = await user('Carla Nunes');
