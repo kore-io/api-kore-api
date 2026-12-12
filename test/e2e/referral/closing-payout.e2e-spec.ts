@@ -802,6 +802,48 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(await payoutsOf(person.referrerId)).toHaveLength(1);
   });
 
+  it('RN15 - a segunda rodada espera a trava da primeira e, solta, acha o repasse já criado', async () => {
+    const person = await juliana({ amounts: [3100] });
+    const connect = async () => {
+      const client = new Client({ connectionString: process.env.DATABASE_BACKOFFICE_URL });
+      await client.connect();
+      return client;
+    };
+    const [first, second] = [await connect(), await connect()];
+    const close = async (client: Client) =>
+      (
+        await client.query<{ result: string }>(
+          `SELECT result FROM close_referrer_balance($1, $2, $3, $4, now())`,
+          [person.referrerId, uuidV7(), randomUUID(), randomUUID()],
+        )
+      ).rows[0].result;
+    try {
+      const { rows } = await second.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`);
+      await first.query('BEGIN');
+      expect(await close(first)).toBe('created');
+
+      const waiting = close(second);
+      waiting.catch(() => undefined); // a falha aparece no expect abaixo
+      await until(
+        async () =>
+          (
+            await owner.query<{ wait: string | null }>(
+              `SELECT wait_event_type AS wait FROM pg_stat_activity WHERE pid = $1`,
+              [rows[0].pid],
+            )
+          ).rows[0].wait,
+        (wait) => wait === 'Lock',
+      );
+      await first.query('COMMIT');
+
+      expect(await waiting).toBe('created_open');
+      expect(await payoutsOf(person.referrerId)).toHaveLength(1);
+    } finally {
+      await first.end();
+      await second.end();
+    }
+  });
+
   it('RN15 - o Admin cadastra a chave do saldo guardado, conferindo o CPF; a rotina cria o repasse; erros do contrato', async () => {
     const root = await staffAdmin();
     const support = await staffUser({ app, role: 'support' });
