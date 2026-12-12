@@ -330,6 +330,8 @@ describe('RLS e permissões do pedido de exclusão da conta (Conta RN08 e RN09; 
       `SELECT * FROM lock_account_tombstone('${anaRequest}')`,
       `SELECT * FROM move_departed_contacts('${ana}')`,
       `SELECT tombstone_account('${anaRequest}', now())`,
+      `SELECT drop_settled_closing_email('${ana}', now())`,
+      `SELECT open_closing_stalled_alert('${ana}', now(), 100)`,
     ])
       await as(ana, async () => {
         await expect(api.query(sql)).rejects.toThrow(/permission denied/);

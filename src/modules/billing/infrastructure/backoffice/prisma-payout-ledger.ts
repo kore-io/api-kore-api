@@ -114,9 +114,6 @@ export class PrismaPayoutLedger implements PayoutLedger {
       where: { id: payoutId },
       data: { status: 'paid', paidAt: now, gatewayTransferId: transferId, lastError: null },
     });
-    // Só o repasse de encerramento pago de fato apaga o e-mail guardado (484(4)); o estorno,
-    // a falha e a recusa deixam como está.
-    await this.clearClosingEmail({ payoutId });
     // B6-4: a comissão estornada durante o Pix foi paga; o ajuste negativo
     // abate o próximo repasse (Comissões RN05), uma vez só.
     const refunded = await this.db().$queryRaw<
@@ -145,6 +142,11 @@ export class PrismaPayoutLedger implements PayoutLedger {
       where: { payoutId, status: { in: ['available', 'held'] } },
       data: { status: 'paid', paidAt: now },
     });
+    // De quem já saiu, o e-mail guardado sai com o pago de fato, se não sobrou saldo nem
+    // repasse aberto (484(4) e 499(3)); a falha e a recusa deixam como está.
+    await this.db().$executeRaw`
+      SELECT drop_settled_closing_email(p.referrer_id, ${now}::timestamptz)
+      FROM payouts p WHERE p.id = ${payoutId}::uuid`;
   }
 
   async markFailed({
@@ -299,23 +301,18 @@ export class PrismaPayoutLedger implements PayoutLedger {
     return payout?.id ?? null;
   }
 
-  async clearClosingEmail({ payoutId }: { payoutId: string }): Promise<void> {
-    await this.db().$executeRaw`
-      UPDATE referrers SET closing_email_encrypted = NULL
-      WHERE closing_email_encrypted IS NOT NULL
-        AND id = (SELECT p.referrer_id FROM payouts p WHERE p.id = ${payoutId}::uuid AND p.is_closing)`;
-  }
-
   async recipient({ userId }: { userId: string }): Promise<{
     email: string | null;
     firstName: string | null;
+    accountClosed: boolean;
   }> {
     const user = await this.db().user.findUniqueOrThrow({
       where: { id: userId },
       select: {
         email: true,
         name: true,
-        referrer: { select: { closingEmailEncrypted: true } },
+        status: true,
+        referrer: { select: { status: true, closingEmailEncrypted: true } },
       },
     });
     const kept = user.referrer?.closingEmailEncrypted;
@@ -328,6 +325,10 @@ export class PrismaPayoutLedger implements PayoutLedger {
             .decrypt({ ciphertext: kept, context: CLOSING_EMAIL_CONTEXT })
             .catch(() => null)
         : null);
-    return { email, firstName: user.name?.trim().split(/\s+/)[0] || null };
+    return {
+      email,
+      firstName: user.name?.trim().split(/\s+/)[0] || null,
+      accountClosed: user.status === 'deleted' || user.referrer?.status === 'inactive',
+    };
   }
 }

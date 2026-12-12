@@ -21726,6 +21726,9 @@
                       "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
                     },
                     {
+                      "$ref": "#/components/schemas/ReauthRequiredErrorBody"
+                    },
+                    {
                       "$ref": "#/components/schemas/AccountDeletionNotAllowedErrorBody"
                     }
                   ]
@@ -21792,7 +21795,7 @@
             "description": ""
           }
         },
-        "summary": "Abrir o pedido de exclusão de quem não consegue entrar ou escreveu pelo canal de privacidade.",
+        "summary": "Abrir o pedido de exclusão de quem não consegue entrar ou escreveu pelo canal de\nprivacidade: sessão recente (501(1)).",
         "tags": [
           "admin"
         ]
@@ -21953,6 +21956,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ActionNotAllowedErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReauthRequiredErrorBody"
                     }
                   ]
                 }
@@ -22001,7 +22007,7 @@
             "description": ""
           }
         },
-        "summary": "Indicar a nova dona da assessoria que ficou sem (484(15)(B)); fecha o Alert.",
+        "summary": "Indicar a nova dona da assessoria que ficou sem (484(15)(B)), com sessão recente; fecha o Alert.",
         "tags": [
           "admin"
         ]

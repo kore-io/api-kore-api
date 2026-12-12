@@ -932,6 +932,36 @@ describe('Conta: fila do titular e exclusão pelo Admin (Conta RN17 a RN19; banc
       expect(await ownersOf(org.id)).toEqual([dona.userId]);
     });
 
+    it('501(1) - excluir a conta e indicar responsável pedem sessão recente: 403 REAUTH_REQUIRED, e nada muda', async () => {
+      const ana = await signedInUser({ app });
+      const { org, people } = await organization(1);
+      const before = await ownersOf(org.id);
+      const stale = await staffUser({ app, role: 'admin' });
+      const signedInAgo = (minutes: number) =>
+        db.session.updateMany({
+          where: { userId: stale.userId },
+          data: { authenticatedAt: new Date(Date.now() - minutes * 60_000) },
+        });
+      const assign = () =>
+        send('put', `/v1/admin/organizations/${org.id}/owner`, stale.cookie, {
+          userId: people[0].userId,
+          reason: REASON,
+        });
+      await signedInAgo(11);
+
+      for (const call of [deleteAs(stale.cookie, ana.userId, { reason: REASON }), assign()])
+        expect(((await call.expect(403)).body as { error: string }).error).toBe('REAUTH_REQUIRED');
+      expect(await db.accountDeletionRequest.count({ where: { userId: ana.userId } })).toBe(0);
+      expect(await ownersOf(org.id)).toEqual(before);
+
+      // Tendo entrado há pouco, as duas seguem (a assessoria com dona tem a recusa própria).
+      await signedInAgo(1);
+      await deleteAs(stale.cookie, ana.userId, { reason: REASON }).expect(201);
+      expect(((await assign().expect(409)).body as { error: string }).error).toBe(
+        'ORGANIZATION_HAS_OWNER',
+      );
+    });
+
     it('484(15)(B) - o Admin vê a assessoria sem dona e indica a nova dona, que fecha o Alert; já com dona, não membro ou inexistente são recusados', async () => {
       const { dona, org, people } = await organization(2);
       await send('post', '/v1/me/deletion', dona.cookie, { email: dona.email }).expect(200);

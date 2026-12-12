@@ -7,26 +7,32 @@ import {
 
 /** O rodapé: por que a pessoa recebe (a Pena revisa na fase de Docs). */
 const FOOTER = 'Você recebeu este e-mail porque pediu um repasse no Kore.';
+const CLOSING_FOOTER =
+  'Você recebeu este e-mail porque tinha um saldo a receber quando sua conta no Kore foi excluída.';
 
 function message({
   to,
   subject,
   preheader,
   blocks,
+  closing = SUPPORT_LINE,
+  footer = FOOTER,
 }: {
   to: string;
   subject: string;
   preheader: string;
   blocks: EmailBlock[];
+  closing?: string;
+  footer?: string;
 }): EmailMessage {
   const text = [
     ...blocks.map((block) =>
       block.kind === 'button' ? `${block.text}: ${block.href ?? ''}` : block.text,
     ),
-    SUPPORT_LINE,
-    FOOTER,
+    closing,
+    footer,
   ].join('\n\n');
-  return { to, subject, text, html: renderEmailHtml({ preheader, blocks, footer: FOOTER }) };
+  return { to, subject, text, html: renderEmailHtml({ preheader, blocks, footer, closing }) };
 }
 
 /** "Olá, {nome}." com ponto; "Olá!" sem nome (decisão 302(3)). */
@@ -54,6 +60,33 @@ export function payoutPaidEmail({
       },
       { kind: 'button', text: 'Ver repasses', href: url },
     ],
+  });
+}
+
+/**
+ * O repasse pago a quem já excluiu a conta, o de encerramento ou um comum (Voz, e-mail 12;
+ * Conta RN15; 499(1)): sem botão, porque a conta não entra mais, e sem valor.
+ */
+export function closingPayoutPaidEmail({
+  to,
+  firstName,
+}: {
+  to: string;
+  firstName: string | null;
+}): EmailMessage {
+  return message({
+    to,
+    subject: 'Pagamos o saldo da sua conta do Kore',
+    preheader: 'O Pix foi enviado para sua chave.',
+    blocks: [
+      { kind: 'paragraph', text: hello(firstName) },
+      {
+        kind: 'paragraph',
+        text: 'Enviamos por Pix o saldo de comissões da sua conta, que foi encerrada. Confira no extrato do banco.',
+      },
+    ],
+    closing: 'Não encontrou o Pix? Escreva para privacidade@kore.com.br.',
+    footer: CLOSING_FOOTER,
   });
 }
 

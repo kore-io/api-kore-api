@@ -31,6 +31,10 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
     });
     const ownerless = await db.$queryRaw<{ id: string }[]>`
       SELECT planner_ownerless_wedding_ids()::text AS id`;
+    const collaborating = await db.membership.findMany({
+      where: { userId, role: 'collaborator', removedAt: null },
+      select: { weddingId: true },
+    });
     const ownedIds = new Set(owned.map((membership) => membership.weddingId));
     const ownerlessIds = new Set(ownerless.map((row) => row.id));
     const weddings = await db.wedding.findMany({
@@ -92,6 +96,37 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
         holds.push({ kind: 'refund_in_progress', weddingName: name, until: null });
       if (money.disputed) holds.push({ kind: 'dispute', weddingName: name, until: null });
     }
+
+    // Os em que ela só colabora continuam com o casal (501(7)): nada deles trava a conta dela, e
+    // o pedido de um dono é dado de outra pessoa. O que o casal já pôs em exclusão não continua,
+    // e fica fora da lista.
+    const continuing = await db.wedding.findMany({
+      where: {
+        id: {
+          in: collaborating
+            .map((membership) => membership.weddingId)
+            .filter((id) => !ownedIds.has(id) && !ownerlessIds.has(id)),
+        },
+        status: { not: 'purged' },
+        deletionScheduledFor: null,
+      },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        eventDate: true,
+        partners: { select: { slot: true, displayName: true, title: true, userId: true } },
+      },
+    });
+    for (const wedding of continuing)
+      items.push({
+        weddingId: wedding.id,
+        name: coupleNames({ partners: wedding.partners as InvitationPartner[] }),
+        eventDate: day(wedding.eventDate),
+        outcome: 'kept',
+        ownerless: false,
+        deletionDate: null,
+        otherOwnerRequested: false,
+      });
 
     const payout = await this.payout({ userId });
     if (payout.processing)

@@ -1139,6 +1139,53 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       });
     });
 
+    it('501(6) - o convite que ela aceitou perde o endereço, seja qual for; o aceito por outra conta fica', async () => {
+      const { ana } = await twoOwners();
+      const bia = await signedInUser({ app });
+      const { weddingId } = await seedWedding({ db, ownerId: bia.userId });
+      const carla = await signedInUser({ app });
+      const sentTo = (name: string) => `${name}.${randomUUID()}@gmail.com`;
+      const accepted = (data: {
+        kind: 'couple' | 'planner';
+        email: string;
+        acceptedByUserId: string;
+        acceptedForEmail: string;
+      }) =>
+        db.accessInvitation.create({
+          data: {
+            ...data,
+            weddingId,
+            role: data.kind === 'couple' ? 'owner' : 'collaborator',
+            acceptedAt: new Date(),
+            tokenHash: randomUUID(),
+            invitedByUserId: bia.userId,
+            expiresAt: new Date(Date.now() + DAY),
+          },
+        });
+      const hers = { acceptedByUserId: ana.userId, acceptedForEmail: ana.email };
+      const planner = await accepted({ kind: 'planner', email: sentTo('ana.trabalho'), ...hers });
+      const couple = await accepted({ kind: 'couple', email: sentTo('ana.outra'), ...hers });
+      // Mandado ao login de outra conta e aceito por ela: o endereço também sai deste convite.
+      const toCarla = await accepted({ kind: 'planner', email: carla.email, ...hers });
+      const others = await accepted({
+        kind: 'planner',
+        email: sentTo('carla.trabalho'),
+        acceptedByUserId: carla.userId,
+        acceptedForEmail: carla.email,
+      });
+
+      await ask(ana.cookie, ana.email).expect(200);
+      await due(ana.userId);
+      await job();
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+
+      const find = (id: string) => db.accessInvitation.findUnique({ where: { id } });
+      expect(await find(planner.id)).toBeNull();
+      expect(await find(toCarla.id)).toBeNull();
+      expect(await find(couple.id)).toMatchObject({ email: null, acceptedForEmail: null });
+      expect(await find(others.id)).toEqual(others);
+    });
+
     it('RN12 - o outro dono com a conta bloqueada ainda é dono: o casamento fica e o contato passa a ele', async () => {
       const { ana, marcos, weddingId } = await twoOwners();
       await ask(ana.cookie, ana.email).expect(200);

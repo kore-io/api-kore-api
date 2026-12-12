@@ -20,7 +20,7 @@ import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
-import { inbox, waitForInbox } from '../support/harness/mailpit';
+import { inbox, messageText, waitForInbox } from '../support/harness/mailpit';
 import {
   devPaymentEvent,
   expectStatus,
@@ -34,6 +34,8 @@ import { seedWedding } from '../support/factories/weddings';
 const ORIGIN = 'http://localhost:5173';
 const DAY = 24 * 60 * 60_000;
 const PIX_KEY_CONTEXT = { table: 'referrer_pix_keys', column: 'key_encrypted' };
+/** O e-mail 12 da Voz: o repasse pago a quem já saiu. */
+const CLOSING_PAID = 'Pagamos o saldo da sua conta do Kore';
 const CLOSING_EMAIL_CONTEXT = { table: 'referrers', column: 'closing_email_encrypted' };
 
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
@@ -75,7 +77,7 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
   });
 
   const http = () => request(app.getHttpServer());
-  const admin = (cookie: string, method: 'get' | 'post', path: string, body?: object) =>
+  const admin = (cookie: string, method: 'get' | 'post' | 'put', path: string, body?: object) =>
     http()[method](`/v1/admin${path}`).set('Cookie', cookie).set('Origin', ORIGIN).send(body);
   const run = (referrerId: string, now = new Date()) =>
     worker.get(CreateClosingPayouts).execute({ now, referrerId });
@@ -218,6 +220,8 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     });
   }
 
+  /** Para provar que um e-mail não sai: o envio é depois do commit. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 1500));
   const staffAdmin = () => staffUser({ app, role: 'admin' });
 
   it('RN15 - R$ 31,00 (abaixo do mínimo) viram o repasse de encerramento, sem o mínimo nem os 30 dias; o Admin paga e o e-mail do encerramento é usado e apagado', async () => {
@@ -272,9 +276,12 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(await db.payout.findUniqueOrThrow({ where: { id: payout.id } })).toMatchObject({
       status: 'paid',
     });
-    // O e-mail "Repasse pago" foi para o endereço guardado, e só o pago de fato o apaga (484(4)).
-    const [mail] = await waitForInbox({ to: person.email, subject: 'Repasse pago' });
-    expect(mail.Subject).toBe('Repasse pago');
+    // 499(1): o e-mail 12, sem botão, foi ao endereço guardado; só o pago o apaga (484(4)).
+    const [mail] = await waitForInbox({ to: person.email, subject: CLOSING_PAID });
+    const text = await messageText({ id: mail.ID });
+    expect(text).toContain('Olá!');
+    expect(text).not.toContain('http');
+    expect(await inbox({ to: person.email, subject: 'Repasse pago' })).toHaveLength(0);
     expect(
       (await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } }))
         .closingEmailEncrypted,
@@ -430,6 +437,113 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(await alertsOf(created.referrerId, 'closing_payout_stalled')).toHaveLength(1);
   });
 
+  describe('499(6) - o Alert de encerramento parado', () => {
+    const start = new Date();
+    const after = (days: number) => new Date(start.getTime() + days * DAY + 60_000);
+    const stalledOf = (referrerId: string) =>
+      db.alert.findMany({
+        where: { type: 'closing_payout_stalled', entityId: referrerId },
+        orderBy: { createdAt: 'asc' },
+      });
+    const resolve = (referrerId: string) =>
+      db.alert.updateMany({
+        where: { type: 'closing_payout_stalled', entityId: referrerId },
+        data: { status: 'resolved', resolvedAt: new Date() },
+      });
+
+    it('resolvido pelo Admin, não reabre na mesma espera; numa espera nova, abre de novo', async () => {
+      const person = await juliana({ key: 'none' });
+      await run(person.referrerId, after(0));
+      await run(person.referrerId, after(31));
+      expect(await stalledOf(person.referrerId)).toHaveLength(1);
+      await resolve(person.referrerId);
+
+      await run(person.referrerId, after(32));
+      await run(person.referrerId, after(70));
+      expect(await stalledOf(person.referrerId)).toMatchObject([{ status: 'resolved' }]);
+
+      // A espera acaba (a comissão voltou a aguardar) e outra começa.
+      const own = { where: { referrerId: person.referrerId } };
+      await db.commission.updateMany({ ...own, data: { status: 'pending' } });
+      await run(person.referrerId, after(71));
+      await db.commission.updateMany({ ...own, data: { status: 'available' } });
+      await run(person.referrerId, after(72));
+      await run(person.referrerId, after(101));
+      expect(await stalledOf(person.referrerId)).toHaveLength(1);
+      await run(person.referrerId, after(103));
+      expect(await stalledOf(person.referrerId)).toMatchObject([
+        { status: 'resolved' },
+        { status: 'open' },
+      ]);
+    });
+
+    it('o repasse criado e não pago, resolvido pelo Admin, também não reabre', async () => {
+      const person = await juliana();
+      await run(person.referrerId, after(0));
+      await run(person.referrerId, after(31));
+      await resolve(person.referrerId);
+      await run(person.referrerId, after(32));
+      expect(await stalledOf(person.referrerId)).toMatchObject([{ status: 'resolved' }]);
+    });
+
+    it('a comissão bloqueada há mais de 30 dias também abre, uma vez por bloqueio, com o valor parado', async () => {
+      const person = await juliana({ amounts: [3100, 4000] });
+      const { id } = person.commissions[0];
+      const block = () =>
+        db.commission.update({ where: { id }, data: { status: 'blocked', blockReason: 'admin' } });
+      await block();
+
+      await run(person.referrerId, after(29));
+      expect(await stalledOf(person.referrerId)).toHaveLength(0);
+      await run(person.referrerId, after(31));
+      // A bloqueada e o saldo que espera por ela.
+      expect(await stalledOf(person.referrerId)).toMatchObject([
+        { status: 'open', data: { balanceCents: 7100 } },
+      ]);
+      await resolve(person.referrerId);
+      await run(person.referrerId, after(32));
+      expect(await stalledOf(person.referrerId)).toHaveLength(1);
+
+      await db.commission.update({ where: { id }, data: { status: 'pending', blockReason: null } });
+      await block();
+      await run(person.referrerId, after(33));
+      expect(await stalledOf(person.referrerId)).toHaveLength(2);
+    });
+
+    it('a data do bloqueio não anda quando a comissão já bloqueada é regravada; desbloquear a limpa', async () => {
+      const person = await juliana();
+      const { id } = person.commissions[0];
+      const write = async (status: 'blocked' | 'pending') =>
+        (
+          await db.commission.update({
+            where: { id },
+            data: { status, blockReason: status === 'blocked' ? 'admin' : null },
+          })
+        ).blockedAt;
+      const blockedAt = await write('blocked');
+      expect(blockedAt).not.toBeNull();
+      expect(await write('blocked')).toEqual(blockedAt);
+      expect(await write('pending')).toBeNull();
+    });
+
+    it('a comissão só aguardando a liberação, ou a bloqueada de uma conta ativa, não abre', async () => {
+      const waiting = await juliana();
+      await db.commission.updateMany({
+        where: { referrerId: waiting.referrerId },
+        data: { status: 'pending' },
+      });
+      const active = await juliana({ close: false });
+      await db.commission.updateMany({
+        where: { referrerId: active.referrerId },
+        data: { status: 'blocked', blockReason: 'admin' },
+      });
+      for (const { referrerId } of [waiting, active]) {
+        await run(referrerId, after(40));
+        expect(await stalledOf(referrerId)).toHaveLength(0);
+      }
+    });
+  });
+
   it('RN15 - saldo negativo é baixado, com Alert e log, antes de criar o repasse; sem saldo não cria nada', async () => {
     const person = await juliana({ amounts: [] });
     await db.commissionAdjustment.create({
@@ -467,7 +581,7 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(await db.commissionAdjustment.count({ where: { payoutId: payout.id } })).toBe(1);
   });
 
-  it('RN15 - o Pix que falha volta o saldo a guardado (o repasse segue aberto) e o e-mail só sai com o pago de fato; recusar devolve o saldo e avisa', async () => {
+  it('RN15 - o Pix que falha volta o saldo a guardado (o repasse segue aberto) e o e-mail só sai com o pago de fato; recusar devolve o saldo, sem e-mail', async () => {
     const person = await juliana({ amounts: [4000] });
     await run(person.referrerId);
     const [payout] = await payoutsOf(person.referrerId);
@@ -497,8 +611,8 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
         .closingEmailEncrypted,
     ).not.toBeNull();
 
-    // Recusar (pelo Admin, depois da lápide): o saldo volta, o aviso vai ao e-mail guardado e a
-    // transação não desfaz (o `activeEmail` da conta em lápide não derruba mais a recusa).
+    // Recusar (pelo Admin, depois da lápide): o saldo volta, e nenhum e-mail sai (499(2)): não há
+    // o que a pessoa faça no app, e quem resolve é o Admin.
     await app.get(RejectPayout).execute({
       payoutId: payout.id,
       adminUserId: adminId,
@@ -511,12 +625,12 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(
       await db.commission.findUniqueOrThrow({ where: { id: person.commissions[0].id } }),
     ).toMatchObject({ payoutId: null, status: 'available' });
-    const [mail] = await waitForInbox({ to: person.email, subject: 'Repasse recusado' });
-    expect(mail.Subject).toBe('Repasse recusado');
     expect(
       (await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } }))
         .closingEmailEncrypted,
     ).not.toBeNull();
+    await settle(); // o envio é depois do commit
+    expect(await inbox({ to: person.email, subject: 'Repasse recusado' })).toHaveLength(0);
     // A rotina não recria o repasse recusado com a mesma chave, rodada após rodada (RN15).
     expect(await stateOf(person.referrerId)).toMatchObject({
       state: 'checking',
@@ -563,7 +677,222 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(await db.payout.findUniqueOrThrow({ where: { id: payout.id } })).toMatchObject({
       status: 'paid',
     });
-    expect(await inbox({ to: person.email, subject: 'Repasse pago' })).toHaveLength(0);
+    await settle();
+    for (const subject of ['Repasse pago', CLOSING_PAID])
+      expect(await inbox({ to: person.email, subject })).toHaveLength(0);
+  });
+
+  describe('o repasse comum que estava aberto quando a pessoa saiu (499(1) a (3))', () => {
+    const keptEmail = async (referrerId: string) =>
+      (await db.referrer.findUniqueOrThrow({ where: { id: referrerId } })).closingEmailEncrypted;
+
+    /** O Pagar do Admin, até o Pix chegar ao gateway. */
+    async function sendPix({ id, externalRef }: { id: string; externalRef: string }) {
+      await worker.get(PayPayout).execute({
+        payoutId: id,
+        adminUserId: (await staffAdmin()).userId,
+        idempotencyKey: randomUUID(),
+        now: new Date(),
+      });
+      await until(
+        () => app.get(LocalGatewayStore).transferByReference({ externalReference: externalRef }),
+        (value) => value !== null,
+      );
+    }
+
+    /** Juliana com um repasse comum de R$ 60,00 (as comissões dadas) e, depois, a conta excluída. */
+    async function leavingWithPayout({
+      processing,
+      later = [],
+    }: {
+      processing: boolean;
+      /** Comissões fora do repasse, ainda a liberar. */
+      later?: number[];
+    }) {
+      const person = await juliana({ amounts: [6000, ...later], close: false });
+      const [inPayout, ...waiting] = person.commissions;
+      const key = await db.referrerPixKey.findFirstOrThrow({
+        where: { referrerId: person.referrerId },
+      });
+      const payout = await db.payout.create({
+        data: {
+          id: uuidV7(),
+          referrerId: person.referrerId,
+          amountCents: 6000,
+          status: 'requested',
+          requestedAt: new Date(),
+          pixKeyId: key.id,
+          pixKeyMasked: key.keyMasked,
+          externalRef: randomUUID(),
+          idempotencyKey: randomUUID(),
+        },
+      });
+      await db.commission.update({ where: { id: inPayout.id }, data: { payoutId: payout.id } });
+      await db.commission.updateMany({
+        where: { id: { in: waiting.map(({ id }) => id) } },
+        data: { status: 'pending' },
+      });
+      if (processing) await sendPix(payout);
+      await closeAccount({ referrerId: person.referrerId, userId: person.userId, keepEmail: true });
+      return { ...person, payout };
+    }
+    const pixPaid = async (externalRef: string) =>
+      expectStatus(
+        await devPaymentEvent({ app, paymentId: externalRef, event: 'payout-paid' }),
+        200,
+      );
+
+    it('499(1) - pago depois da lápide, o e-mail 12 vai ao endereço guardado, no lugar do "Repasse pago"', async () => {
+      const person = await leavingWithPayout({ processing: true });
+
+      await pixPaid(person.payout.externalRef);
+
+      expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+      expect(await inbox({ to: person.email, subject: 'Repasse pago' })).toHaveLength(0);
+    });
+
+    it('499(1) e (2) - com o acesso removido e a lápide ainda esperando uma trava, vale o mesmo', async () => {
+      /** A conta ainda com nome e e-mail; só o indicador já está inativo. */
+      const waitingLock = async (processing: boolean) => {
+        const person = await leavingWithPayout({ processing });
+        await db.user.update({
+          where: { id: person.userId },
+          data: { status: 'active', deletedAt: null, email: person.email, name: 'Juliana Prado' },
+        });
+        return person;
+      };
+      const paid = await waitingLock(true);
+      const rejected = await waitingLock(false);
+
+      await pixPaid(paid.payout.externalRef);
+      await app.get(RejectPayout).execute({
+        payoutId: rejected.payout.id,
+        adminUserId: (await staffAdmin()).userId,
+        reason: 'A conta foi excluída',
+        now: new Date(),
+      });
+
+      const [mail] = await waitForInbox({ to: paid.email, subject: CLOSING_PAID });
+      expect(await messageText({ id: mail.ID })).toContain('Olá, Juliana.');
+      expect(await inbox({ to: paid.email, subject: 'Repasse pago' })).toHaveLength(0);
+      await settle();
+      expect(await inbox({ to: rejected.email, subject: 'Repasse recusado' })).toHaveLength(0);
+    });
+
+    it('499(3) - sem outro saldo, a rotina não apaga o endereço com o repasse aberto; o pago apaga', async () => {
+      const person = await leavingWithPayout({ processing: true });
+      expect(await stateOf(person.referrerId)).toMatchObject({ state: 'empty', balance: 0 });
+
+      await run(person.referrerId);
+      expect(await keptEmail(person.referrerId)).not.toBeNull();
+
+      await pixPaid(person.payout.externalRef);
+      expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+      expect(await keptEmail(person.referrerId)).toBeNull();
+    });
+
+    describe('503 - com saldo negativo, a baixa espera o repasse fechar', () => {
+      const adjustmentsOf = async (referrerId: string) =>
+        (
+          await db.commissionAdjustment.findMany({
+            where: { referrerId },
+            orderBy: { createdAt: 'asc' },
+          })
+        ).map(({ amountCents, note }) => ({ amountCents, note }));
+
+      /** O repasse de R$ 60,00 aberto, um desconto de R$ 20,00 e uma rodada da rotina. */
+      async function owingWithPayout({ processing }: { processing: boolean }) {
+        const person = await leavingWithPayout({ processing });
+        await db.commissionAdjustment.create({
+          data: { referrerId: person.referrerId, amountCents: -2000, reason: 'manual' },
+        });
+        expect(await run(person.referrerId)).toMatchObject({ writtenOff: 0, checking: 1 });
+        expect(await stateOf(person.referrerId)).toEqual({
+          state: 'checking',
+          reason: 'open_payout',
+          balance: -2000,
+        });
+        expect(await adjustmentsOf(person.referrerId)).toHaveLength(1);
+        expect(await keptEmail(person.referrerId)).not.toBeNull();
+        return person;
+      }
+
+      it('pago: o e-mail 12 sai e a rodada seguinte dá baixa do negativo', async () => {
+        const person = await owingWithPayout({ processing: true });
+
+        await pixPaid(person.payout.externalRef);
+        expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+
+        expect(await run(person.referrerId)).toMatchObject({ writtenOff: 1 });
+        expect(await adjustmentsOf(person.referrerId)).toEqual([
+          { amountCents: -2000, note: null },
+          { amountCents: 2000, note: 'closing_write_off' },
+        ]);
+        expect(await keptEmail(person.referrerId)).toBeNull();
+        expect(await payoutsOf(person.referrerId)).toHaveLength(1);
+      });
+
+      it('recusado: as comissões voltam, o desconto vale sobre elas e o encerramento paga a diferença', async () => {
+        const person = await owingWithPayout({ processing: false });
+
+        await app.get(RejectPayout).execute({
+          payoutId: person.payout.id,
+          adminUserId: (await staffAdmin()).userId,
+          reason: 'A conta foi excluída',
+          now: new Date(),
+        });
+        expect(await run(person.referrerId)).toMatchObject({ created: 1, writtenOff: 0 });
+
+        const closing = await db.payout.findFirstOrThrow({
+          where: { referrerId: person.referrerId, isClosing: true },
+        });
+        expect(closing.amountCents).toBe(4000);
+        expect(await adjustmentsOf(person.referrerId)).toEqual([
+          { amountCents: -2000, note: null },
+        ]);
+        await sendPix(closing);
+        await pixPaid(closing.externalRef);
+        expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+        expect(await keptEmail(person.referrerId)).toBeNull();
+      });
+    });
+
+    it('499(3) - pago com outra comissão ainda a liberar, o endereço continua para o encerramento', async () => {
+      const person = await leavingWithPayout({ processing: true, later: [3100] });
+
+      await pixPaid(person.payout.externalRef);
+      expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+      await run(person.referrerId);
+      expect(await keptEmail(person.referrerId)).not.toBeNull();
+    });
+
+    it('499(2) - recusado, o saldo volta, nenhum e-mail sai, e o encerramento criado em seguida é pago com o e-mail 12', async () => {
+      const person = await leavingWithPayout({ processing: false });
+
+      await run(person.referrerId);
+      await app.get(RejectPayout).execute({
+        payoutId: person.payout.id,
+        adminUserId: (await staffAdmin()).userId,
+        reason: 'A conta foi excluída',
+        now: new Date(),
+      });
+
+      await settle();
+      expect(await inbox({ to: person.email, subject: 'Repasse recusado' })).toHaveLength(0);
+      expect(await stateOf(person.referrerId)).toMatchObject({ state: 'ready', balance: 6000 });
+
+      expect(await keptEmail(person.referrerId)).not.toBeNull();
+
+      expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+      const closing = await db.payout.findFirstOrThrow({
+        where: { referrerId: person.referrerId, isClosing: true },
+      });
+      expect(closing.amountCents).toBe(6000);
+      await sendPix(closing);
+      await pixPaid(closing.externalRef);
+      expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
+      expect(await keptEmail(person.referrerId)).toBeNull();
+    });
   });
 
   it('RN15 - dois jobs ao mesmo tempo criam um repasse só', async () => {
@@ -571,6 +900,48 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     const results = await Promise.all([run(person.referrerId), run(person.referrerId)]);
     expect(results.reduce((sum, tally) => sum + tally.created, 0)).toBe(1);
     expect(await payoutsOf(person.referrerId)).toHaveLength(1);
+  });
+
+  it('RN15 - a segunda rodada espera a trava da primeira e, solta, acha o repasse já criado', async () => {
+    const person = await juliana({ amounts: [3100] });
+    const connect = async () => {
+      const client = new Client({ connectionString: process.env.DATABASE_BACKOFFICE_URL });
+      await client.connect();
+      return client;
+    };
+    const [first, second] = [await connect(), await connect()];
+    const close = async (client: Client) =>
+      (
+        await client.query<{ result: string }>(
+          `SELECT result FROM close_referrer_balance($1, $2, $3, $4, now())`,
+          [person.referrerId, uuidV7(), randomUUID(), randomUUID()],
+        )
+      ).rows[0].result;
+    try {
+      const { rows } = await second.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`);
+      await first.query('BEGIN');
+      expect(await close(first)).toBe('created');
+
+      const waiting = close(second);
+      waiting.catch(() => undefined); // a falha aparece no expect abaixo
+      await until(
+        async () =>
+          (
+            await owner.query<{ wait: string | null }>(
+              `SELECT wait_event_type AS wait FROM pg_stat_activity WHERE pid = $1`,
+              [rows[0].pid],
+            )
+          ).rows[0].wait,
+        (wait) => wait === 'Lock',
+      );
+      await first.query('COMMIT');
+
+      expect(await waiting).toBe('created_open');
+      expect(await payoutsOf(person.referrerId)).toHaveLength(1);
+    } finally {
+      await first.end();
+      await second.end();
+    }
   });
 
   it('RN15 - o Admin cadastra a chave do saldo guardado, conferindo o CPF; a rotina cria o repasse; erros do contrato', async () => {
@@ -680,6 +1051,43 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect(keys.map((k) => k.status)).toEqual(['replaced', 'active']);
     expect(await run(wrongKey.referrerId)).toMatchObject({ created: 1 });
   });
+
+  it.each([
+    ['com a lápide', true],
+    ['com o acesso já removido e a lápide esperando uma trava', false],
+  ])(
+    '499(5) - conta excluída, %s: Bloquear e Corrigir o documento são 403 ACTION_NOT_ALLOWED, e nada muda',
+    async (_, tombstoned) => {
+      const person = await juliana();
+      if (!tombstoned)
+        await db.user.update({
+          where: { id: person.userId },
+          data: { status: 'active', deletedAt: null, email: person.email },
+        });
+      const before = await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } });
+      const { cookie } = await staffAdmin();
+      const path = `/referrers/${person.referrerId}`;
+
+      const block = await admin(cookie, 'post', `${path}/block`, { reason: 'Suspeita de fraude' });
+      const document = await admin(cookie, 'put', `${path}/document`, {
+        taxIdType: 'cpf',
+        taxId: randomCpf(),
+        reason: 'CPF digitado errado',
+      });
+
+      for (const { status, body } of [block, document])
+        expect({ status, error: (body as { error: string }).error }).toEqual({
+          status: 403,
+          error: 'ACTION_NOT_ALLOWED',
+        });
+      expect(await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } })).toEqual(
+        before,
+      );
+      expect((await db.user.findUniqueOrThrow({ where: { id: person.userId } })).status).toBe(
+        tombstoned ? 'deleted' : 'active',
+      );
+    },
+  );
 
   it('RN15 - o Admin vê o encerramento no indicador e "em conferência" na aba Repasses; o suporte não vê o dinheiro', async () => {
     const root = await staffAdmin();
@@ -945,9 +1353,7 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       await devPaymentEvent({ app, paymentId: payout.externalRef, event: 'payout-paid' }),
       200,
     );
-    expect((await waitForInbox({ to: person.email, subject: 'Repasse pago' }))[0].Subject).toBe(
-      'Repasse pago',
-    );
+    expect(await waitForInbox({ to: person.email, subject: CLOSING_PAID })).toHaveLength(1);
     expect(
       (await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } }))
         .closingEmailEncrypted,
