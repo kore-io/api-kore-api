@@ -735,6 +735,34 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       expect(await inbox({ to: person.email, subject: 'Repasse pago' })).toHaveLength(0);
     });
 
+    it('499(1) e (2) - com o acesso removido e a lápide ainda esperando uma trava, vale o mesmo', async () => {
+      /** A conta ainda com nome e e-mail; só o indicador já está inativo. */
+      const waitingLock = async (processing: boolean) => {
+        const person = await leavingWithPayout({ processing });
+        await db.user.update({
+          where: { id: person.userId },
+          data: { status: 'active', deletedAt: null, email: person.email, name: 'Juliana Prado' },
+        });
+        return person;
+      };
+      const paid = await waitingLock(true);
+      const rejected = await waitingLock(false);
+
+      await pixPaid(paid.payout.externalRef);
+      await app.get(RejectPayout).execute({
+        payoutId: rejected.payout.id,
+        adminUserId: (await staffAdmin()).userId,
+        reason: 'A conta foi excluída',
+        now: new Date(),
+      });
+
+      const [mail] = await waitForInbox({ to: paid.email, subject: CLOSING_PAID });
+      expect(await messageText({ id: mail.ID })).toContain('Olá, Juliana.');
+      expect(await inbox({ to: paid.email, subject: 'Repasse pago' })).toHaveLength(0);
+      await settle();
+      expect(await inbox({ to: rejected.email, subject: 'Repasse recusado' })).toHaveLength(0);
+    });
+
     it('499(3) - sem outro saldo, a rotina não apaga o endereço com o repasse aberto; o pago apaga', async () => {
       const person = await leavingWithPayout({ processing: true });
       expect(await stateOf(person.referrerId)).toMatchObject({ state: 'empty', balance: 0 });
