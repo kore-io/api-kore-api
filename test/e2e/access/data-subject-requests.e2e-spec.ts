@@ -679,14 +679,14 @@ describe('Conta: fila do titular e exclusão pelo Admin (Conta RN17 a RN19; banc
     it('RN19 (RN11) - o motivo do Admin sai da lápide: nem o e-mail de origem fica no pedido nem no log, e o canal do Kore fica', async () => {
       const ana = await signedInUser({ app });
       await deleteAs(admin.cookie, ana.userId, {
-        reason: `Pedido por privacidade@kore.com.br; ${ana.email} e outra.caixa@empresa.com.br escreveram.`,
+        reason: `Pedido por privacidade@kore.com.br; ${ana.email}, outra.caixa@empresa.com.br e x@kore.com.br.evil.io escreveram.`,
       }).expect(201);
       await due(ana.userId);
       await job();
       const request = await requestOf(ana.userId);
       expect(request.status).toBe('completed');
       expect(request.reason).toBe(
-        'Pedido por privacidade@kore.com.br; [excluído] e [excluído] escreveram.',
+        'Pedido por privacidade@kore.com.br; [excluído], [excluído] e [excluído] escreveram.',
       );
       const log = await db.applicationLog.findFirstOrThrow({
         where: { action: 'user.deletion_requested', entityId: ana.userId },
@@ -931,6 +931,63 @@ describe('Conta: fila do titular e exclusão pelo Admin (Conta RN17 a RN19; banc
           }).expect(404)
         ).body.error,
       ).toBe('ORGANIZATION_NOT_FOUND');
+    });
+
+    it('484(15)(B) - a sucessora bloqueada é recusada no pedido (422) e, se bloqueada depois, não vira dona: a assessoria fica sem dona com o Alert', async () => {
+      const { dona, org, people } = await organization(2);
+      await db.user.update({ where: { id: people[0].userId }, data: { status: 'blocked' } });
+      expect(
+        (
+          await send('post', '/v1/me/deletion', dona.cookie, {
+            email: dona.email,
+            successorUserId: people[0].userId,
+          }).expect(422)
+        ).body.error,
+      ).toBe('INVALID_SUCCESSOR');
+      await db.user.update({ where: { id: people[0].userId }, data: { status: 'active' } });
+      await send('post', '/v1/me/deletion', dona.cookie, {
+        email: dona.email,
+        successorUserId: people[0].userId,
+      }).expect(200);
+      await db.user.update({ where: { id: people[0].userId }, data: { status: 'blocked' } });
+      await due(dona.userId);
+      await job();
+      const owners = await db.organizationMember.findMany({
+        where: { organizationId: org.id, role: 'owner', removedAt: null },
+      });
+      expect(owners).toEqual([]);
+      expect(await alertsOf('organization_without_owner', org.id)).toHaveLength(1);
+      // O Admin também não indica conta bloqueada.
+      const url = `/v1/admin/organizations/${org.id}/owner`;
+      expect(
+        (
+          await send('put', url, admin.cookie, { userId: people[0].userId, reason: REASON }).expect(
+            422,
+          )
+        ).body.error,
+      ).toBe('NOT_AN_ORGANIZATION_MEMBER');
+      await send('put', url, admin.cookie, { userId: people[1].userId, reason: REASON }).expect(
+        200,
+      );
+    });
+  });
+
+  describe('Revisão da Peneira no C5', () => {
+    it('RN11 - o e-mail da conta que aparece na troca de e-mail de OUTRA conta não impede a lápide: nome e e-mail saem e o pedido conclui', async () => {
+      const ana = await signedInUser({ app });
+      const other = await signedInUser({ app });
+      await owner.query(
+        `INSERT INTO email_changes (id, user_id, old_email, new_email, cancel_token_hash,
+           changed_at, cancel_expires_at)
+         VALUES ($1, $2, $3, $4, $5, now(), now() + interval '3 days')`,
+        [randomUUID(), other.userId, ana.email, `novo.${randomUUID()}@kore.local`, randomUUID()],
+      );
+      await deleteAs(admin.cookie, ana.userId, { reason: REASON }).expect(201);
+      await due(ana.userId);
+      await job();
+      expect((await requestOf(ana.userId)).status).toBe('completed');
+      const gone = await db.user.findUniqueOrThrow({ where: { id: ana.userId } });
+      expect(gone).toMatchObject({ email: null, name: null, status: 'deleted' });
     });
   });
 

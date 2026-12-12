@@ -16,7 +16,7 @@ CREATE FUNCTION scrub_email_addresses(p_text text) RETURNS text
   IMMUTABLE
   AS $$
     SELECT regexp_replace(p_text,
-      '[A-Za-z0-9._%+-]+@(?!kore\.com\.br\M)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+', '[excluído]', 'gi')
+      '[A-Za-z0-9._%+-]+@(?!kore\.com\.br(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+', '[excluído]', 'gi')
   $$;
 
 -- O pedido (Conta RN08, RN09, RN14, RN17 e RN18). Resultado: ok · scheduled (já há um pedido
@@ -87,7 +87,9 @@ CREATE FUNCTION request_account_deletion(p_id uuid, p_user uuid,
          SELECT 1 FROM public.organization_members o
          JOIN public.organization_members s ON s.organization_id = o.organization_id
          WHERE o.user_id = p_user AND o.role = 'owner' AND o.removed_at IS NULL
-           AND s.user_id = p_successor AND s.role = 'member' AND s.removed_at IS NULL) THEN
+           AND s.user_id = p_successor AND s.role = 'member' AND s.removed_at IS NULL
+           AND EXISTS (SELECT 1 FROM public.users su
+                       WHERE su.id = p_successor AND su.status = 'active')) THEN
       RETURN QUERY SELECT 'invalid_successor'::text, NULL::uuid, NULL::date, NULL::timestamptz,
         NULL::uuid[], NULL::jsonb; RETURN;
     END IF;
@@ -317,7 +319,9 @@ CREATE OR REPLACE FUNCTION tombstone_account(p_request uuid, p_now timestamptz) 
                       WHERE o.user_id <> v_user
                         AND (lower(o.old_email::text) = lower(x.e)
                              OR lower(o.new_email::text) = lower(x.e)));
-    IF v_emails IS NULL THEN RETURN; END IF;
+    -- Sem endereço só dela (todos são de outra conta), as varreduras por endereço não pegam
+    -- nada; o apagamento por user_id e a lápide seguem sempre.
+    v_emails := coalesce(v_emails, '{}');
 
     DELETE FROM public.login_challenges WHERE lower(email::text) = ANY (v_emails);
     DELETE FROM public.email_change_requests WHERE user_id = v_user;
@@ -416,7 +420,7 @@ CREATE FUNCTION promote_organization_successor(p_request uuid, p_user uuid, p_no
       SELECT coalesce(array_agg(m.user_id ORDER BY m.user_id), '{}') INTO v_members
       FROM public.organization_members m JOIN public.users u ON u.id = m.user_id
       WHERE m.organization_id = v_org AND m.role = 'member' AND m.removed_at IS NULL
-        AND u.status <> 'deleted';
+        AND u.status = 'active';
       IF cardinality(v_members) = 0 THEN CONTINUE; END IF;
       IF v_successor IS NOT NULL AND v_successor = ANY (v_members) THEN
         UPDATE public.organization_members SET role = 'owner'
