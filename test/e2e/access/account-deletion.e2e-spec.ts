@@ -113,15 +113,26 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
 
   const phrase = (day: string) => phraseDay({ day, now: new Date() });
 
-  /** Um pagamento de hoje, com o prazo de desistir aberto. */
-  async function seedPaidPayment({ weddingId, ownerId }: { weddingId: string; ownerId: string }) {
+  /** Um pagamento de hoje, com o prazo de desistir aberto; ou já em reembolso ou contestado. */
+  async function seedPaidPayment({
+    weddingId,
+    ownerId,
+    status = 'paid',
+  }: {
+    weddingId: string;
+    ownerId: string;
+    status?: 'paid' | 'refund_requested' | 'disputed';
+  }) {
     const id = randomUUID();
     await db.payment.create({
       data: {
         id,
         weddingId,
         kind: 'publication',
-        status: 'paid',
+        status,
+        ...(status === 'refund_requested'
+          ? { refundOrigin: 'couple' as const, refundRequestedAt: new Date() }
+          : {}),
         method: 'card',
         installments: 1,
         priceVersion: '2026-11',
@@ -482,6 +493,16 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
       expect(body.holds).toEqual([
         { kind: 'wedding_blocked', weddingName: 'Ana & Marcos', until: null },
       ]);
+    });
+
+    it.each([
+      ['refund_requested', 'refund_in_progress'],
+      ['disputed', 'dispute'],
+    ] as const)('RN08 - o pagamento %s aparece como trava %s, sem data', async (status, kind) => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      await seedPaidPayment({ weddingId, ownerId: ana.userId, status });
+      const { holds } = (await preview(ana.cookie).expect(200)).body as { holds: unknown };
+      expect(holds).toEqual([{ kind, weddingName: 'Ana & Marcos', until: null }]);
     });
 
     describe('o saldo do repasse de encerramento', () => {

@@ -251,6 +251,23 @@ describe('Backoffice: Ver como o casal (Backoffice - acesso RN08; banco real)', 
     expect(exported.body.error).toBe('SUPPORT_READ_ONLY');
   });
 
+  it('Conta RN21 - no Ver como o casal, pedir e baixar a exportação dos dados é 403, e nada é criado', async () => {
+    const { support } = await viewing();
+    for (const [path, body] of [
+      ['/v1/me/data-export', {}],
+      ['/v1/me/data-export/download', { token: 'x'.repeat(43) }],
+    ] as const) {
+      const response = await http()
+        .post(path)
+        .set('Cookie', support.cookie)
+        .set('Origin', ORIGIN)
+        .send(body)
+        .expect(403);
+      expect((response.body as { error: string }).error).toBe('ACTION_NOT_ALLOWED');
+    }
+    expect(await db.dataExportRequest.count({ where: { userId: support.userId } })).toBe(0);
+  });
+
   it('RN08 - outro casamento é 403 ACTION_NOT_ALLOWED; a central do dono também fica fora', async () => {
     const { support } = await viewing();
     const other = await couple();

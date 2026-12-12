@@ -113,6 +113,13 @@ describe('RLS e permissões da troca de e-mail (Conta RN03 e RN06; banco real)',
     for (const sql of [
       `UPDATE email_changes SET canceled_at = now()`,
       `DELETE FROM email_changes`,
+      // Uma linha forjada reservaria o endereço de outra pessoa.
+      `INSERT INTO email_changes (id, user_id, old_email, new_email, cancel_token_hash,
+         changed_at, cancel_expires_at)
+       VALUES (gen_random_uuid(), '${ana}', 'alheio@kore.local', 'novo@kore.local', 'x', now(),
+         now() + interval '7 days')`,
+      `INSERT INTO email_change_requests (id, user_id, new_email, code_hash, expires_at)
+       VALUES (gen_random_uuid(), '${ana}', 'alheio@kore.local', 'x', now() + interval '15 minutes')`,
       `UPDATE email_change_requests SET consumed_at = now()`,
       `UPDATE users SET email = 'outro@kore.local'`,
     ])

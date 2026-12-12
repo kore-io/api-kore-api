@@ -274,9 +274,14 @@ describe('Conta: trocar o e-mail (Conta RN01 a RN07; banco real)', () => {
     it('devolve o e-mail, derruba as sessões, desfaz o contato e alerta o Admin; o link só vale uma vez', async () => {
       const { ana, weddingId } = await couple();
       const { token } = await change(ana.cookie, ana.email);
+      // Quem tem a conta ligou um Google depois da troca: o Cancelar também o derruba.
+      await db.authIdentity.create({
+        data: { userId: ana.userId, provider: 'google', providerSubject: randomUUID() },
+      });
 
       const canceled = await cancel(token).expect(200);
 
+      expect(await db.authIdentity.count({ where: { userId: ana.userId } })).toBe(0);
       expect(canceled.body).toEqual({ deletionCanceled: false, pixKeyCanceled: false });
       expect(await emailOf(ana.userId)).toBe(ana.email);
       await me(ana.cookie).expect(401);
@@ -525,7 +530,19 @@ describe('Conta: trocar o e-mail (Conta RN01 a RN07; banco real)', () => {
       expect((await dashboard(marcos.cookie, weddingId)).contactEmailChange).toBeNull();
     });
 
-    it('RN04 - por 48 h a chave Pix e a remoção de pessoas ficam travadas', async () => {
+    it('RN06 - o contato diferente do endereço antigo fica como está, sem aviso', async () => {
+      const { ana, marcos, weddingId } = await couple();
+      const contact = `contato.${randomUUID()}@gmail.com`;
+      await db.wedding.update({ where: { id: weddingId }, data: { contactEmail: contact } });
+      await change(ana.cookie, ana.email);
+
+      expect((await db.wedding.findUniqueOrThrow({ where: { id: weddingId } })).contactEmail).toBe(
+        contact,
+      );
+      expect((await dashboard(marcos.cookie, weddingId)).contactEmailChange).toBeNull();
+    });
+
+    it('RN04 - por 48 h a chave Pix e a remoção de pessoas ficam travadas; a de convidados, não', async () => {
       const { ana, juliana, weddingId } = await couple();
       await change(ana.cookie, ana.email);
 
@@ -541,6 +558,24 @@ describe('Conta: trocar o e-mail (Conta RN01 a RN07; banco real)', () => {
         .set('Origin', ORIGIN)
         .expect(409);
       expect(removal.body.error).toBe('RECENT_ACCESS_CHANGE');
+
+      const party = await send('post', `/v1/weddings/${weddingId}/parties`, ana.cookie, {
+        name: 'Família Moreira',
+        guests: [
+          { name: 'Célia Moreira', ageGroup: 'adult' },
+          { name: 'Davi Moreira', ageGroup: 'adult' },
+        ],
+      }).expect(201);
+      const guest = await db.guest.findFirstOrThrow({
+        where: { partyId: (party.body as { id: string }).id, name: 'Davi Moreira' },
+      });
+      await http()
+        .delete(`/v1/weddings/${weddingId}/guests/${guest.id}`)
+        .set('Cookie', ana.cookie)
+        .set('Origin', ORIGIN)
+        .expect(200);
+      const removed = await db.guest.findUniqueOrThrow({ where: { id: guest.id } });
+      expect(removed.deletedAt).not.toBeNull();
     });
 
     it('(484(2)) - a chave pedida no 3º dia, mesmo a primeira, só vale quando o Cancelar vencer', async () => {
@@ -772,6 +807,19 @@ describe('Conta: trocar o e-mail (Conta RN01 a RN07; banco real)', () => {
         where: { actorUserId: support.userId },
       });
       expect(JSON.stringify([logs, alert])).not.toContain(cpf);
+    });
+
+    it('RN01 - a troca feita pelo suporte não conta no limite de 7 dias da própria pessoa', async () => {
+      const support = await staffUser({ app, role: 'support' });
+      const { ana, weddingId } = await couple();
+      const bySupport = newAddress();
+      await byWedding(support.cookie, weddingId, ana.userId, bySupport).expect(200);
+
+      const cookie = await openSession({ app, userId: ana.userId });
+      const own = newAddress();
+      await ask(cookie, own).expect(202);
+      await confirm(cookie, await codeFor(own)).expect(200);
+      expect(await emailOf(ana.userId)).toBe(own);
     });
 
     it('sem CPF ou CNPJ cadastrado não há o que conferir: CHECKS_REQUIRED', async () => {
