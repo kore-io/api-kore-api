@@ -56,12 +56,22 @@ describe('RLS e funções do aviso de texto, da reabertura e da exportação (ba
       await api.query('ROLLBACK');
     }
   }
-  const notice = (recipient: string) =>
+  const notice = (recipient: string, kind = 'pix_like_text') =>
     api.query(
       `INSERT INTO pix_key_notices (id, wedding_id, recipient_user_id, kind, message_encrypted)
-       VALUES ($1, $2, $3, 'pix_like_text', 'cifrado')`,
-      [uuidV7(), weddingId, recipient],
+       VALUES ($1, $2, $3, $4, 'cifrado')`,
+      [uuidV7(), weddingId, recipient, kind],
     );
+  const newUser = async () =>
+    (await db.user.create({ data: { email: `${randomUUID()}@kore.local` } })).id;
+  /** Quem foi dona do casamento e saiu. */
+  const formerOwner = async () => {
+    const userId = await newUser();
+    await db.membership.create({
+      data: { weddingId, userId, role: 'owner', removedAt: new Date() },
+    });
+    return userId;
+  };
   const RLS = { code: '42501' };
 
   describe('RN11 - o destinatário do aviso (484(17))', () => {
@@ -76,8 +86,38 @@ describe('RLS e funções do aviso de texto, da reabertura e da exportação (ba
       await as(juliana, () => expect(notice(recipient())).rejects.toMatchObject(RLS), weddingId);
     });
 
+    it('RN11 - a cerimonialista não grava o aviso a quem já não é dona', async () => {
+      const former = await formerOwner();
+      await as(juliana, () => expect(notice(former)).rejects.toMatchObject(RLS), weddingId);
+    });
+
+    it.each([
+      ['cancelado', { canceledAt: new Date() }],
+      ['vencido', { expiresIn: -DAY }],
+    ])('RN11 - com o Cancelar %s, a linha da própria conta não passa', async (_, change) => {
+      const userId = await newUser();
+      await db.membership.create({ data: { weddingId, userId, role: 'collaborator' } });
+      await seedEmailChange({ owner, userId, ...change });
+
+      await as(userId, () => expect(notice(userId)).rejects.toMatchObject(RLS), weddingId);
+    });
+
+    it.each(['pix_like_text', 'change_requested'])(
+      'decisão 487 - a dona grava o aviso %s a um dono, e a ninguém mais',
+      async (kind) => {
+        await as(ana, () => expect(notice(marcos, kind)).resolves.toBeDefined(), weddingId);
+        await as(ana, () => expect(notice(ana, kind)).resolves.toBeDefined(), weddingId);
+        for (const recipient of [stranger, juliana, await formerOwner()])
+          await as(
+            ana,
+            () => expect(notice(recipient, kind)).rejects.toMatchObject(RLS),
+            weddingId,
+          );
+      },
+    );
+
     it('RN11 - com o Cancelar valendo, a linha da própria conta passa (a cópia ao antigo)', async () => {
-      const userId = (await db.user.create({ data: { email: `${randomUUID()}@kore.local` } })).id;
+      const userId = await newUser();
       await db.membership.create({ data: { weddingId, userId, role: 'collaborator' } });
       await seedEmailChange({ owner, userId });
 
