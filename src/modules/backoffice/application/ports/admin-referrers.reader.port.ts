@@ -154,6 +154,8 @@ export interface AdminReferrerPayout {
   id: string;
   status: 'requested' | 'held' | 'processing' | 'paid' | 'rejected';
   holdReason: string | null;
+  /** O repasse de encerramento da conta excluída (Conta RN15; decisão 496(4)). */
+  closing: boolean;
   amountCents: number;
   pixKeyMasked: string;
   /** Nulo até o Pix de saída do Asaas (decisão 424(1)). */

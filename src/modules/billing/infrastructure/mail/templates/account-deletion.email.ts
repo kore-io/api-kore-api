@@ -304,7 +304,7 @@ export function accountDeletionCompletedEmail({
   });
 }
 
-/** O e-mail de contato do casamento passou a ser o de quem ficou (Conta RN12; texto da Pena, decisão 488). */
+/** O e-mail de contato do casamento passou a ser o de quem ficou (Conta RN12; textos das decisões 488 e 496(2)). */
 export function accountDeletionContactMovedEmail({
   notice,
 }: {
@@ -313,12 +313,16 @@ export function accountDeletionContactMovedEmail({
   return message({
     to: notice.to,
     subject: 'Seu e-mail agora é o contato do casamento',
-    preheader: 'A outra pessoa do casal excluiu a conta.',
+    preheader: notice.leftOwner
+      ? 'A outra pessoa do casal excluiu a conta.'
+      : 'Quem era o contato excluiu a conta no Kore.',
     footer: WEDDING_FOOTER,
     blocks: [
       greeting(notice.firstName),
       paragraph(
-        'A outra pessoa do casal excluiu a conta. Por isso, o e-mail de contato do site agora é o seu e-mail de login.',
+        notice.leftOwner
+          ? 'A outra pessoa do casal excluiu a conta. Por isso, o e-mail de contato do site agora é o seu e-mail de login.'
+          : 'O e-mail de contato do site era de uma pessoa que excluiu a conta no Kore. Por isso, o contato agora é o seu e-mail de login.',
       ),
       paragraph(
         'Ele aparece no rodapé do site para quem entra pelo link do convite. Para trocar, abra Site › Editor › Dados básicos.',
@@ -347,6 +351,7 @@ export function organizationOwnerChangedEmail({
         ? `${successorFirstName} agora responde pela assessoria no Kore`
         : `A assessoria ${organizationName} tem nova pessoa responsável no Kore`,
     preheader: 'Quem respondia por ela excluiu a conta.',
+    closing: PRIVACY_LINE,
     blocks: [
       greeting(notice.firstName),
       paragraph(
@@ -354,7 +359,6 @@ export function organizationOwnerChangedEmail({
           ? `Quem respondia pela assessoria ${notice.organizationName} excluiu a conta e indicou você. Agora você responde por ela no Kore.`
           : `Quem respondia pela assessoria ${organizationName} excluiu a conta e indicou ${successorFirstName || 'outra pessoa da equipe para responder por ela'}. Você segue trabalhando normalmente.`,
       ),
-      paragraph(PRIVACY_LINE),
     ],
   });
 }

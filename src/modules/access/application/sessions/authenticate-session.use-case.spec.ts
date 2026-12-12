@@ -117,5 +117,12 @@ describe('AuthenticateSession', () => {
       await expect(useCase.execute({ token: 't', now })).rejects.toThrow(SessionExpiredError);
       expect(revoke).toHaveBeenCalledWith({ sessionId: 'session-1', now });
     });
+
+    it('Conta RN10 - a conta excluída com sessão aberta também não entra', async () => {
+      const { useCase, revoke } = buildUseCase({ record: buildRecord({ userStatus: 'deleted' }) });
+
+      await expect(useCase.execute({ token: 't', now })).rejects.toThrow(SessionExpiredError);
+      expect(revoke).toHaveBeenCalledWith({ sessionId: 'session-1', now });
+    });
   });
 });

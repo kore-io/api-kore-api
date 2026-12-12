@@ -324,6 +324,8 @@ class AdminReferrerPayoutResponse {
     nullable: true,
   })
   holdReason: string | null;
+  /** O repasse de encerramento, criado pela API para a conta excluída (Conta RN15). */
+  closing: boolean;
   @ApiProperty({ example: 15804 }) amountCents: number;
   @ApiProperty({ example: 'jul***@prado.com.br' }) pixKeyMasked: string;
   /** Nulo até o Pix de saída do Asaas (424(1)). */

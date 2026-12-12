@@ -93,7 +93,7 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
       if (money.disputed) holds.push({ kind: 'dispute', weddingName: name, until: null });
     }
 
-    const payout = await this.payout();
+    const payout = await this.payout({ userId });
     if (payout.processing)
       holds.push({ kind: 'payout_processing', weddingName: null, until: null });
     const candidates = await db.$queryRaw<
@@ -145,18 +145,25 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
     };
   }
 
-  /** O saldo da pessoa indicadora (RN08; 475, A9 e A10): nulo sem saldo nem comissão. */
-  private async payout() {
+  /**
+   * O saldo da pessoa indicadora (RN08; 475, A9 e A10): nulo sem saldo nem comissão. O
+   * encerramento espera todas as comissões (RN15), então a data é a da última a liberar; a
+   * retida e a bloqueada não têm data para liberar, e a previsão fica nula (496(1)).
+   */
+  private async payout({ userId }: { userId: string }) {
     const db = this.tenant.client();
-    const referrer = await db.referrer.findFirst({
+    // A RLS de `referrers` deixa ler as linhas de todos: o filtro é daqui.
+    const referrer = await db.referrer.findUnique({
+      where: { userId },
       select: { taxIdType: true },
     });
     if (!referrer) return { view: null, processing: false };
     const [sums] = await db.$queryRaw<
-      { available: bigint | null; pending: bigint | null; next_release: Date | null }[]
+      { available: bigint | null; pending: bigint | null; last_release: Date | null }[]
     >`SELECT sum(amount_cents) FILTER (WHERE status = 'available' AND payout_id IS NULL) AS available,
              sum(amount_cents) FILTER (WHERE status = 'pending') AS pending,
-             min(available_at) FILTER (WHERE status = 'pending') AS next_release
+             CASE WHEN bool_or(status IN ('held', 'blocked')) THEN NULL
+                  ELSE max(available_at) FILTER (WHERE status = 'pending') END AS last_release
       FROM referrer_commissions()`;
     const adjustments = await db.commissionAdjustment.aggregate({
       where: { payoutId: null },
@@ -173,7 +180,7 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
         ? {
             balanceCents: available + pending,
             pendingCents: pending,
-            expectedDate: sums?.next_release ?? null,
+            expectedDate: sums?.last_release ?? null,
             hasTaxId: referrer.taxIdType !== null,
             hasPixKey,
           }

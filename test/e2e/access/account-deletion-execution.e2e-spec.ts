@@ -762,6 +762,206 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       );
     });
 
+    describe('496(2) - o contato nunca fica nulo havendo dono, seja quem for que sai', () => {
+      const MOVED = 'Seu e-mail agora é o contato do casamento';
+      const FROM_COUPLE = 'A outra pessoa do casal excluiu a conta.';
+      const FROM_OTHER =
+        'O e-mail de contato do site era de uma pessoa que excluiu a conta no Kore.';
+
+      /** Ana, dona, com Carla de colaboradora; o contato do site é o endereço dado. */
+      async function withCollaborator({ contact }: { contact?: string } = {}) {
+        const ana = await signedInUser({ app });
+        const carla = await signedInUser({ app, name: 'Carla Menezes' });
+        const { weddingId } = await seedWedding({
+          db,
+          ownerId: ana.userId,
+          collaboratorIds: [carla.userId],
+        });
+        await setContact(weddingId, contact ?? carla.email);
+        return { ana, carla, weddingId };
+      }
+      const setContact = (weddingId: string, contactEmail: string) =>
+        db.wedding.update({
+          where: { id: weddingId },
+          data: { status: 'published', contactEmail },
+        });
+      const leave = async (person: { cookie: string; email: string; userId: string }) => {
+        await ask(person.cookie, person.email).expect(200);
+        await due(person.userId);
+        await job();
+      };
+      /** A troca confirmada há 30 dias: `old` foi o endereço da pessoa. */
+      const changedFrom = ({
+        userId,
+        email,
+        old,
+      }: {
+        userId: string;
+        email: string;
+        old: string;
+      }) =>
+        owner.query(
+          `INSERT INTO email_changes (id, user_id, old_email, new_email, cancel_token_hash,
+                                      changed_at, cancel_expires_at)
+           VALUES ($1, $2, $3, $4, $5, now() - interval '30 days', now() - interval '23 days')`,
+          [uuidV7(), userId, old, email, randomUUID()],
+        );
+      const logs = (weddingId: string, action: string) =>
+        db.applicationLog.findMany({ where: { weddingId, action } });
+
+      /** O contato passou a `to`, com um log, um e-mail (com a frase dada) e nenhum Alert. */
+      async function expectMoved({
+        weddingId,
+        to,
+        phrase,
+      }: {
+        weddingId: string;
+        to: { userId: string; email: string };
+        phrase: string;
+      }) {
+        expect((await wedding(weddingId)).contactEmail).toBe(to.email.toLowerCase());
+        const moved = await logs(weddingId, 'wedding.contact_repointed');
+        expect(moved.map((log) => log.data)).toEqual([{ toUserId: to.userId }]);
+        expect(await logs(weddingId, 'wedding.contact_cleared')).toEqual([]);
+        expect(await db.alert.count({ where: { weddingId } })).toBe(0);
+        await waitForInbox({ to: to.email, subject: MOVED });
+        const mails = await inbox({ to: to.email, subject: MOVED });
+        expect(mails).toHaveLength(1);
+        expect(await messageText({ id: mails[0].ID })).toContain(phrase);
+      }
+
+      it('RN12 (496(2)) - o contato era da colaboradora: passa ao login da dona, com o texto de quem não é do casal', async () => {
+        const { ana, carla, weddingId } = await withCollaborator();
+        await leave(carla);
+        expect((await requestOf(carla.userId)).status).toBe('completed');
+        await expectMoved({ weddingId, to: ana, phrase: FROM_OTHER });
+      });
+
+      it('RN12 (496(2)) - o contato era da cerimonialista: passa ao login da dona', async () => {
+        const planner = await seedReferrer({ db, kind: 'planner', name: 'Juliana Prado' });
+        const email = (await user(planner.userId)).email!;
+        const ana = await signedInUser({ app });
+        const { weddingId } = await seedWedding({
+          db,
+          ownerId: ana.userId,
+          collaboratorIds: [planner.userId],
+        });
+        await setContact(weddingId, email);
+        const cookie = await openSession({ app, userId: planner.userId });
+        await leave({ cookie, email, userId: planner.userId });
+        await expectMoved({ weddingId, to: ana, phrase: FROM_OTHER });
+      });
+
+      it('RN12 (496(2)) - o contato era um endereço antigo da dona que saiu: passa ao outro dono', async () => {
+        const { ana, marcos, weddingId } = await twoOwners();
+        const old = `antigo.${randomUUID()}@kore.local`;
+        await changedFrom({ ...ana, old });
+        await setContact(weddingId, old);
+        await leave(ana);
+        await expectMoved({ weddingId, to: marcos, phrase: FROM_COUPLE });
+      });
+
+      it('RN12 (496(2)) - o contato era um endereço antigo da colaboradora: passa à dona', async () => {
+        const old = `antigo.${randomUUID()}@kore.local`;
+        const { ana, carla, weddingId } = await withCollaborator({ contact: old });
+        await changedFrom({ ...carla, old });
+        await leave(carla);
+        await expectMoved({ weddingId, to: ana, phrase: FROM_OTHER });
+      });
+
+      it('RN12 (496(2)) - com dois donos, passa a quem entrou primeiro', async () => {
+        const { ana, carla, weddingId } = await withCollaborator();
+        const marcos = await signedInUser({ app, name: 'Marcos Lima' });
+        await db.membership.create({
+          data: {
+            weddingId,
+            userId: marcos.userId,
+            role: 'owner',
+            createdAt: new Date(Date.now() - 30 * DAY),
+          },
+        });
+        await leave(carla);
+        await expectMoved({ weddingId, to: marcos, phrase: FROM_OTHER });
+        expect(await inbox({ to: ana.email, subject: MOVED })).toEqual([]);
+      });
+
+      it('RN12 (496(2)) - quem já tinha saído do casamento também deixa o contato ao dono', async () => {
+        const { ana, carla, weddingId } = await withCollaborator();
+        await db.membership.updateMany({
+          where: { weddingId, userId: carla.userId },
+          data: { removedAt: new Date(Date.now() - DAY), removedByUserId: carla.userId },
+        });
+        await leave(carla);
+        await expectMoved({ weddingId, to: ana, phrase: FROM_OTHER });
+        expect(await logs(weddingId, 'membership.left')).toEqual([]);
+      });
+
+      it('RN12 (496(2)) - o endereço que voltou ao contato enquanto a lápide espera também passa ao dono', async () => {
+        const { ana, marcos, weddingId } = await twoOwners();
+        await setContact(weddingId, marcos.email);
+        // Outro casamento, só da Ana, com reembolso em andamento: segura a lápide.
+        const own = await seedWedding({ db, ownerId: ana.userId });
+        const paymentId = await seedPayment({
+          weddingId: own.weddingId,
+          ownerId: ana.userId,
+          status: 'refund_requested',
+        });
+        await leave(ana);
+        expect((await requestOf(ana.userId)).status).toBe('waiting_lock');
+        await setContact(weddingId, ana.email);
+        await db.payment.update({
+          where: { id: paymentId },
+          data: { status: 'refunded', refundedAt: new Date() },
+        });
+        await job();
+        expect((await requestOf(ana.userId)).status).toBe('completed');
+        await expectMoved({ weddingId, to: marcos, phrase: FROM_COUPLE });
+      });
+
+      it('RN12 e 484(14) - sem dono, o endereço antigo fica nulo e o dinheiro pendente abre o Alert', async () => {
+        const { ana, weddingId } = await soleOwnerWedding();
+        const old = `antigo.${randomUUID()}@kore.local`;
+        await changedFrom({ ...ana, old });
+        await setContact(weddingId, old);
+        await seedPayment({ weddingId, ownerId: ana.userId, status: 'refund_requested' });
+        await leave(ana);
+        expect((await wedding(weddingId)).contactEmail).toBeNull();
+        expect(await logs(weddingId, 'wedding.contact_cleared')).toHaveLength(1);
+        expect(
+          await db.alert.count({
+            where: { weddingId, type: 'wedding_contact_missing', status: 'open' },
+          }),
+        ).toBe(1);
+      });
+
+      it('RN12 (496(2)) - o endereço antigo que hoje é o login de um dono ativo não muda nem avisa', async () => {
+        const { ana, marcos, weddingId } = await twoOwners();
+        await changedFrom({ ...ana, old: marcos.email });
+        await setContact(weddingId, marcos.email);
+        await leave(ana);
+        expect((await wedding(weddingId)).contactEmail).toBe(marcos.email.toLowerCase());
+        expect(await logs(weddingId, 'wedding.contact_repointed')).toEqual([]);
+        expect(await inbox({ to: marcos.email, subject: MOVED })).toEqual([]);
+      });
+
+      it('RN11 e RN12 - o contato que não é dela, ou que hoje é o login de outra conta, fica', async () => {
+        const bia = await signedInUser({ app, name: 'Bia Souza' });
+        const { carla, weddingId } = await withCollaborator({ contact: bia.email });
+        await changedFrom({ ...carla, old: bia.email });
+        const other = await seedWedding({
+          db,
+          ownerId: bia.userId,
+          collaboratorIds: [carla.userId],
+        });
+        const contact = `site.${randomUUID()}@kore.local`;
+        await setContact(other.weddingId, contact);
+        await leave(carla);
+        expect((await wedding(weddingId)).contactEmail).toBe(bia.email.toLowerCase());
+        expect((await wedding(other.weddingId)).contactEmail).toBe(contact);
+        expect(await inbox({ to: bia.email, subject: MOVED })).toEqual([]);
+      });
+    });
+
     it('RN12 - o site e o RSVP com contactEmail nulo respondem, sem o e-mail de contato', async () => {
       const ana = await signedInUser({ app, name: 'Ana' });
       const { weddingId } = await seedWedding({ db, ownerId: ana.userId });

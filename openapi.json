@@ -42928,6 +42928,10 @@
           "rejectReason": {
             "type": "string",
             "nullable": true
+          },
+          "closing": {
+            "type": "boolean",
+            "description": "O repasse de encerramento, criado pela API para a conta excluída (Conta RN15)."
           }
         },
         "required": [
@@ -42941,7 +42945,8 @@
           "processingAt",
           "paidAt",
           "rejectedAt",
-          "rejectReason"
+          "rejectReason",
+          "closing"
         ]
       },
       "AdminReferrerPayoutsPage": {

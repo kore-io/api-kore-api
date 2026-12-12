@@ -77,6 +77,8 @@ export interface AccountDeletionAccessEndedNotice {
 export interface AccountDeletionContactMovedNotice {
   to: string;
   firstName: string;
+  /** Quem excluiu a conta era do casal; falso para colaboradora ou cerimonialista (496(2)). */
+  leftOwner: boolean;
 }
 
 /** A conta foi excluída: o que saiu e o que a lei manda guardar (Conta RN19). */

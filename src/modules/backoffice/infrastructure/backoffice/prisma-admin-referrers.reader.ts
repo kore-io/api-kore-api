@@ -441,6 +441,7 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
           id: true,
           status: true,
           holdReason: true,
+          isClosing: true,
           amountCents: true,
           pixKeyMasked: true,
           requestedAt: true,
@@ -453,7 +454,11 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
     ]);
     return {
       // Nada grava o receiptKey ainda (decisão 424(1)).
-      items: payouts.map((payout) => ({ ...payout, receiptUrl: null })),
+      items: payouts.map(({ isClosing, ...payout }) => ({
+        ...payout,
+        closing: isClosing,
+        receiptUrl: null,
+      })),
       page,
       pageSize: ADMIN_PAGE_SIZE,
       total,

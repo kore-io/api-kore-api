@@ -70,7 +70,9 @@ const to = 'marcos@kore.local';
 
 describe('o contato do casamento e a saudação sem nome (decisão 488)', () => {
   it('Conta RN12 e decisão 488 - o contato do casamento passou a quem ficou', () => {
-    const message = accountDeletionContactMovedEmail({ notice: { to, firstName: 'Marcos' } });
+    const message = accountDeletionContactMovedEmail({
+      notice: { to, firstName: 'Marcos', leftOwner: true },
+    });
 
     expect(message.subject).toBe('Seu e-mail agora é o contato do casamento');
     expect(message.text).toBe(
@@ -85,8 +87,30 @@ describe('o contato do casamento e a saudação sem nome (decisão 488)', () => 
     expect(message.html).toContain('A outra pessoa do casal excluiu a conta.');
   });
 
+  it('Conta RN12 e decisão 496(2) - quem saiu não era do casal: mesmo assunto, outro começo', () => {
+    const message = accountDeletionContactMovedEmail({
+      notice: { to, firstName: 'Marcos', leftOwner: false },
+    });
+
+    expect(message.subject).toBe('Seu e-mail agora é o contato do casamento');
+    expect(message.text).toBe(
+      [
+        'Olá, Marcos.',
+        'O e-mail de contato do site era de uma pessoa que excluiu a conta no Kore. Por isso, o contato agora é o seu e-mail de login.',
+        'Ele aparece no rodapé do site para quem entra pelo link do convite. Para trocar, abra Site › Editor › Dados básicos.',
+        'Dúvidas? Escreva para suporte@kore.com.br.',
+        'Você recebeu este e-mail porque faz parte deste casamento no Kore.',
+      ].join('\n\n'),
+    );
+    expect(message.html).toContain('Quem era o contato excluiu a conta no Kore.');
+    expect(message.html).not.toContain('A outra pessoa do casal');
+  });
+
   it.each([
-    ['contato do casamento', accountDeletionContactMovedEmail({ notice: { to, firstName: '' } })],
+    [
+      'contato do casamento',
+      accountDeletionContactMovedEmail({ notice: { to, firstName: '', leftOwner: true } }),
+    ],
     ['conta excluída', accountDeletionCompletedEmail({ notice: { to, firstName: '' } })],
     [
       'responsável da assessoria',
@@ -419,4 +443,134 @@ describe('E-mails 11a e 11b - o aviso ao outro dono (decisões 491(2) e 492(1))'
       expect(text.startsWith('Olá!\n\n')).toBe(true);
     },
   );
+});
+
+const PRIVACY = 'Dúvidas sobre seus dados? Escreva para privacidade@kore.com.br.';
+const OWN_FOOTER = 'Você recebeu este e-mail porque a exclusão da sua conta no Kore foi pedida.';
+
+/** Letra por letra com a Voz & Microcopy (Conta, E-mails 8 a 10, 15 e 16). */
+describe('E-mails 8, 9, 10, 15 e 16: o texto inteiro da Voz (Conta RN12, RN19 e RN22)', () => {
+  const ended = (hold: Parameters<typeof accountDeletionAccessEndedEmail>[0]['notice']['hold']) =>
+    accountDeletionAccessEndedEmail({ notice: { to, firstName: 'Ana', hold }, now });
+  const organization = (role: 'successor' | 'member', successorFirstName = 'Juliana') =>
+    organizationOwnerChangedEmail({
+      notice: {
+        to,
+        firstName: 'Marta',
+        role,
+        organizationName: 'Prado Assessoria',
+        successorFirstName,
+      },
+    });
+  const ORGANIZATION_FOOTER =
+    'Você recebeu este e-mail porque o pedido de exclusão de uma conta do Kore envolve você.';
+
+  it.each([
+    {
+      email: '8 - véspera',
+      message: accountDeletionEveEmail({
+        notice: { to, firstName: 'Ana', accessEndsOn: '2026-12-12', blocked: false },
+        url,
+        now,
+      }),
+      subject: 'Amanhã você perde o acesso ao Kore',
+      preheader: 'Hoje ainda dá para cancelar a exclusão.',
+      text: [
+        'Olá, Ana.',
+        'Sua conta será excluída, e amanhã, 12 de dez., você perde o acesso.',
+        'Para manter a conta, cancele a exclusão hoje. Só entrar no Kore não cancela.',
+        `Cancelar a exclusão: ${url}`,
+        'Se não foi você, cancele agora e escreva para suporte@kore.com.br.',
+        SUPPORT,
+        OWN_FOOTER,
+      ],
+    },
+    {
+      email: '9 - acesso encerrado',
+      message: ended({ kind: 'refund_window', until: '2026-12-20' }),
+      subject: 'Seu acesso ao Kore terminou',
+      preheader: 'Veja o que ainda falta excluir.',
+      text: [
+        'Olá, Ana.',
+        'Sua conta não entra mais no Kore.',
+        'Seus dados ainda não foram excluídos porque o prazo para desistir de um pagamento está aberto. A exclusão acontece em 20 de dez., e avisamos você.',
+        PRIVACY,
+        OWN_FOOTER,
+      ],
+    },
+    {
+      email: '10 - concluído',
+      message: accountDeletionCompletedEmail({ notice: { to, firstName: 'Ana' } }),
+      subject: 'Sua conta do Kore foi excluída',
+      preheader: 'Veja o que saiu e o que fica guardado.',
+      text: [
+        'Olá, Ana.',
+        'Excluímos sua conta e seus dados pessoais.',
+        'Guardamos só o que a lei manda, como registros de pagamento, pelo prazo legal.',
+        'Se quiser voltar, é só criar uma conta nova.',
+        PRIVACY,
+        'Este é o último e-mail sobre esta conta.',
+      ],
+    },
+    {
+      email: '15 - a quem foi indicado',
+      message: organization('successor'),
+      subject: 'Você agora responde pela assessoria Prado Assessoria no Kore',
+      preheader: 'Quem respondia por ela excluiu a conta.',
+      text: [
+        'Olá, Marta.',
+        'Quem respondia pela assessoria Prado Assessoria excluiu a conta e indicou você. Agora você responde por ela no Kore.',
+        PRIVACY,
+        ORGANIZATION_FOOTER,
+      ],
+    },
+    {
+      email: '15 - à equipe',
+      message: organization('member'),
+      subject: 'Juliana agora responde pela assessoria no Kore',
+      preheader: 'Quem respondia por ela excluiu a conta.',
+      text: [
+        'Olá, Marta.',
+        'Quem respondia pela assessoria Prado Assessoria excluiu a conta e indicou Juliana. Você segue trabalhando normalmente.',
+        PRIVACY,
+        ORGANIZATION_FOOTER,
+      ],
+    },
+    {
+      email: '15 - à equipe, sem nome (490(2))',
+      message: organization('member', ''),
+      subject: 'A assessoria Prado Assessoria tem nova pessoa responsável no Kore',
+      preheader: 'Quem respondia por ela excluiu a conta.',
+      text: [
+        'Olá, Marta.',
+        'Quem respondia pela assessoria Prado Assessoria excluiu a conta e indicou outra pessoa da equipe para responder por ela. Você segue trabalhando normalmente.',
+        PRIVACY,
+        ORGANIZATION_FOOTER,
+      ],
+    },
+  ])('e-mail $email', ({ message, subject, preheader, text }) => {
+    expect(message.subject).toBe(subject);
+    expect(message.html).toContain(`>${preheader}</span>`);
+    expect(message.text).toBe(text.join('\n\n'));
+  });
+
+  it.each([
+    ['refund_window', 'o prazo para desistir de um pagamento está aberto'],
+    ['refund_in_progress', 'há um reembolso em andamento'],
+    ['dispute', 'há um pagamento contestado no banco do cartão'],
+    ['wedding_blocked', 'um casamento está bloqueado'],
+    ['payout_processing', 'há um repasse sendo pago'],
+  ] as const)('e-mail 9 - a trava %s, sem data', (kind, reason) => {
+    expect(ended({ kind, until: null }).text).toContain(
+      `\n\nSeus dados ainda não foram excluídos porque ${reason}. A exclusão acontece quando isso terminar, e avisamos você.\n\n`,
+    );
+  });
+
+  it.each([
+    [true, 'A outra pessoa do casal excluiu a conta.'],
+    [false, 'Quem era o contato excluiu a conta no Kore.'],
+  ])('e-mail 16 - o pré-cabeçalho, com quem saiu do casal: %s', (leftOwner, preheader) => {
+    const message = accountDeletionContactMovedEmail({ notice: { to, firstName: '', leftOwner } });
+    expect(message.html).toContain(`>${preheader}</span>`);
+  });
 });

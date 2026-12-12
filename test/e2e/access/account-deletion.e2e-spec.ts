@@ -18,12 +18,15 @@ import {
   ACCOUNT_DELETION_MAILER,
   type AccountDeletionMailer,
 } from '@/modules/billing/application/ports/account-deletion-mailer.port';
+import { addDays, addMonths } from '@/modules/billing/domain/payments/pricing';
+import { LocalGatewayStore } from '@/modules/billing/infrastructure/backoffice/local-gateway/local-gateway.store';
 import { phraseDay } from '@/modules/billing/infrastructure/mail/templates/account-deletion.email';
 import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { inbox, messageText, waitForInbox } from '../support/harness/mailpit';
+import { expectStatus, payForExtension, publishByPayment } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { seedReferrerWedding, seedWedding } from '../support/factories/weddings';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
@@ -110,15 +113,26 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
 
   const phrase = (day: string) => phraseDay({ day, now: new Date() });
 
-  /** Um pagamento de hoje, com o prazo de desistir aberto. */
-  async function seedPaidPayment({ weddingId, ownerId }: { weddingId: string; ownerId: string }) {
+  /** Um pagamento de hoje, com o prazo de desistir aberto; ou já em reembolso ou contestado. */
+  async function seedPaidPayment({
+    weddingId,
+    ownerId,
+    status = 'paid',
+  }: {
+    weddingId: string;
+    ownerId: string;
+    status?: 'paid' | 'refund_requested' | 'disputed';
+  }) {
     const id = randomUUID();
     await db.payment.create({
       data: {
         id,
         weddingId,
         kind: 'publication',
-        status: 'paid',
+        status,
+        ...(status === 'refund_requested'
+          ? { refundOrigin: 'couple' as const, refundRequestedAt: new Date() }
+          : {}),
         method: 'card',
         installments: 1,
         priceVersion: '2026-11',
@@ -144,6 +158,7 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
         cardLast4: '4242',
       },
     });
+    return id;
   }
 
   /** Ana, única dona de um casamento publicado. */
@@ -373,6 +388,65 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
     });
   });
 
+  describe('o Pix pendente', () => {
+    /** Um casamento pago há 10 dias, com um Pix de extensão ainda por pagar. */
+    async function pendingPix({ cookie, weddingId }: { cookie: string; weddingId: string }) {
+      const today = localDate({ at: new Date(), timezone: DEFAULT_TIMEZONE });
+      const eventDate = addMonths({ day: today, months: 2 });
+      const endDate = addMonths({ day: eventDate, months: 3 });
+      await db.wedding.update({
+        where: { id: weddingId },
+        data: { status: 'draft', eventDate: new Date(`${eventDate}T00:00:00Z`) },
+      });
+      const { paymentId } = await publishByPayment({ app, cookie, weddingId, endDate });
+      await db.payment.update({
+        where: { id: paymentId },
+        data: { paidAt: new Date(`${addDays({ day: today, days: -10 })}T12:00:00Z`) },
+      });
+      const pix = expectStatus(
+        await payForExtension({
+          app,
+          cookie,
+          weddingId,
+          endDate: addMonths({ day: endDate, months: 2 }),
+          method: 'pix',
+        }),
+        201,
+      );
+      return pix.body.paymentId as string;
+    }
+    const statusOf = async (id: string) =>
+      (await db.payment.findUniqueOrThrow({ where: { id } })).status;
+    const chargeOf = (id: string) =>
+      app.get(LocalGatewayStore).chargeByReference({ externalReference: id });
+
+    it('RN08 (496(6)) - o pedido cancela o Pix pendente do casamento que sai, e só o dele', async () => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      const pixId = await pendingPix({ cookie: ana.cookie, weddingId });
+      // Ana também é dona, com Marcos, de um casamento que continua: o Pix dele fica.
+      const shared = await twoOwners();
+      const sharedPixId = await pendingPix({
+        cookie: shared.ana.cookie,
+        weddingId: shared.weddingId,
+      });
+      await db.membership.updateMany({
+        where: { weddingId: shared.weddingId, userId: shared.ana.userId },
+        data: { userId: ana.userId },
+      });
+      expect(await statusOf(pixId)).toBe('pending');
+
+      await ask(ana.cookie, ana.email).expect(200);
+      const deadline = Date.now() + 10_000;
+      while ((await statusOf(pixId)) === 'pending' && Date.now() < deadline)
+        await new Promise((done) => setTimeout(done, 100));
+      expect(await statusOf(pixId)).toBe('canceled');
+      expect(await chargeOf(pixId)).toMatchObject({ status: 'canceled' });
+
+      expect(await statusOf(sharedPixId)).toBe('pending');
+      expect(await chargeOf(sharedPixId)).toMatchObject({ status: 'pending' });
+    });
+  });
+
   describe('a prévia', () => {
     it('RN08 - o único dono vê o casamento e a data; quem tem outro dono vê que o casamento fica', async () => {
       const { ana, marcos, weddingId } = await twoOwners();
@@ -419,6 +493,182 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
       expect(body.holds).toEqual([
         { kind: 'wedding_blocked', weddingName: 'Ana & Marcos', until: null },
       ]);
+    });
+
+    it.each([
+      ['refund_requested', 'refund_in_progress'],
+      ['disputed', 'dispute'],
+    ] as const)('RN08 - o pagamento %s aparece como trava %s, sem data', async (status, kind) => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      await seedPaidPayment({ weddingId, ownerId: ana.userId, status });
+      const { holds } = (await preview(ana.cookie).expect(200)).body as { holds: unknown };
+      expect(holds).toEqual([{ kind, weddingName: 'Ana & Marcos', until: null }]);
+    });
+
+    describe('o saldo do repasse de encerramento', () => {
+      const FIRST = new Date('2099-03-10T15:00:00.000Z');
+      const LAST = new Date('2099-05-20T15:00:00.000Z');
+      type Commission = {
+        status: 'pending' | 'available' | 'held' | 'blocked' | 'reversed' | 'paid';
+        amountCents: number;
+        availableAt?: Date;
+      };
+
+      /** Juliana, cerimonialista, com as comissões e os ajustes dados; devolve o bloco da prévia. */
+      async function payoutOf({
+        commissions = [],
+        adjustments = [],
+        taxId = false,
+        pixKey = false,
+      }: {
+        commissions?: Commission[];
+        adjustments?: number[];
+        taxId?: boolean;
+        pixKey?: boolean;
+      }) {
+        const { userId } = await seedReferrer({ db, kind: 'planner', name: 'Juliana Prado' });
+        const { id: referrerId } = await db.referrer.findUniqueOrThrow({ where: { userId } });
+        if (taxId)
+          await db.referrer.update({
+            where: { id: referrerId },
+            data: {
+              taxIdType: 'cpf',
+              taxIdEncrypted: 'cifrado',
+              taxIdHash: randomUUID(),
+              taxIdHashVersion: 1,
+            },
+          });
+        if (pixKey)
+          await db.referrerPixKey.create({
+            data: {
+              referrerId,
+              keyType: 'email',
+              keyEncrypted: 'cifrado',
+              keyHash: randomUUID(),
+              keyMasked: 'jul***@prado.com.br',
+              status: 'active',
+            },
+          });
+        for (const commission of commissions) {
+          const couple = await soleOwnerWedding();
+          const paymentId = await seedPaidPayment({
+            weddingId: couple.weddingId,
+            ownerId: couple.ana.userId,
+          });
+          await db.commission.create({
+            data: {
+              referrerId,
+              weddingId: couple.weddingId,
+              paymentId,
+              baseAmountCents: commission.amountCents * 5,
+              ratePercent: 20,
+              amountCents: commission.amountCents,
+              status: commission.status,
+              availableAt: commission.availableAt ?? new Date(Date.now() - DAY),
+              ...(commission.status === 'blocked'
+                ? { blockReason: 'wedding_blocked' as const }
+                : {}),
+              ...(commission.status === 'reversed' ? { reversedAt: new Date() } : {}),
+              ...(commission.status === 'paid' ? { paidAt: new Date() } : {}),
+            },
+          });
+        }
+        for (const amountCents of adjustments)
+          await db.commissionAdjustment.create({
+            data: { referrerId, amountCents, reason: 'manual', note: 'acerto' },
+          });
+        const cookie = await openSession({ app, userId });
+        const { body } = await preview(cookie).expect(200);
+        return (body as { payout: Record<string, unknown> | null }).payout;
+      }
+
+      it('RN08 e RN15 (496(1)) - com duas comissões a liberar, a data é a da última', async () => {
+        expect(
+          await payoutOf({
+            commissions: [
+              { status: 'pending', amountCents: 2000, availableAt: LAST },
+              { status: 'pending', amountCents: 1500, availableAt: FIRST },
+              { status: 'available', amountCents: 3100 },
+            ],
+            taxId: true,
+            pixKey: true,
+          }),
+        ).toEqual({
+          balanceCents: 6600,
+          pendingCents: 3500,
+          expectedDate: LAST.toISOString(),
+          hasTaxId: true,
+          hasPixKey: true,
+        });
+      });
+
+      it.each(['held', 'blocked'] as const)(
+        'RN08 e RN15 (496(1)) - comissão %s não tem data para liberar: a previsão fica nula e o valor não entra',
+        async (status) => {
+          expect(
+            await payoutOf({
+              commissions: [
+                { status: 'pending', amountCents: 2000, availableAt: FIRST },
+                { status, amountCents: 900, availableAt: LAST },
+              ],
+            }),
+          ).toEqual({
+            balanceCents: 2000,
+            pendingCents: 2000,
+            expectedDate: null,
+            hasTaxId: false,
+            hasPixKey: false,
+          });
+        },
+      );
+
+      it('RN08 - a comissão que já caiu ou já foi paga não muda a data nem o saldo', async () => {
+        expect(
+          await payoutOf({
+            commissions: [
+              { status: 'pending', amountCents: 2000, availableAt: FIRST },
+              { status: 'reversed', amountCents: 900, availableAt: LAST },
+              { status: 'paid', amountCents: 700, availableAt: LAST },
+            ],
+          }),
+        ).toMatchObject({
+          balanceCents: 2000,
+          pendingCents: 2000,
+          expectedDate: FIRST.toISOString(),
+        });
+      });
+
+      it('RN08 - só com saldo disponível, nada a liberar e nenhuma data', async () => {
+        expect(
+          await payoutOf({ commissions: [{ status: 'available', amountCents: 3100 }] }),
+        ).toMatchObject({ balanceCents: 3100, pendingCents: 0, expectedDate: null });
+      });
+
+      it('RN08 - o documento e a chave são os da própria pessoa, não os de outra indicadora', async () => {
+        const commissions: Commission[] = [{ status: 'available', amountCents: 3100 }];
+        expect(await payoutOf({ commissions, taxId: true, pixKey: true })).toMatchObject({
+          hasTaxId: true,
+          hasPixKey: true,
+        });
+        expect(await payoutOf({ commissions })).toMatchObject({
+          hasTaxId: false,
+          hasPixKey: false,
+        });
+      });
+
+      it('RN08 - sem saldo nem comissão, o bloco é nulo', async () => {
+        expect(await payoutOf({})).toBeNull();
+      });
+
+      it('RN08 - o ajuste ainda não abatido entra no saldo, e o que o zera tira o bloco', async () => {
+        const commissions: Commission[] = [{ status: 'available', amountCents: 3100 }];
+        expect(await payoutOf({ commissions, adjustments: [-600] })).toMatchObject({
+          balanceCents: 2500,
+          pendingCents: 0,
+          expectedDate: null,
+        });
+        expect(await payoutOf({ commissions, adjustments: [-3100] })).toBeNull();
+      });
     });
   });
 

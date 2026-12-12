@@ -31,7 +31,10 @@ export interface AccountDeletionRefundOffer {
 export interface AccountDeletionPayout {
   balanceCents: number;
   pendingCents: number;
-  /** A data prevista do repasse de encerramento (a primeira comissão a liberar). */
+  /**
+   * A data prevista do repasse de encerramento: a da última comissão a liberar (496(1)). Nula
+   * sem comissão a liberar, ou com alguma retida ou bloqueada, que não tem data.
+   */
   expectedDate: Date | null;
   hasTaxId: boolean;
   hasPixKey: boolean;

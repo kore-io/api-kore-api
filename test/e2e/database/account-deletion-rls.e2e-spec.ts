@@ -4,6 +4,7 @@ import { Client } from 'pg';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import { createTestApp } from '../support/harness/create-test-app';
+import { seedReferrer } from '../support/factories/referrers';
 import { seedWedding } from '../support/factories/weddings';
 
 const DENIED = /permission denied/;
@@ -286,6 +287,86 @@ describe('RLS e permissões do pedido de exclusão da conta (Conta RN08 e RN09; 
       );
       await owner.query(`DELETE FROM memberships WHERE user_id = $1`, [collaborator]);
     }
+  });
+
+  it('as quatro tabelas da Conta valem também para o dono delas (FORCE)', async () => {
+    const { rows: tables } = await owner.query<{ relname: string; forced: boolean }>(
+      `SELECT relname, relrowsecurity AND relforcerowsecurity AS forced FROM pg_class
+       WHERE relnamespace = 'public'::regnamespace
+         AND relname IN ('email_change_requests', 'email_changes', 'account_deletion_requests',
+                         'data_export_requests')
+       ORDER BY relname`,
+    );
+    expect(tables).toEqual(
+      [
+        'account_deletion_requests',
+        'data_export_requests',
+        'email_change_requests',
+        'email_changes',
+      ].map((relname) => ({ relname, forced: true })),
+    );
+  });
+
+  it('RN21 - o pedido de exportação: cada pessoa lê só o próprio, e nunca o hash do token', async () => {
+    const id = uuidV7();
+    await owner.query(
+      `INSERT INTO data_export_requests (id, user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, now() + interval '24 hours')`,
+      [id, ana, randomUUID()],
+    );
+    const own = () => rows(`SELECT id FROM data_export_requests`);
+    await as(ana, async () => expect(await own()).toEqual([{ id }]));
+    await as(bruno, async () => expect(await own()).toEqual([]));
+    await as(ana, async () => {
+      await expect(api.query(`SELECT token_hash FROM data_export_requests`)).rejects.toThrow(
+        /permission denied/,
+      );
+    });
+  });
+
+  it('RN10 a RN12 - as funções da execução são só do backoffice: o app não tira acesso nem apaga', async () => {
+    for (const sql of [
+      `SELECT * FROM remove_account_access('${anaRequest}', now(), current_date + 7)`,
+      `SELECT * FROM lock_account_tombstone('${anaRequest}')`,
+      `SELECT * FROM move_departed_contacts('${ana}')`,
+      `SELECT tombstone_account('${anaRequest}', now())`,
+    ])
+      await as(ana, async () => {
+        await expect(api.query(sql)).rejects.toThrow(/permission denied/);
+      });
+  });
+
+  describe('o indicador que saiu (RN15 e RN16)', () => {
+    const inactive = async () => {
+      const { userId } = await seedReferrer({ db, kind: 'seller', name: 'Caio Prado' });
+      await owner.query(`UPDATE referrers SET status = 'inactive' WHERE user_id = $1`, [userId]);
+      return userId;
+    };
+    const active = async () =>
+      (await seedReferrer({ db, kind: 'seller', name: 'Lia Prado' })).userId;
+
+    it('RN15 - o e-mail guardado do encerramento só cabe em indicador inativo', async () => {
+      const keep = (userId: string) =>
+        owner.query(`UPDATE referrers SET closing_email_encrypted = 'cifrado' WHERE user_id = $1`, [
+          userId,
+        ]);
+      await expect(keep(await active())).rejects.toThrow(/chk_referrers_closing_email/);
+      expect((await keep(await inactive())).rowCount).toBe(1);
+    });
+
+    it('RN16 - o documento de quem saiu serve a uma conta nova; entre as ativas, é único', async () => {
+      const hash = randomUUID();
+      const setTaxId = (userId: string) =>
+        owner.query(
+          `UPDATE referrers SET tax_id_type = 'cpf', tax_id_encrypted = 'cifrado',
+             tax_id_hash = $2, tax_id_hash_version = 1 WHERE user_id = $1`,
+          [userId, hash],
+        );
+      expect((await setTaxId(await inactive())).rowCount).toBe(1);
+      expect((await setTaxId(await inactive())).rowCount).toBe(1);
+      expect((await setTaxId(await active())).rowCount).toBe(1);
+      await expect(setTaxId(await active())).rejects.toThrow(/uq_referrers_tax_id_hash/);
+    });
   });
 
   describe('as regras da tabela e da lápide', () => {
