@@ -1,6 +1,15 @@
 import { CancelEmailChange } from './application/account/cancel-email-change.use-case';
 import { ConfirmEmailChange } from './application/account/confirm-email-change.use-case';
 import { RequestEmailChange } from './application/account/request-email-change.use-case';
+import { DATA_EXPORT_MAILER } from './application/ports/data-export-mailer.port';
+import { DATA_EXPORT_STORE } from './application/ports/data-export-store.port';
+import { OWN_DATA_EXPORT } from './application/ports/own-data-export.port';
+import { DownloadDataExport } from './application/account/download-data-export.use-case';
+import { RequestDataExport } from './application/account/request-data-export.use-case';
+import { PrismaDataExportStore } from './infrastructure/backoffice/prisma-data-export.store';
+import { PrismaOwnDataExport } from './infrastructure/persistence/prisma-own-data-export';
+import { OutboxDataExportMailer } from './infrastructure/mail/outbox-data-export-mailer';
+import { MeDataExportController } from './presentation/controllers/me-data-export.controller';
 import { EMAIL_CHANGE_MAILER } from './application/ports/email-change-mailer.port';
 import { EMAIL_CHANGE_STORE } from './application/ports/email-change-store.port';
 import { OWN_EMAIL_CHANGE } from './application/ports/own-email-change.port';
@@ -168,6 +177,7 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     EventStaffInvitationsController,
     MeEmailChangeController,
     EmailChangeCancellationsController,
+    MeDataExportController,
   ],
   providers: [
     { provide: SESSION_REPOSITORY, useClass: PrismaSessionRepository },
@@ -179,6 +189,12 @@ import { PixKeyDropModule } from '@/modules/gifts/pix-key-drop.module';
     { provide: OWN_ACCOUNT_DELETION, useClass: PrismaOwnAccountDeletion },
     { provide: EMAIL_CHANGE_MAILER, useClass: OutboxEmailChangeMailer },
     RequestEmailChange,
+    // Exportar os dados da conta (Conta RN20 e RN21).
+    { provide: DATA_EXPORT_STORE, useClass: PrismaDataExportStore },
+    { provide: OWN_DATA_EXPORT, useClass: PrismaOwnDataExport },
+    { provide: DATA_EXPORT_MAILER, useClass: OutboxDataExportMailer },
+    RequestDataExport,
+    DownloadDataExport,
     ConfirmEmailChange,
     CancelEmailChange,
     { provide: USER_REPOSITORY, useClass: PrismaUserRepository },

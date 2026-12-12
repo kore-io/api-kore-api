@@ -120,3 +120,31 @@ export function invitationRevokedByEmailChangeEmail({
     footer: 'Você recebeu este e-mail porque enviou um convite no Kore.',
   });
 }
+
+/** O link da exportação dos dados da conta (Conta RN21; texto provisório, Pena revisa). */
+export function dataExportLinkEmail({
+  to,
+  name,
+  url,
+  expiresAt,
+}: {
+  to: string;
+  name: string | null;
+  url: string;
+  expiresAt: Date;
+}): EmailMessage {
+  const until = formatDayAndHour({ at: expiresAt, timezone: DEFAULT_TIMEZONE });
+  return message({
+    to,
+    subject: 'Seus dados do Kore estão prontos',
+    preheader: 'O link vale por 24 horas.',
+    blocks: [
+      greeting(name),
+      paragraph('Você pediu uma cópia dos dados da sua conta no Kore.'),
+      { kind: 'button', text: 'Baixar meus dados', href: url },
+      paragraph(`O link vale até ${until} e só abre com o seu login.`),
+      paragraph('Se não foi você, ignore este e-mail e escreva para suporte@kore.com.br.'),
+    ],
+    footer: 'Você recebeu este e-mail porque alguém pediu os dados desta conta no Kore.',
+  });
+}

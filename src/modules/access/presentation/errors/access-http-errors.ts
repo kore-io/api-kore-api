@@ -11,6 +11,11 @@ import { RecentAccessChangeError } from '@/modules/access/domain/members/recent-
 import { ReauthRequiredError } from '@/modules/access/domain/sessions/recent-session';
 import { ContrastTooLowError } from '@/modules/site/domain/site.errors';
 import {
+  DataExportExpiredError,
+  DataExportNotFoundError,
+  TooManyDataExportsError,
+} from '@/modules/access/domain/account/data-export';
+import {
   EmailChangeCancelError,
   EmailChangeCancelRateLimitedError,
   EmailChangeNotAllowedError,
@@ -481,6 +486,31 @@ export function toHttpError(error: unknown): unknown {
       error: 'EMAIL_RESERVED',
       message: 'This e-mail was recently replaced on an account.',
     });
+  }
+  if (error instanceof DataExportNotFoundError) {
+    return new NotFoundException({
+      statusCode: 404,
+      error: 'DATA_EXPORT_NOT_FOUND',
+      message: 'Data export link not found.',
+    });
+  }
+  if (error instanceof DataExportExpiredError) {
+    return new GoneException({
+      statusCode: 410,
+      error: 'DATA_EXPORT_EXPIRED',
+      message: 'This link is no longer valid; ask for the data again.',
+    });
+  }
+  if (error instanceof TooManyDataExportsError) {
+    return new HttpException(
+      {
+        statusCode: 429,
+        error: 'TOO_MANY_DATA_EXPORTS',
+        message: 'Too many data export requests today.',
+        availableAt: error.availableAt.toISOString(),
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
   }
   if (error instanceof ReauthRequiredError) {
     return new ForbiddenException({
