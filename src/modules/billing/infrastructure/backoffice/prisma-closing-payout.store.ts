@@ -26,7 +26,9 @@ export class PrismaClosingPayoutStore implements ClosingPayoutStore {
              OR EXISTS (SELECT 1 FROM commission_adjustments a
                         WHERE a.referrer_id = r.id AND a.payout_id IS NULL)
              OR EXISTS (SELECT 1 FROM payouts p
-                        WHERE p.referrer_id = r.id AND p.status IN ('requested', 'held', 'processing')))
+                        WHERE p.referrer_id = r.id AND p.status IN ('requested', 'held', 'processing'))
+             -- O e-mail guardado de quem já não tem o que receber: a rotina o apaga.
+             OR r.closing_email_encrypted IS NOT NULL)
       ORDER BY r.id`;
     return rows.map((row) => row.id);
   }
@@ -57,7 +59,7 @@ export class PrismaClosingPayoutStore implements ClosingPayoutStore {
       case 'checking':
         return {
           result: 'checking',
-          reason: row.reason as 'open_payout' | 'recent_pix_key',
+          reason: row.reason as 'open_payout' | 'recent_pix_key' | 'rejected_payout',
           amountCents: row.balance_cents,
         };
       case 'no_pix_key':

@@ -7,7 +7,11 @@
 export type ClosingOutcome =
   | { result: 'created'; payoutId: string; amountCents: number }
   | { result: 'written_off'; amountCents: number }
-  | { result: 'checking'; reason: 'open_payout' | 'recent_pix_key'; amountCents: number }
+  | {
+      result: 'checking';
+      reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout';
+      amountCents: number;
+    }
   | { result: 'no_pix_key'; amountCents: number }
   | {
       result: 'waiting_commissions' | 'created_open' | 'empty' | 'paid' | 'not_closing';

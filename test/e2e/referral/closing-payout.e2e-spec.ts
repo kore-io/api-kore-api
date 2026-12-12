@@ -3,6 +3,7 @@ import type { TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import request from 'supertest';
+import { ExecuteAccountDeletions } from '@/modules/billing/application/account-deletion/execute-account-deletions.use-case';
 import { CreateClosingPayouts } from '@/modules/billing/application/payouts/create-closing-payouts.use-case';
 import {
   PayPayout,
@@ -16,7 +17,7 @@ import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/fiel
 import { TAX_ID_HASHER, type TaxIdHasher } from '@/shared/crypto/application/tax-id-hasher.port';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
-import { localDate } from '@/shared/kernel/time/local-date';
+import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { inbox, waitForInbox } from '../support/harness/mailpit';
@@ -516,8 +517,32 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       (await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } }))
         .closingEmailEncrypted,
     ).not.toBeNull();
-    // O saldo guardado volta a ser criado pela rotina (a chave segue a mesma).
-    expect(await stateOf(person.referrerId)).toMatchObject({ state: 'ready', balance: 4000 });
+    // A rotina não recria o repasse recusado com a mesma chave, rodada após rodada (RN15).
+    expect(await stateOf(person.referrerId)).toMatchObject({
+      state: 'checking',
+      reason: 'rejected_payout',
+      balance: 4000,
+    });
+    expect(await run(person.referrerId)).toMatchObject({ created: 0, checking: 1 });
+    expect(await alertsOf(person.referrerId, 'closing_payout_check')).toMatchObject([
+      { status: 'open', data: { reason: 'rejected_payout', balanceCents: 4000 } },
+    ]);
+    expect(await run(person.referrerId, new Date(Date.now() + DAY))).toMatchObject({ created: 0 });
+    expect(await payoutsOf(person.referrerId)).toHaveLength(1);
+    // O Admin cadastra a chave certa: a nova destrava e o saldo vira outro repasse.
+    await admin(
+      (await staffAdmin()).cookie,
+      'post',
+      `/referrers/${person.referrerId}/closing-pix-key`,
+      {
+        keyType: 'email',
+        key: 'chave.certa@prado.com.br',
+        taxId: person.taxId,
+        reason: 'Chave corrigida com a Juliana',
+      },
+    ).expect(201);
+    expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+    expect(await payoutsOf(person.referrerId)).toHaveLength(2);
   });
 
   it('RN15 - o Pix sai mesmo sem e-mail guardado: o pago fica, só o aviso não sai (a transação não desfaz)', async () => {
@@ -796,5 +821,239 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       .set('Cookie', await openSession({ app, userId: planner.userId }))
       .expect(200);
     expect(plannerMe.body.referrer.balanceCents).toBeNull();
+  });
+
+  /** A chave que o pagamento pagaria: a que já valia (de 60 dias atrás) e uma nova em carência. */
+  async function pendingKey({ referrerId, status }: { referrerId: string; status: string }) {
+    return db.referrerPixKey.create({
+      data: {
+        id: uuidV7(),
+        referrerId,
+        keyType: 'email',
+        keyEncrypted: await app.get<FieldCipher>(FIELD_CIPHER).encrypt({
+          plaintext: 'nova@pradoassessoria.com.br',
+          context: PIX_KEY_CONTEXT,
+        }),
+        keyHash: `hash-${randomUUID()}`,
+        keyMasked: 'nov***@pradoassessoria.com.br',
+        status: status as never,
+        activeFrom: new Date(Date.now() + 5 * DAY),
+        confirmedAt: new Date(),
+      },
+    });
+  }
+  const dayToday = () => localDate({ at: new Date(), timezone: DEFAULT_TIMEZONE });
+  const ask = (cookie: string, email: string) =>
+    http()
+      .post('/v1/me/deletion')
+      .set('Origin', ORIGIN)
+      .set(
+        'X-Forwarded-For',
+        `198.54.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`,
+      )
+      .set('Cookie', cookie)
+      .send({ email });
+
+  it('471(5) S4 / 484(8) - a exclusão inteira até o repasse: o pedido desfaz a troca de chave em carência (a anterior vale), o e-mail é guardado cifrado pela lápide, o Pix paga a chave anterior e o e-mail é apagado', async () => {
+    const person = await juliana({ amounts: [3100], close: false });
+    const pending = await pendingKey({
+      referrerId: person.referrerId,
+      status: 'pending_activation',
+    });
+    const cookie = await openSession({ app, userId: person.userId });
+    await ask(cookie, person.email).expect(200);
+
+    // O pedido desfaz a troca em carência e a que nem foi confirmada, com log; a anterior vale.
+    for (const key of [pending]) {
+      expect(await db.referrerPixKey.findUniqueOrThrow({ where: { id: key.id } })).toMatchObject({
+        status: 'canceled',
+      });
+    }
+    expect(
+      await db.applicationLog.count({
+        where: {
+          action: 'referrer.pix_key_canceled_by_deletion',
+          entityId: person.referrerId,
+        },
+      }),
+    ).toBe(1);
+    // A rotina que ativa chaves vencidas, anos depois, não a traz de volta.
+    await db.$queryRaw`SELECT activate_due_referrer_pix_keys(${new Date(Date.now() + 30 * DAY)}::timestamptz)`;
+    expect(
+      (
+        await db.referrerPixKey.findMany({
+          where: { referrerId: person.referrerId, status: 'active' },
+        })
+      ).map((key) => key.keyMasked),
+    ).toEqual(['jul***@pradoassessoria.com.br']);
+
+    // Os 7 dias passam; a rotina da exclusão tira o acesso, guarda o e-mail e põe a lápide.
+    await owner.query(
+      `UPDATE account_deletion_requests SET access_ends_on = $2::date
+       WHERE user_id = $1 AND status = 'scheduled'`,
+      [person.userId, dayToday()],
+    );
+    await worker.get(ExecuteAccountDeletions).execute({ now: new Date() });
+    expect(await db.user.findUniqueOrThrow({ where: { id: person.userId } })).toMatchObject({
+      status: 'deleted',
+      email: null,
+    });
+    const kept = await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } });
+    expect(kept.status).toBe('inactive');
+    expect(kept.closingEmailEncrypted).not.toBeNull();
+    expect(kept.closingEmailEncrypted).not.toContain(person.email);
+    expect(
+      await app.get<FieldCipher>(FIELD_CIPHER).decrypt({
+        ciphertext: kept.closingEmailEncrypted!,
+        context: CLOSING_EMAIL_CONTEXT,
+      }),
+    ).toBe(person.email);
+
+    // A chave anterior ao pedido paga; o repasse sai para ela, e o pago apaga o e-mail.
+    expect(await run(person.referrerId, new Date(Date.now() + DAY))).toMatchObject({ created: 1 });
+    const [payout] = await payoutsOf(person.referrerId);
+    expect(payout).toMatchObject({
+      amountCents: 3100,
+      pixKeyMasked: 'jul***@pradoassessoria.com.br',
+    });
+    await worker.get(PayPayout).execute({
+      payoutId: payout.id,
+      adminUserId: (await staffAdmin()).userId,
+      idempotencyKey: randomUUID(),
+      now: new Date(),
+    });
+    await until(
+      () =>
+        app.get(LocalGatewayStore).transferByReference({ externalReference: payout.externalRef }),
+      (value) => value !== null,
+    );
+    expectStatus(
+      await devPaymentEvent({ app, paymentId: payout.externalRef, event: 'payout-paid' }),
+      200,
+    );
+    expect((await waitForInbox({ to: person.email, subject: 'Repasse pago' }))[0].Subject).toBe(
+      'Repasse pago',
+    );
+    expect(
+      (await db.referrer.findUniqueOrThrow({ where: { id: person.referrerId } }))
+        .closingEmailEncrypted,
+    ).toBeNull();
+  });
+
+  it('484(4) - a lápide só guarda o e-mail de quem ainda tem o que receber', async () => {
+    const poor = await juliana({ amounts: [], close: false });
+    await ask(await openSession({ app, userId: poor.userId }), poor.email).expect(200);
+    await owner.query(
+      `UPDATE account_deletion_requests SET access_ends_on = $2::date WHERE user_id = $1`,
+      [poor.userId, dayToday()],
+    );
+    await worker.get(ExecuteAccountDeletions).execute({ now: new Date() });
+    expect(await db.user.findUniqueOrThrow({ where: { id: poor.userId } })).toMatchObject({
+      status: 'deleted',
+    });
+    expect(
+      (await db.referrer.findUniqueOrThrow({ where: { id: poor.referrerId } }))
+        .closingEmailEncrypted,
+    ).toBeNull();
+  });
+
+  it('484(4) - o e-mail guardado sai quando o encerramento termina sem repasse: baixa do saldo negativo ou estorno total', async () => {
+    const negative = await juliana({ amounts: [] });
+    await db.commissionAdjustment.create({
+      data: { referrerId: negative.referrerId, amountCents: -2000, reason: 'manual' },
+    });
+    expect(await run(negative.referrerId)).toMatchObject({ writtenOff: 1 });
+    expect(
+      (await db.referrer.findUniqueOrThrow({ where: { id: negative.referrerId } }))
+        .closingEmailEncrypted,
+    ).toBeNull();
+
+    // Todas as comissões estornadas: o saldo zera; a rotina diária (sem indicador dado) limpa.
+    const reversed = await juliana({ amounts: [3100] });
+    await db.commission.updateMany({
+      where: { referrerId: reversed.referrerId },
+      data: { status: 'reversed', reversedAt: new Date() },
+    });
+    expect(
+      (await db.referrer.findUniqueOrThrow({ where: { id: reversed.referrerId } }))
+        .closingEmailEncrypted,
+    ).not.toBeNull();
+    await worker.get(CreateClosingPayouts).execute({ now: new Date() });
+    expect(
+      (await db.referrer.findUniqueOrThrow({ where: { id: reversed.referrerId } }))
+        .closingEmailEncrypted,
+    ).toBeNull();
+    expect(await payoutsOf(reversed.referrerId)).toHaveLength(0);
+  });
+
+  it('RN15 (M2) - o banco recusa repasse comum abaixo de R$ 50 e o de encerramento com valor zero; o de encerramento de R$ 31 passa', async () => {
+    const person = await juliana({ amounts: [], close: true });
+    const key = await db.referrerPixKey.findFirstOrThrow({
+      where: { referrerId: person.referrerId },
+    });
+    const insert = (amountCents: number, isClosing: boolean) =>
+      db.payout.create({
+        data: {
+          id: uuidV7(),
+          referrerId: person.referrerId,
+          amountCents,
+          status: 'requested',
+          pixKeyId: key.id,
+          pixKeyMasked: key.keyMasked,
+          externalRef: randomUUID(),
+          idempotencyKey: randomUUID(),
+          requestedAt: new Date(),
+          isClosing,
+        },
+      });
+    await expect(insert(3100, false)).rejects.toThrow(/chk_payouts_amount/);
+    await expect(insert(0, true)).rejects.toThrow(/chk_payouts_amount/);
+    await expect(insert(3100, true)).resolves.toMatchObject({ amountCents: 3100 });
+  });
+
+  it('RN09 (484(10)) - a comissão que libera depois da lápide não notifica a conta excluída; a de quem segue ativa notifica', async () => {
+    const gone = await juliana({ amounts: [3100], release: false });
+    const alive = await juliana({ amounts: [3100], release: false, close: false });
+    const now = new Date(Date.now() + 40 * DAY);
+    await worker.get(ReleaseCommissions).execute({ now });
+    expect(
+      await db.commission.count({ where: { referrerId: gone.referrerId, status: 'available' } }),
+    ).toBe(1);
+    expect(
+      await db.notification.count({ where: { userId: gone.userId, type: 'commission' } }),
+    ).toBe(0);
+    expect(
+      await db.notification.count({ where: { userId: alive.userId, type: 'commission' } }),
+    ).toBe(1);
+  });
+
+  it('RN15 - se o saldo muda entre o cálculo e o repasse (closing_amount_changed), nada é criado e a rotina segue com os outros', async () => {
+    const racing = await juliana({ amounts: [3100] });
+    const calm = await juliana({ amounts: [3100] });
+    const name = `inject_${randomUUID().replaceAll('-', '')}`;
+    await owner.query(`
+      CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        INSERT INTO commission_adjustments (id, created_at, referrer_id, amount_cents, reason)
+        VALUES (public.log_uuid_v7(), now(), NEW.referrer_id, 100, 'manual');
+        RETURN NEW;
+      END $$`);
+    await owner.query(
+      `CREATE TRIGGER ${name} BEFORE INSERT ON payouts FOR EACH ROW
+       WHEN (NEW.is_closing AND NEW.referrer_id = '${racing.referrerId}') EXECUTE FUNCTION ${name}()`,
+    );
+    try {
+      const tally = await worker.get(CreateClosingPayouts).execute({ now: new Date() });
+      expect(tally.failed).toBeGreaterThanOrEqual(1);
+    } finally {
+      await owner.query(`DROP TRIGGER ${name} ON payouts`);
+      await owner.query(`DROP FUNCTION ${name}()`);
+    }
+    expect(await payoutsOf(racing.referrerId)).toHaveLength(0);
+    expect(await db.commissionAdjustment.count({ where: { referrerId: racing.referrerId } })).toBe(
+      0,
+    );
+    // O outro indicador, na mesma rodada, foi criado.
+    expect(await payoutsOf(calm.referrerId)).toHaveLength(1);
   });
 });

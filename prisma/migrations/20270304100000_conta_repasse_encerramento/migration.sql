@@ -163,6 +163,15 @@ CREATE FUNCTION referrer_closing_state(p_referrer uuid, p_now timestamptz)
       RETURN QUERY SELECT 'no_pix_key'::text, NULL::text, v_balance, v_ref.closing_held_since;
       RETURN;
     END IF;
+    -- O repasse recusado com esta chave não se repete sozinho: o Admin confere e cadastra a
+    -- chave certa (a nova tem outro id e destrava).
+    IF EXISTS (SELECT 1 FROM public.payouts p
+               WHERE p.referrer_id = p_referrer AND p.is_closing AND p.status = 'rejected'
+                 AND p.pix_key_id = v_key.id) THEN
+      RETURN QUERY SELECT 'checking'::text, 'rejected_payout'::text, v_balance,
+        v_ref.closing_held_since;
+      RETURN;
+    END IF;
     -- 484(4) e L1: a chave pedida nos 7 dias depois de uma troca de e-mail não paga sozinha;
     -- 471(5) S4: nem a trocada nas 48 h antes do pedido de exclusão.
     SELECT u.access_email_changed_at INTO v_changed FROM public.users u WHERE u.id = v_ref.user_id;
@@ -205,8 +214,14 @@ CREATE FUNCTION close_referrer_balance(p_referrer uuid, p_payout uuid, p_idempot
     IF NOT FOUND THEN
       RETURN QUERY SELECT 'not_closing'::text, NULL::text, 0, NULL::uuid; RETURN;
     END IF;
-    PERFORM public.activate_due_referrer_pix_keys(p_now, p_referrer);
+    -- Nenhuma chave em carência é ativada aqui: a exclusão as desfez (471(5)).
     SELECT * INTO v_state FROM public.referrer_closing_state(p_referrer, p_now);
+    -- Sem saldo a receber (nem a receber depois da baixa), o e-mail do encerramento não tem
+    -- mais para quê: sai (484(4)); o repasse pago também o apaga, pelo ledger.
+    IF v_state.state IN ('empty', 'paid', 'negative') THEN
+      UPDATE public.referrers SET closing_email_encrypted = NULL, updated_at = now()
+      WHERE id = p_referrer AND closing_email_encrypted IS NOT NULL;
+    END IF;
 
     IF v_state.state = 'negative' THEN
       -- Quem saiu não deve dinheiro ao Kore por aqui: a baixa zera o saldo, com Alert (RN15).
@@ -327,6 +342,50 @@ CREATE FUNCTION keep_closing_email(p_user uuid, p_encrypted text) RETURNS boolea
     RETURN true;
   END
   $$;
+-- 471(5): a exclusão desfaz a troca de chave Pix que ainda não valia (em confirmação ou em
+-- carência), e vale a chave anterior. No pedido e, para a chave pedida nos 7 dias, na hora de
+-- remover o acesso; nenhuma das duas chega à rotina que ativa chaves vencidas.
+CREATE FUNCTION cancel_pix_keys_on_account_deletion() RETURNS trigger
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+  DECLARE
+    v_key record;
+  BEGIN
+    FOR v_key IN
+      UPDATE public.referrer_pix_keys k
+      SET status = 'canceled', canceled_at = clock_timestamp(), confirm_token_hash = NULL,
+          updated_at = now()
+      FROM public.referrers r
+      WHERE r.id = k.referrer_id AND r.user_id = NEW.user_id
+        AND k.status IN ('pending_confirmation', 'pending_activation')
+      RETURNING k.id, k.referrer_id, k.key_masked
+    LOOP
+      INSERT INTO public.application_logs
+        (id, created_at, actor_kind, action, entity_type, entity_id, data)
+      VALUES (public.log_uuid_v7(), clock_timestamp(), 'system',
+              'referrer.pix_key_canceled_by_deletion', 'referrer', v_key.referrer_id::text,
+              jsonb_build_object('pixKeyId', v_key.id, 'keyMasked', v_key.key_masked,
+                                 'requestId', NEW.id));
+    END LOOP;
+    RETURN NULL;
+  END
+  $$;
+ALTER FUNCTION cancel_pix_keys_on_account_deletion() OWNER TO kore_rls;
+REVOKE ALL ON FUNCTION cancel_pix_keys_on_account_deletion() FROM PUBLIC;
+GRANT UPDATE ("status", "canceled_at", "confirm_token_hash", "updated_at")
+  ON "referrer_pix_keys" TO kore_rls;
+GRANT INSERT ON "application_logs" TO kore_rls;
+CREATE TRIGGER trg_account_deletion_cancel_pix_keys
+  AFTER INSERT ON "account_deletion_requests"
+  FOR EACH ROW WHEN (NEW.status = 'scheduled')
+  EXECUTE FUNCTION cancel_pix_keys_on_account_deletion();
+CREATE TRIGGER trg_account_deletion_access_removed_cancel_pix_keys
+  AFTER UPDATE OF "access_removed_at" ON "account_deletion_requests"
+  FOR EACH ROW WHEN (OLD.access_removed_at IS NULL AND NEW.access_removed_at IS NOT NULL)
+  EXECUTE FUNCTION cancel_pix_keys_on_account_deletion();
+
 GRANT UPDATE ("closing_email_encrypted") ON "referrers" TO kore_rls;
 GRANT SELECT ON "commission_adjustments", "commissions", "payouts", "referrer_pix_keys",
   "account_deletion_requests" TO kore_rls;

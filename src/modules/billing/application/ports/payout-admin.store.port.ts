@@ -56,7 +56,7 @@ export interface ClosingCheckRow {
   /** Nulo na conta excluída: a lápide apaga o nome. */
   name: string | null;
   state: 'checking' | 'no_pix_key';
-  reason: 'open_payout' | 'recent_pix_key' | null;
+  reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
   balanceCents: number;
   since: Date;
 }

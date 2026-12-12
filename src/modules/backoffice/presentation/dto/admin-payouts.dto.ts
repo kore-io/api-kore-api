@@ -104,8 +104,12 @@ class AdminClosingCheckResponse {
   /** Nulo na conta excluída. */
   @ApiProperty({ type: String, nullable: true }) name: string | null;
   @ApiProperty({ enum: ['checking', 'no_pix_key'] }) state: 'checking' | 'no_pix_key';
-  @ApiProperty({ type: String, enum: ['open_payout', 'recent_pix_key'], nullable: true })
-  reason: 'open_payout' | 'recent_pix_key' | null;
+  @ApiProperty({
+    type: String,
+    enum: ['open_payout', 'recent_pix_key', 'rejected_payout'],
+    nullable: true,
+  })
+  reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
   balanceCents: number;
   @ApiProperty({ format: 'date-time' }) since: string;
 }

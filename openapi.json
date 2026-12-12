@@ -38669,7 +38669,8 @@
             "nullable": true,
             "enum": [
               "open_payout",
-              "recent_pix_key"
+              "recent_pix_key",
+              "rejected_payout"
             ],
             "type": "string"
           },
@@ -41205,7 +41206,8 @@
             "description": "Em `checking`: outro repasse aberto ou a chave pedida na janela de uma troca de e-mail.",
             "enum": [
               "open_payout",
-              "recent_pix_key"
+              "recent_pix_key",
+              "rejected_payout"
             ],
             "type": "string"
           },
