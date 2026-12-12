@@ -18,12 +18,15 @@ import {
   ACCOUNT_DELETION_MAILER,
   type AccountDeletionMailer,
 } from '@/modules/billing/application/ports/account-deletion-mailer.port';
+import { addDays, addMonths } from '@/modules/billing/domain/payments/pricing';
+import { LocalGatewayStore } from '@/modules/billing/infrastructure/backoffice/local-gateway/local-gateway.store';
 import { phraseDay } from '@/modules/billing/infrastructure/mail/templates/account-deletion.email';
 import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { inbox, messageText, waitForInbox } from '../support/harness/mailpit';
+import { expectStatus, payForExtension, publishByPayment } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { seedReferrerWedding, seedWedding } from '../support/factories/weddings';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
@@ -371,6 +374,65 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
           (item) => item.weddingId === mine.weddingId,
         )?.deletionSource,
       ).toBe('account');
+    });
+  });
+
+  describe('o Pix pendente', () => {
+    /** Um casamento pago há 10 dias, com um Pix de extensão ainda por pagar. */
+    async function pendingPix({ cookie, weddingId }: { cookie: string; weddingId: string }) {
+      const today = localDate({ at: new Date(), timezone: DEFAULT_TIMEZONE });
+      const eventDate = addMonths({ day: today, months: 2 });
+      const endDate = addMonths({ day: eventDate, months: 3 });
+      await db.wedding.update({
+        where: { id: weddingId },
+        data: { status: 'draft', eventDate: new Date(`${eventDate}T00:00:00Z`) },
+      });
+      const { paymentId } = await publishByPayment({ app, cookie, weddingId, endDate });
+      await db.payment.update({
+        where: { id: paymentId },
+        data: { paidAt: new Date(`${addDays({ day: today, days: -10 })}T12:00:00Z`) },
+      });
+      const pix = expectStatus(
+        await payForExtension({
+          app,
+          cookie,
+          weddingId,
+          endDate: addMonths({ day: endDate, months: 2 }),
+          method: 'pix',
+        }),
+        201,
+      );
+      return pix.body.paymentId as string;
+    }
+    const statusOf = async (id: string) =>
+      (await db.payment.findUniqueOrThrow({ where: { id } })).status;
+    const chargeOf = (id: string) =>
+      app.get(LocalGatewayStore).chargeByReference({ externalReference: id });
+
+    it('RN08 (496(6)) - o pedido cancela o Pix pendente do casamento que sai, e só o dele', async () => {
+      const { ana, weddingId } = await soleOwnerWedding();
+      const pixId = await pendingPix({ cookie: ana.cookie, weddingId });
+      // Ana também é dona, com Marcos, de um casamento que continua: o Pix dele fica.
+      const shared = await twoOwners();
+      const sharedPixId = await pendingPix({
+        cookie: shared.ana.cookie,
+        weddingId: shared.weddingId,
+      });
+      await db.membership.updateMany({
+        where: { weddingId: shared.weddingId, userId: shared.ana.userId },
+        data: { userId: ana.userId },
+      });
+      expect(await statusOf(pixId)).toBe('pending');
+
+      await ask(ana.cookie, ana.email).expect(200);
+      const deadline = Date.now() + 10_000;
+      while ((await statusOf(pixId)) === 'pending' && Date.now() < deadline)
+        await new Promise((done) => setTimeout(done, 100));
+      expect(await statusOf(pixId)).toBe('canceled');
+      expect(await chargeOf(pixId)).toMatchObject({ status: 'canceled' });
+
+      expect(await statusOf(sharedPixId)).toBe('pending');
+      expect(await chargeOf(sharedPixId)).toMatchObject({ status: 'pending' });
     });
   });
 
