@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { SAMPLE_ACCOUNT_CASES } from '@/cli/seed/sample-account';
 import { SAMPLE_PAYMENTS } from '@/cli/seed/sample-commerce';
 import { SAMPLE_EMAIL_DOMAIN } from '@/cli/seed/sample-data';
 import { SAMPLE_SUPPORT_ALERT } from '@/cli/seed/sample-situations';
@@ -11,7 +12,7 @@ import { TAX_ID_HASHER } from '@/shared/crypto/application/tax-id-hasher.port';
 import { parseBrCode } from '@/shared/kernel/pix/br-code';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
-import { openSession } from '../support/harness/sessions';
+import { openSession, staffUser } from '../support/harness/sessions';
 
 const SAMPLE_SLUGS = ['ana-e-marcos', 'juliana-e-tiago', 'bianca-e-henrique', 'fernanda-e-joao'];
 
@@ -118,7 +119,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
 
     expect(await counts()).toEqual(before);
     expect(second).toEqual(first);
-    expect(before.weddings).toBe(14);
+    expect(before.weddings).toBe(15);
     expect(before.pendingInvitations).toBe(5);
     expect(before.plannerTemplates).toBe(4);
     expect(before).toMatchObject({
@@ -130,7 +131,8 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     });
     // O ajuste do repasse pedido e, conforme o prazo do casamento no dia, o que completa o retido.
     expect(before.adjustments).toBeGreaterThanOrEqual(1);
-    expect(first.every(({ url }) => url.startsWith(`${appUrl}/convite/seed-`))).toBe(true);
+    const invites = first.filter(({ key }) => key !== 'email-change-cancel');
+    expect(invites.every(({ url }) => url.startsWith(`${appUrl}/convite/seed-`))).toBe(true);
   });
 
   it('Grupos (F1) - Ana vê os grupos de exemplo pela API, com o contato mascarado, e os números do casamento batem', async () => {
@@ -1206,6 +1208,82 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it('Conta (DoD) - a fila do Admin tem a exclusão nos 7 dias, a que espera trava e a concluída, e há uma troca de e-mail com o Cancelar valendo; rodar de novo não muda', async () => {
+    const { scheduled, waitingHold, completed, emailChange } = SAMPLE_ACCOUNT_CASES;
+    const ids: string[] = [scheduled.id, waitingHold.id, completed.id];
+    const links = await run();
+    const snapshot = async () => ({
+      requests: await db.accountDeletionRequest.findMany({
+        where: { userId: { in: ids } },
+        orderBy: { userId: 'asc' },
+        select: { id: true, userId: true, status: true, holdKind: true },
+      }),
+      changes: await db.emailChange.count({ where: { userId: emailChange.id } }),
+    });
+    const before = await snapshot();
+    await run();
+
+    expect(await snapshot()).toEqual(before);
+    expect(before.requests).toEqual([
+      expect.objectContaining({ userId: scheduled.id, status: 'scheduled' }),
+      expect.objectContaining({
+        userId: waitingHold.id,
+        status: 'waiting_lock',
+        holdKind: 'wedding_blocked',
+      }),
+      expect.objectContaining({ userId: completed.id, status: 'completed' }),
+    ]);
+    expect(await db.user.findUniqueOrThrow({ where: { id: completed.id } })).toMatchObject({
+      status: 'deleted',
+      name: null,
+      email: null,
+    });
+    // A mais nova: os casos que rodam o seed dias depois deixam trocas à frente.
+    const change = await db.emailChange.findFirstOrThrow({
+      where: { userId: emailChange.id, canceledAt: null, cancelExpiresAt: { gt: new Date() } },
+      orderBy: { cancelExpiresAt: 'desc' },
+    });
+    expect(links.find(({ key }) => key === 'email-change-cancel')?.url).toContain(
+      '/cancelar-troca-email#t=seed-email-change-cancel-',
+    );
+    expect(await db.user.findUniqueOrThrow({ where: { id: emailChange.id } })).toMatchObject({
+      email: change.newEmail,
+    });
+
+    const { cookie } = await staffUser({ app, role: 'admin' });
+    const queue = await request(app.getHttpServer())
+      .get('/v1/admin/data-subject-requests')
+      .set('Cookie', cookie)
+      .expect(200);
+    const states = (queue.body.items as { userId: string; state: string }[])
+      .filter(({ userId }) => ids.includes(userId))
+      .map(({ userId, state }) => [userId, state]);
+    expect(new Map(states as [string, string][])).toEqual(
+      new Map([
+        [scheduled.id, 'cooling_off'],
+        [waitingHold.id, 'waiting_hold'],
+        [completed.id, 'completed'],
+      ]),
+    );
+
+    // Vencido o Cancelar, o seed troca de volta e o link é outro.
+    const later = await seedSampleData({
+      db,
+      termsVersion: '2026-09',
+      confidentialityVersion: '2026-12',
+      appEnv: 'test',
+      appUrl,
+      crypto,
+      now: new Date(change.cancelExpiresAt.getTime() + 60_000),
+    });
+    expect(later.find(({ key }) => key === 'email-change-cancel')?.url).not.toBe(
+      links.find(({ key }) => key === 'email-change-cancel')?.url,
+    );
+    expect(await db.emailChange.count({ where: { userId: emailChange.id } })).toBe(
+      before.changes + 1,
+    );
   });
 
   it('decisão 181 - recusa produção', async () => {
