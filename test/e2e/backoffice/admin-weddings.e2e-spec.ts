@@ -8,6 +8,7 @@ import { localDate } from '@/shared/kernel/time/local-date';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import {
+  devPaymentEvent,
   expectStatus,
   payForExtension,
   publishByPayment,
@@ -15,6 +16,7 @@ import {
 } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { signedInUser, staffUser } from '../support/harness/sessions';
+import { writeBetweenReads } from '../support/harness/write-between-reads';
 import { seedWedding } from '../support/factories/weddings';
 
 const ORIGIN = process.env.ALLOWED_ORIGINS?.split(',')[0] ?? 'http://localhost:5173';
@@ -253,6 +255,36 @@ describe('Backoffice: acesso e casamentos (Backoffice - acesso RN01, RN02, RN05 
         [admin.userId, admin.userId, support.userId].sort(),
       );
       expect(views[0]).toMatchObject({ actorKind: 'admin' });
+    });
+
+    it('RN06 - a publicação paga no meio da aba Geral: o status e a data do pagamento são do mesmo instante', async () => {
+      const admin = await staffUser({ app, role: 'admin' });
+      const juliana = await referrer();
+      const { ana, weddingId } = await referredWedding({ referrerId: juliana.id });
+      const created = expectStatus(
+        await payForPublication({ app, cookie: ana.cookie, weddingId, endDate }),
+        201,
+      );
+      const paymentId = created.body.paymentId as string;
+      const read = async () =>
+        (await get(admin.cookie, `/weddings/${weddingId}`).expect(200)).body.general as Record<
+          string,
+          unknown
+        >;
+
+      const before = await read();
+      expect(before).toMatchObject({ status: 'draft', publicationPaidAt: null });
+      const during = await writeBetweenReads({
+        before: /"payments".*"paid_at" IS NOT NULL/s,
+        write: async () =>
+          expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200),
+        read,
+      });
+      expect(during).toEqual(before);
+      expect(await read()).toMatchObject({
+        status: 'published',
+        publicationPaidAt: expect.any(String),
+      });
     });
 
     it('RN06 - Números, Convidados (só grupo e nome, com log) e Log (sem centavos para o suporte)', async () => {

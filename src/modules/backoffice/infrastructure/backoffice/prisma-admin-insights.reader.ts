@@ -38,16 +38,26 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
    * Consultas agregadas por mês, em Brasília (RN04), nunca a tabela inteira
    * linha a linha; quem chama guarda o resultado por 5 minutos.
    */
-  async overview({ role, now }: { role: StaffRole; now: Date }): Promise<AdminOverview> {
-    const [bounds] = await this.db.$queryRaw<
-      { monthStart: Date; month: string; yearStart: Date }[]
-    >`
+  overview({ role, now }: { role: StaffRole; now: Date }): Promise<AdminOverview> {
+    return this.db.readSnapshot((tx) => this.overviewIn({ tx, role, now }));
+  }
+
+  private async overviewIn({
+    tx,
+    role,
+    now,
+  }: {
+    tx: Prisma.TransactionClient;
+    role: StaffRole;
+    now: Date;
+  }): Promise<AdminOverview> {
+    const [bounds] = await tx.$queryRaw<{ monthStart: Date; month: string; yearStart: Date }[]>`
       SELECT (date_trunc('month', ${now}::timestamptz AT TIME ZONE ${TZ}) AT TIME ZONE ${TZ}) AS "monthStart",
              to_char(${now}::timestamptz AT TIME ZONE ${TZ}, 'YYYY-MM') AS month,
              ((date_trunc('month', ${now}::timestamptz AT TIME ZONE ${TZ}) - interval '11 months')
                AT TIME ZONE ${TZ}) AS "yearStart"`;
     const { monthStart, yearStart } = bounds;
-    const [counts] = await this.db.$queryRaw<
+    const [counts] = await tx.$queryRaw<
       {
         created: bigint;
         published: bigint;
@@ -66,14 +76,14 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
           WHERE s.guests_total > 0 AND w.status IN ('published', 'post_event', 'grace')
             AND w.blocked_at IS NULL) AS "rsvpAverage"`;
     const moneyAlerts = role === 'admin';
-    const [alerts] = await this.db.$queryRaw<{ open: bigint }[]>`
+    const [alerts] = await tx.$queryRaw<{ open: bigint }[]>`
       SELECT count(*) AS open FROM alerts
       WHERE status = 'open'
         AND (${moneyAlerts} OR type::text NOT IN (${Prisma.join([...MONEY_ALERT_TYPES])}))`;
     const series = (rows: { month: string; value: unknown }[]): MonthPoint[] =>
       rows.map((row) => ({ month: row.month, value: num(row.value) }));
     // A coluna e o filtro vêm de uma lista fechada no código, nunca de entrada.
-    const months = (column: Prisma.Sql, filter: Prisma.Sql = Prisma.empty) => this.db.$queryRaw<
+    const months = (column: Prisma.Sql, filter: Prisma.Sql = Prisma.empty) => tx.$queryRaw<
       { month: string; value: bigint }[]
     >`
       SELECT to_char(m, 'YYYY-MM') AS month,
@@ -109,13 +119,13 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
     if (role !== 'admin') return overview;
 
     // Sem os juros do cartão e sem cortesia (que não é pagamento): só os aplicados (decisão 79).
-    const [revenue] = await this.db.$queryRaw<{ publications: bigint; extensions: bigint }[]>`
+    const [revenue] = await tx.$queryRaw<{ publications: bigint; extensions: bigint }[]>`
       SELECT coalesce(sum(amount_cents - installment_interest_cents)
                         FILTER (WHERE kind = 'publication'), 0) AS publications,
              coalesce(sum(amount_cents - installment_interest_cents)
                         FILTER (WHERE kind = 'extension'), 0) AS extensions
       FROM payments WHERE applied_at >= ${monthStart}`;
-    const revenueMonths = await this.db.$queryRaw<{ month: string; value: bigint }[]>`
+    const revenueMonths = await tx.$queryRaw<{ month: string; value: bigint }[]>`
       SELECT to_char(m, 'YYYY-MM') AS month,
              (SELECT coalesce(sum(amount_cents - installment_interest_cents), 0) FROM payments
                WHERE applied_at >= (m AT TIME ZONE ${TZ})
@@ -124,7 +134,7 @@ export class PrismaAdminInsightsReader implements AdminInsightsReader {
                            date_trunc('month', ${now}::timestamptz AT TIME ZONE ${TZ}),
                            interval '1 month') AS m
       ORDER BY m`;
-    const [payouts] = await this.db.$queryRaw<{ count: bigint; amount: bigint }[]>`
+    const [payouts] = await tx.$queryRaw<{ count: bigint; amount: bigint }[]>`
       SELECT count(*) AS count, coalesce(sum(amount_cents), 0) AS amount
       FROM payouts WHERE status = 'requested'`;
     return {

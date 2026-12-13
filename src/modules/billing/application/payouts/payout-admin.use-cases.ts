@@ -51,7 +51,7 @@ export class ListPayoutQueue {
     pageSize: number;
     closingChecks: ClosingCheckRow[];
   }> {
-    return this.transaction.run(() => this.store.queue({ tab, referrerId, page, now }));
+    return this.transaction.readSnapshot(() => this.store.queue({ tab, referrerId, page, now }));
   }
 }
 
