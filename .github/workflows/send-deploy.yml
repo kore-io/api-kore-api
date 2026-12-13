@@ -1,0 +1,51 @@
+# Manda o deploy da homologação e espera o fim. Chamado pelo ci.yml e pelo
+# rollback.yml. O log é público: aparece o resultado, nunca a saída do comando.
+name: Enviar deploy
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      api_digest:
+        type: string
+        required: true
+      migrate_digest:
+        type: string
+        required: true
+      account_id:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  send:
+    name: Homologação
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Um por vez, na fila: cancelar um deploy no meio deixaria a máquina pela metade.
+    concurrency:
+      group: deploy-homolog
+      cancel-in-progress: false
+    # Sem "environment:" de propósito: ele trocaria a branch pelo ambiente no token do OIDC,
+    # e o papel da AWS só aceita a branch.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ inputs.account_id }}:role/kore-homolog-deploy
+          aws-region: sa-east-1
+          mask-aws-account-id: true
+      - name: Mandar e esperar o fim
+        env:
+          VERSION: ${{ inputs.version }}
+          API_DIGEST: ${{ inputs.api_digest }}
+          MIGRATE_DIGEST: ${{ inputs.migrate_digest }}
+        run: scripts/deploy/send-deploy.sh homolog "$VERSION" "$API_DIGEST" "$MIGRATE_DIGEST"

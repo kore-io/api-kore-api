@@ -1,0 +1,42 @@
+# Constrói, confere e publica as duas imagens de um commit, e mostra os digests no resumo.
+# Só é chamado pelo ci.yml, depois do CI verde. Não tem acesso à AWS.
+name: Publicar imagens
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: sha completo do commit
+        type: string
+        required: true
+    outputs:
+      api_digest:
+        value: ${{ jobs.publish.outputs.api_digest }}
+      migrate_digest:
+        value: ${{ jobs.publish.outputs.migrate_digest }}
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Imagens no GHCR
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api_digest: ${{ steps.images.outputs.api_digest }}
+      migrate_digest: ${{ steps.images.outputs.migrate_digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.version }}
+          persist-credentials: false
+      - id: images
+        name: Construir, conferir e enviar
+        env:
+          VERSION: ${{ inputs.version }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: scripts/deploy/publish-images.sh "$VERSION"

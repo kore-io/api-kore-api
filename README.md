@@ -229,3 +229,33 @@ pnpm openapi:check    # falha se o openapi.json estiver desatualizado (CI)
 ```
 
 Mudou rota ou DTO: rode o `openapi:export` e faça commit do arquivo junto.
+
+## Deploy
+
+A infraestrutura, as contas e os papéis estão no `tool-kore-infra`. Aqui ficam as imagens e o pedido de deploy (decisões 508 e 510).
+
+| Branch       | Depois do CI verde                                                              |
+| ------------ | ------------------------------------------------------------------------------- |
+| `homolog`    | publica as duas imagens no GHCR e põe a versão no ar em homologação             |
+| `production` | publica as imagens e mostra os digests no resumo. **O deploy é do PO, com MFA** |
+
+- **Vem desligado.** Sem a variável da conta do ambiente, nada é publicado nem enviado.
+- A imagem é identificada pelo **digest**, não pela etiqueta, que pode ser regravada. Os digests de cada versão ficam no resumo do CI dela: guarde-os para o rollback.
+- O log é público: mostra só a situação. O detalhe fica na máquina e no SSM.
+- `scripts/deploy/check-image.sh` barra imagem com `.env`, chave, fonte ou arquivo fora do previsto.
+
+**Ligar, em ordem (PO):**
+
+1. Aplicar a infraestrutura do ambiente e gravar os segredos (README do `tool-kore-infra`).
+2. Criar a variável `HOMOLOG_ACCOUNT_ID` neste repositório, com o número da conta.
+3. Rodar de novo o CI da `homolog`. O primeiro envio cria os dois pacotes **privados**, e o deploy falha.
+4. No GHCR, deixar `api-kore-api` e `api-kore-api-migrate` públicos, e rodar o CI de novo.
+5. Só quando a produção existir, criar `PRODUCTION_ACCOUNT_ID`. Ela só libera a publicação das imagens.
+
+**Produção**, no terminal do PO, com o sha e os digests do resumo do CI da `production`:
+
+```bash
+scripts/deploy/deploy-production.sh <sha> <digest da API> <digest da migrate>
+```
+
+**Rollback:** em produção, o mesmo comando com a versão anterior. Em homologação, o workflow **Rollback da homologação**, na branch `homolog`. O banco não volta.

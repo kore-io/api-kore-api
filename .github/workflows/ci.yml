@@ -139,3 +139,36 @@ jobs:
       - run: pnpm db:check-migrations
       # O globalSetup cria o banco do .env.test, aplica as migrations e os usuários.
       - run: pnpm test:e2e
+
+  # Com tudo verde, e só se o PO ligou o ambiente: sem a variável da conta, nem a imagem é
+  # publicada (README, "Deploy").
+  images:
+    name: Imagens
+    if: >-
+      github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/homolog' && vars.HOMOLOG_ACCOUNT_ID != '') ||
+      (github.ref == 'refs/heads/production' && vars.PRODUCTION_ACCOUNT_ID != ''))
+    needs: [commitlint, security, check, e2e]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish-images.yml
+    with:
+      version: ${{ github.sha }}
+
+  # Só a homologação. O deploy de produção é do PO, com MFA e os digests do resumo (decisão
+  # 510). Roda dentro do push porque a AWS confere a branch no token; um workflow_run
+  # traria a branch padrão.
+  deploy-homolog:
+    name: Deploy
+    if: github.ref == 'refs/heads/homolog' && vars.HOMOLOG_ACCOUNT_ID != ''
+    needs: images
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/send-deploy.yml
+    with:
+      version: ${{ github.sha }}
+      api_digest: ${{ needs.images.outputs.api_digest }}
+      migrate_digest: ${{ needs.images.outputs.migrate_digest }}
+      account_id: ${{ vars.HOMOLOG_ACCOUNT_ID }}
