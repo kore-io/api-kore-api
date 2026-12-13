@@ -654,11 +654,12 @@ export class PrismaPaymentLedger implements PaymentLedger {
         where: { id: { in: payoutIds }, status: { in: [...BLOCKABLE_PAYOUT_STATUSES] } },
         data: { status: 'held', holdReason: 'commission_blocked' },
       });
-    // Volta pelo availableAt (RN06): a data no fuso de São Paulo, como a liberação.
+    // Volta pelo availableAt (RN06): a data no fuso de São Paulo, como a liberação, e só com a
+    // parcela recebida (decisão 524(1)).
     await this.db().$executeRaw`
       UPDATE commissions
       SET status = CASE
-            WHEN (available_at AT TIME ZONE 'America/Sao_Paulo')::date
+            WHEN received_at IS NOT NULL AND (available_at AT TIME ZONE 'America/Sao_Paulo')::date
                  <= (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date
               THEN 'available'::commission_status
             ELSE 'pending'::commission_status END,

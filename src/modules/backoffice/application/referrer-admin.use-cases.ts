@@ -130,6 +130,7 @@ export class ReferrerAdminActions {
       if (commission.status !== 'blocked') throw new CommissionNotBlockableError(commission.status);
       const status = unblockedStatus({
         availableAt: commission.availableAt,
+        receivedAt: commission.receivedAt,
         paymentStatus: commission.paymentStatus,
         now,
       });

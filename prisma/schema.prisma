@@ -1593,8 +1593,8 @@ enum CommissionBlockReason {
   @@map("commission_block_reason")
 }
 
-// Comissão do indicador (Comissões RN01 a RN06): uma por pagamento aplicado,
-// nasce na mesma transação. RLS por referrerId; o kore_app só lê.
+// Comissão do indicador (Comissões RN01 a RN06): uma por parcela do pagamento
+// aplicado (decisão 524(1)), nasce na mesma transação. RLS por referrerId; o kore_app só lê.
 model Commission {
   id                String                 @id @default(uuid(7)) @db.Uuid
   createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)

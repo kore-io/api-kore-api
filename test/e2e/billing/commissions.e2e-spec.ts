@@ -210,6 +210,58 @@ describe('Comissões do indicador (Comissões RN01 a RN06; banco real)', () => {
     expect(await release.execute({ now: at4am, referrerId: referrerId! })).toEqual({ released: 0 });
   });
 
+  /** Como a versão anterior grava, se o servidor voltar a ela: sem a entrada da parcela. */
+  async function withoutReceipt(data: { availableAt?: Date } = {}) {
+    const scene = await published();
+    const commission = (await commissionOf(scene.paymentId))!;
+    const { id, ...rest } = commission;
+    await db.commission.delete({ where: { id } });
+    await db.commission.create({ data: { ...rest, ...data, receivedAt: null } });
+    return { ...scene, referrerId: scene.referrerId! };
+  }
+
+  it('524(1) - a vencida sem a parcela recebida não libera nem segura a recebida', async () => {
+    const { referrerId } = await withoutReceipt();
+    const other = await published();
+    await db.commission.updateMany({
+      where: { paymentId: other.paymentId },
+      data: { referrerId },
+    });
+    const now = new Date(Date.now() + 31 * DAY);
+    const release = worker.get(ReleaseCommissions);
+    expect(await release.execute({ now, referrerId })).toEqual({ released: 1 });
+    expect(await commissionOf(other.paymentId)).toMatchObject({ status: 'available' });
+  });
+
+  it('524(1) - a que ficou sem a entrada a toma do pagamento quando a última parcela entra', async () => {
+    const { paymentId, referrerId } = await withoutReceipt();
+    const now = new Date(Date.now() + 31 * DAY);
+    const release = worker.get(ReleaseCommissions);
+    const receive = (installment: number) =>
+      devPaymentEvent({
+        app,
+        paymentId,
+        event: 'installment-received',
+        body: { installment },
+      }).then((response) => expectStatus(response, 200));
+    await receive(1);
+    expect(await release.execute({ now, referrerId })).toEqual({ released: 0 });
+    await receive(2);
+    expect(await release.execute({ now, referrerId })).toEqual({ released: 1 });
+    const last = await db.paymentInstallment.findFirstOrThrow({ where: { paymentId, number: 2 } });
+    expect(await commissionOf(paymentId)).toMatchObject({
+      status: 'available',
+      receivedAt: last.receivedAt,
+    });
+  });
+
+  it('524(1) - a contestação ganha depois da data, sem a parcela recebida, volta a aguardar', async () => {
+    const { paymentId } = await withoutReceipt({ availableAt: new Date(Date.now() - DAY) });
+    await dispute(paymentId, 'dispute');
+    await dispute(paymentId, 'dispute-won');
+    expect(await commissionOf(paymentId)).toMatchObject({ status: 'pending' });
+  });
+
   it('RN05 - o pedido do reembolso retém; o estorno confirmado estorna', async () => {
     const { ana, weddingId, paymentId } = await published();
     await request(app.getHttpServer())

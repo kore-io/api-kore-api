@@ -81,6 +81,7 @@ export class PrismaReferrerAdminStore implements ReferrerAdminStore {
     const [row] = await this.db().$queryRaw<Omit<LockedCommission, 'payoutStatus'>[]>`
       SELECT c.id, c.referrer_id AS "referrerId", c.status::text AS status,
              c.amount_cents AS "amountCents", c.available_at AS "availableAt",
+             c.received_at AS "receivedAt",
              c.payout_id AS "payoutId",
              (SELECT w.blocked_at IS NOT NULL FROM weddings w WHERE w.id = c.wedding_id)
                AS "weddingBlocked",
