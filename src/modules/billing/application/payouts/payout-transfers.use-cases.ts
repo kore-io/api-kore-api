@@ -352,11 +352,15 @@ export class ReconcilePayouts {
           externalReference: payout.externalRef,
         });
         if (!transfer) {
-          await this.transaction.run(async () => {
+          // Conferido com a linha travada: o webhook pode tê-lo concluído durante a consulta.
+          const result = await this.transaction.run(async () => {
+            const current = await this.ledger.lock({ payoutId });
+            if (current?.status !== 'processing') return 'unchanged';
             await this.ledger.markStuck({ payoutId, error: 'transfer_not_found', now });
             await this.ledger.openFailedAlert({ payoutId, reason: 'transfer_not_found' });
+            return 'pending';
           });
-          tally.pending++;
+          tally[result]++;
           continue;
         }
         tally[await this.sync.execute({ payoutId, transfer, now })]++;
