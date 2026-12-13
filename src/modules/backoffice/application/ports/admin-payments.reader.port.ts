@@ -83,13 +83,21 @@ export interface AdminPaymentDetail extends AdminPaymentRow {
 /** A Cobrança do Backoffice (RN02 a RN04), pela conexão do backoffice; só o Admin. */
 export interface AdminPaymentsReader {
   list(query: AdminPaymentQuery): Promise<Page<AdminPaymentRow>>;
-  detail(input: { paymentId: string }): Promise<AdminPaymentDetail | null>;
-  /** O que o Reembolsar olha no casamento inteiro (RN05; decisão 420(1) a (3)). */
-  refundState(input: { weddingId: string }): Promise<WeddingRefundState>;
+  /**
+   * O pagamento e o que o Reembolsar olha no casamento inteiro (RN05; decisão 420(1)
+   * a (3)), do mesmo instante.
+   */
+  detail(input: {
+    paymentId: string;
+  }): Promise<{ payment: AdminPaymentDetail; refundState: WeddingRefundState } | null>;
   /** O CSV do período (RN07): os pagos no período e os estornados no período. */
   exportRows(input: { from: Date; to: Date }): Promise<PaymentsCsvRow[]>;
-  /** A aba Cobrança do casamento: os pagamentos (com a comissão) e as cortesias. */
+  /**
+   * A aba Cobrança do casamento: os pagamentos (com a comissão), as cortesias e o que
+   * o Reembolsar olha, tudo do mesmo instante.
+   */
   ofWedding(input: { weddingId: string }): Promise<{
+    refundState: WeddingRefundState;
     /** O que a cortesia olha (decisão 420(7)). */
     wedding: {
       status: string;

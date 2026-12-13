@@ -31,6 +31,7 @@ import {
   WeddingNotFoundErrorBody,
 } from '@/modules/access/presentation/dto/access-error.dto';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
+import { SnapshotRead } from '@/modules/access/presentation/http/decorators/snapshot-read.decorator';
 import { OwnTransactions } from '@/modules/access/presentation/http/decorators/own-transactions.decorator';
 import {
   EndDateOutOfRangeErrorBody,
@@ -246,7 +247,7 @@ export class PaymentsController {
 
   /** O status, as datas e, para o dono, os valores (Publicar e pagar, GET …/billing). */
   @Get('billing')
-  @OwnTransactions()
+  @SnapshotRead()
   @ApiOkResponse({ type: BillingResponse })
   @ApiErrorResponses(...commonErrors({ session: true }), WeddingNotFoundErrorBody)
   async billing(

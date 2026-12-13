@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
-import { WeddingScope } from '@/modules/access/application/services/wedding-scope.service';
 import { WeddingNotFoundError } from '@/modules/access/domain/access.errors';
 import {
   BILLING_VIEW_READER,
@@ -52,36 +51,19 @@ export type BillingView = BillingLifecycle & {
  * todo vínculo; o pendente (com o copia e cola, para reabrir a tela do Pix),
  * os pagamentos aplicados e o último pagador só para o dono. A colaboradora
  * não recebe valores (decisão 29), só o "Aguardando pagamento" em booleano.
- * Tudo num retrato só: a confirmação grava o pagamento e a data juntos, e entre
- * duas leituras soltas o app veria o pago com a data antiga.
+ * A rota lê num retrato só (@SnapshotRead): a confirmação grava o pagamento e a
+ * data juntos, e entre duas leituras soltas o app veria o pago com a data antiga.
  */
 @Injectable()
 export class GetBilling {
   constructor(
-    private readonly scope: WeddingScope,
     private readonly authorization: WeddingAuthorization,
     @Inject(BILLING_VIEW_READER) private readonly reader: BillingViewReader,
     @Inject(GATEWAY_CUSTOMERS) private readonly customers: GatewayCustomers,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
   ) {}
 
-  execute({
-    userId,
-    weddingId,
-    now,
-  }: {
-    userId: string;
-    weddingId: string;
-    now: Date;
-  }): Promise<BillingView> {
-    return this.scope.readSnapshot({
-      userId,
-      weddingId,
-      work: () => this.read({ userId, weddingId, now }),
-    });
-  }
-
-  private async read({
+  async execute({
     userId,
     weddingId,
     now,

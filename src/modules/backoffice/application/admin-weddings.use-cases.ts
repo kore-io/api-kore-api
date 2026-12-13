@@ -248,12 +248,11 @@ export class AdminWeddings {
   private async billingTab({ weddingId }: { weddingId: string }): Promise<AdminWeddingBilling> {
     const billing = await this.payments.ofWedding({ weddingId });
     if (!billing) throw new AdminWeddingNotFoundError();
-    const state = await this.payments.refundState({ weddingId });
     return {
       payments: billing.payments.map((payment) => {
         const { refundPreview, refundBlock } = refundSituation({
           paymentId: payment.id,
-          wedding: state,
+          wedding: billing.refundState,
         });
         return {
           ...payment,

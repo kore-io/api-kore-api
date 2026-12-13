@@ -111,8 +111,23 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
     };
   }
 
-  async detail({ paymentId }: { paymentId: string }): Promise<AdminPaymentDetail | null> {
-    const payment = await this.db.payment.findUnique({
+  detail({ paymentId }: { paymentId: string }): ReturnType<AdminPaymentsReader['detail']> {
+    return this.snapshot(async (tx) => {
+      const payment = await this.detailIn({ tx, paymentId });
+      if (!payment) return null;
+      const refundState = await this.refundStateIn({ tx, weddingId: payment.weddingId });
+      return { payment, refundState };
+    });
+  }
+
+  private async detailIn({
+    tx,
+    paymentId,
+  }: {
+    tx: Prisma.TransactionClient;
+    paymentId: string;
+  }): Promise<AdminPaymentDetail | null> {
+    const payment = await tx.payment.findUnique({
       where: { id: paymentId },
       select: {
         ...ROW_SELECT,
@@ -172,7 +187,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       payment.refundOrigin === 'admin' || payment.refundOrigin === 'manual'
         ? ((
             (
-              await this.db.applicationLog.findFirst({
+              await tx.applicationLog.findFirst({
                 where: {
                   entityType: 'payment',
                   entityId: paymentId,
@@ -225,8 +240,19 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
     };
   }
 
-  async refundState({ weddingId }: { weddingId: string }): Promise<WeddingRefundState> {
-    const wedding = await this.db.wedding.findUniqueOrThrow({
+  /** As consultas de `work` veem o mesmo instante: o pagamento e a data são gravados juntos. */
+  private snapshot<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.db.$transaction(work, { isolationLevel: 'RepeatableRead' });
+  }
+
+  private async refundStateIn({
+    tx,
+    weddingId,
+  }: {
+    tx: Prisma.TransactionClient;
+    weddingId: string;
+  }): Promise<WeddingRefundState> {
+    const wedding = await tx.wedding.findUniqueOrThrow({
       where: { id: weddingId },
       select: {
         timezone: true,
@@ -270,7 +296,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
         },
       },
     });
-    const alerts = await this.db.alert.findMany({
+    const alerts = await tx.alert.findMany({
       where: {
         type: 'gateway_amount_mismatch',
         entityType: 'payment',
@@ -380,14 +406,24 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
     return rows;
   }
 
-  async ofWedding({ weddingId }: { weddingId: string }) {
-    const wedding = await this.db.wedding.findUnique({
+  ofWedding({ weddingId }: { weddingId: string }) {
+    return this.snapshot((tx) => this.ofWeddingIn({ tx, weddingId }));
+  }
+
+  private async ofWeddingIn({
+    tx,
+    weddingId,
+  }: {
+    tx: Prisma.TransactionClient;
+    weddingId: string;
+  }) {
+    const wedding = await tx.wedding.findUnique({
       where: { id: weddingId },
       select: { status: true, endDate: true, eventDate: true, timezone: true },
     });
     if (!wedding) return null;
     const [payments, courtesies] = await Promise.all([
-      this.db.payment.findMany({
+      tx.payment.findMany({
         where: { weddingId, status: { notIn: ['canceled'] } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
@@ -406,7 +442,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
           },
         },
       }),
-      this.db.courtesyExtension.findMany({
+      tx.courtesyExtension.findMany({
         where: { weddingId },
         orderBy: { createdAt: 'desc' },
         select: {
@@ -419,6 +455,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       }),
     ]);
     return {
+      refundState: await this.refundStateIn({ tx, weddingId }),
       wedding: {
         status: wedding.status,
         endDate: day(wedding.endDate),

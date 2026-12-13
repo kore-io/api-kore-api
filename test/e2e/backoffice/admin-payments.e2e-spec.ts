@@ -17,6 +17,7 @@ import {
 import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedReferrer } from '../support/factories/referrers';
 import { seedWedding } from '../support/factories/weddings';
+import { writeBetweenReads } from '../support/harness/write-between-reads';
 import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
 const ORIGIN = process.env.ALLOWED_ORIGINS?.split(',')[0] ?? 'http://localhost:5173';
@@ -94,6 +95,70 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
     });
     return { weddingId, paymentId };
   }
+
+  it.each(['casamento e pagamentos', 'lista e reembolso'])(
+    'RN04 - a extensão confirmada no meio da aba Cobrança: a data e os pagamentos são do mesmo instante (%s)',
+    async (point) => {
+      const admin = await staffUser({ app, role: 'admin' });
+      const { ana, weddingId } = await paid();
+      const created = expectStatus(
+        await payForExtension({
+          app,
+          cookie: ana.cookie,
+          weddingId,
+          endDate: addMonths({ day: endDate, months: 2 }),
+          method: 'card',
+        }),
+        201,
+      );
+      const paymentId = created.body.paymentId as string;
+      const read = async () =>
+        (await get(admin.cookie, `/weddings/${weddingId}`, { tab: 'billing' }).expect(200)).body
+          .billing as unknown;
+
+      const before = await read();
+      const during = await writeBetweenReads({
+        // Entre o casamento e os pagamentos; ou entre a lista e o que o Reembolsar olha.
+        before:
+          point === 'lista e reembolso'
+            ? /^(?!.*"event_date").*"timezone".*"weddings"/s
+            : /"payments"/,
+        write: async () =>
+          expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200),
+        read,
+      });
+      expect(during).toEqual(before);
+      expect(await read()).not.toEqual(before);
+    },
+  );
+
+  it('RN04 - a extensão confirmada no meio do detalhe do pagamento: o pagamento e o Reembolsar são do mesmo instante', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const { ana, weddingId } = await paid();
+    const created = expectStatus(
+      await payForExtension({
+        app,
+        cookie: ana.cookie,
+        weddingId,
+        endDate: addMonths({ day: endDate, months: 2 }),
+        method: 'card',
+      }),
+      201,
+    );
+    const paymentId = created.body.paymentId as string;
+    const read = async () =>
+      (await get(admin.cookie, `/payments/${paymentId}`).expect(200)).body as unknown;
+
+    const before = await read();
+    const during = await writeBetweenReads({
+      before: /"timezone".*"weddings"/s,
+      write: async () =>
+        expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200),
+      read,
+    });
+    expect(during).toEqual(before);
+    expect(await read()).not.toEqual(before);
+  });
 
   it('RN05 - o Admin reembolsa a qualquer momento: integral, o site volta a rascunho, o motivo no log e o estorno pelo job', async () => {
     const admin = await staffUser({ app, role: 'admin' });

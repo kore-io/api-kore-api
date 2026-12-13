@@ -5,6 +5,7 @@ import { GetMyReferrer } from '@/modules/access/application/profiles/planner-pro
 import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
 import { ProfileNotOwnedErrorBody } from '@/modules/access/presentation/dto/access-error.dto';
 import { toHttpError } from '@/modules/access/presentation/errors/access-http-errors';
+import { SnapshotRead } from '@/modules/access/presentation/http/decorators/snapshot-read.decorator';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
 import { PayoutDataUseCases } from '@/modules/referral/application/payout-data.use-cases';
 import { ListReferrerCommissions } from '@/modules/planner/application/referrer-commissions.use-case';
@@ -56,6 +57,7 @@ export class MyReferrerController {
   ) {}
 
   @Get()
+  @SnapshotRead()
   @ApiErrorResponses(...commonErrors({ session: true }), ProfileNotOwnedErrorBody)
   async referrer(@CurrentSession() session: AuthenticatedSession): Promise<MyReferrerResponse> {
     try {

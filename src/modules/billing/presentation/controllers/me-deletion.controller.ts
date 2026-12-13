@@ -13,6 +13,7 @@ import {
   ReauthRequiredErrorBody,
   RecentAccessChangeErrorBody,
 } from '@/modules/access/presentation/dto/access-error.dto';
+import { SnapshotRead } from '@/modules/access/presentation/http/decorators/snapshot-read.decorator';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
 import { OwnTransactions } from '@/modules/access/presentation/http/decorators/own-transactions.decorator';
 import { CancelAccountDeletion } from '@/modules/billing/application/account-deletion/cancel-account-deletion.use-case';
@@ -40,6 +41,7 @@ export class MeDeletionController {
 
   /** O que sai, o que fica e as travas, com as datas, antes de confirmar. */
   @Get('deletion-preview')
+  @SnapshotRead()
   @ApiOkResponse({ type: AccountDeletionPreviewResponse })
   @ApiErrorResponses(...commonErrors({ session: true }), AccountDeletionNotAllowedErrorBody)
   async getPreview(
