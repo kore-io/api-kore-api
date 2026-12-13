@@ -124,13 +124,37 @@ migrations rodam com o dono do schema (`DATABASE_MIGRATION_URL`).
 | ---------------------- | ------------------------------------------------------------------------------ | ------------------- |
 | `EmailOutbox`          | fila BullMQ (`emails-login`, prioritária, e `emails`); sem Redis, envio direto | —                   |
 | `EmailSender`          | SMTP no Mailpit (usado pelo worker)                                            | Amazon SES          |
-| `KeyManagement`        | chave mestra local (só `local`/`test`)                                         | AWS KMS             |
+| `KeyManagement`        | chave mestra local (só `local`/`test`)                                         | AWS KMS (pronto)    |
 | `FieldCipher`          | envelope AES-256-GCM sobre o `KeyManagement`                                   | —                   |
 
 Observabilidade: OpenTelemetry com exportador de console (`OTEL_EXPORTER=console`)
 e logs do `pino` com `traceId`. Só sai o que está na lista fechada
 (`src/shared/observability/allowed-attributes.ts`): método, molde da rota, status e
 IDs; URL real, query, cabeçalhos, SQL e dado pessoal são descartados.
+
+### Chaves no AWS KMS
+
+Com `KMS_PROVIDER=aws` (homolog e production; ADR-32), a chave mestra fica no AWS
+KMS. Cada ambiente tem a sua chave (`KMS_KEY_ARN`, o ARN completo) e o seu usuário
+da AWS (`AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`), que só pode
+`kms:GenerateDataKey` e `kms:Decrypt` nessa chave.
+
+- O contexto de criptografia é `app=kore`, `env=<APP_ENV>` e `purpose=<tabela>.<coluna>`.
+  Aparece no CloudTrail e não leva dado pessoal. Mudar `APP_ENV` ou o nome da coluna
+  impede de abrir o que já foi gravado.
+- Se o KMS não responder, a operação falha. Nada é gravado em claro, e a chave local
+  não é reserva: a API não sobe com as duas.
+- O que foi cifrado pela chave local (`v1.`) não é lido com o KMS (`v1-aws.`), nem o contrário.
+- A API e o worker decifram a `TAX_ID_HASH_KEY_ENCRYPTED` na subida: sem o KMS, não sobem.
+
+A `TAX_ID_HASH_KEY_ENCRYPTED` é gerada uma vez por ambiente, por quem administra a
+conta, sem a chave aberta passar pelo terminal. **Trocá-la invalida os hashes já gravados.**
+
+```bash
+aws kms generate-data-key-without-plaintext --key-id "$KMS_KEY_ARN" --key-spec AES_256 \
+  --encryption-context app=kore,env=homolog,purpose=tax-id-hash \
+  --query CiphertextBlob --output text
+```
 
 ## Worker e rotinas
 

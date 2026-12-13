@@ -37,6 +37,7 @@
     "openapi:check": "nest build && node --env-file=.env.example dist/cli/openapi-export/main --check"
   },
   "dependencies": {
+    "@aws-sdk/client-kms": "3.1166.0",
     "@aws-sdk/client-s3": "^3.1166.0",
     "@aws-sdk/s3-request-presigner": "^3.1166.0",
     "@nestjs/bullmq": "^11.0.5",

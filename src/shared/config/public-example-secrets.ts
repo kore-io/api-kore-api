@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
  */
 export const SECRET_ENV_KEYS = [
   'KMS_LOCAL_MASTER_KEY',
+  'AWS_SECRET_ACCESS_KEY',
   'IP_HASH_KEY',
   'PRODUCT_EVENT_KEY',
   'LOGIN_CODE_KEY',
