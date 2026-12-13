@@ -172,6 +172,27 @@ describe('Estados do Pix no GET billing (Publicar e pagar RN10 e RN13; decisão 
       expect(await inbox({ to: email, subject: SUBJECT })).toHaveLength(1);
   });
 
+  it('RN08 - o devolvido que depois aparece pago segue o estorno e o alerta, e sai da tela', async () => {
+    const { ana, weddingId } = await scenario();
+    const paymentId = await pix(ana.cookie, weddingId);
+    await emit(paymentId, 'pix-returned');
+    // Outra cobrança da mesma referência, recebida.
+    await emit(paymentId, 'confirm');
+
+    const payment = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    expect(['refund_requested', 'refunded']).toContain(payment.status);
+    expect(payment.paidAt).not.toBeNull();
+    expect(payment.appliedAt).toBeNull();
+    expect(await db.alert.count({ where: { type: 'orphan_payment', entityId: paymentId } })).toBe(
+      1,
+    );
+    expect(await billing(ana.cookie, weddingId)).toMatchObject({
+      status: 'draft',
+      pendingPayment: null,
+      returnedPix: null,
+    });
+  });
+
   it('516(2) - o site publicado de outro jeito não mostra o devolvido da publicação', async () => {
     const { ana, weddingId } = await scenario();
     await emit(await pix(ana.cookie, weddingId), 'pix-returned');

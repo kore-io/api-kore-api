@@ -118,6 +118,7 @@ export class PrismaBillingViewReader implements BillingViewReader {
         select: {
           id: true,
           kind: true,
+          status: true,
           periodEnd: true,
           amountCents: true,
           pixReturnedAt: true,
@@ -141,10 +142,12 @@ export class PrismaBillingViewReader implements BillingViewReader {
             underReview: pending.underReviewAt !== null,
           }
         : null,
-      // Some quando o casal cria outro pagamento, e na publicação também quando o
+      // Some quando o casal cria outro pagamento, quando ele aparece pago (RN08), e na publicação também quando o
       // site já foi publicado de outro jeito (a cortesia).
       returnedPix:
-        last?.pixReturnedAt && (last.kind === 'extension' || last.wedding.status === 'draft')
+        last?.pixReturnedAt &&
+        last.status === 'canceled' &&
+        (last.kind === 'extension' || last.wedding.status === 'draft')
           ? {
               paymentId: last.id,
               kind: last.kind,

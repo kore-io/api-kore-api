@@ -4,7 +4,9 @@
 ALTER TABLE "payments"
   ADD COLUMN "under_review_at" TIMESTAMPTZ(3),
   ADD COLUMN "pix_returned_at" TIMESTAMPTZ(3);
+-- Sem olhar o paid_at: o devolvido pode aparecer pago por outra cobrança da
+-- mesma referência, e segue o caminho do cancelado que foi pago (RN08).
 -- NOT VALID + VALIDATE dispensa a trava longa; as colunas nascem nulas.
 ALTER TABLE "payments" ADD CONSTRAINT "chk_payments_pix_returned"
-  CHECK ("pix_returned_at" IS NULL OR ("method" = 'pix' AND "paid_at" IS NULL)) NOT VALID;
+  CHECK ("pix_returned_at" IS NULL OR "method" = 'pix') NOT VALID;
 ALTER TABLE "payments" VALIDATE CONSTRAINT "chk_payments_pix_returned";
