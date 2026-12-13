@@ -157,6 +157,19 @@ describe('Extensão e data de saída do ar (Data de saída do ar RN04 e RN05; ba
     expect(await billing()).toEqual({ endDate: to, pending: null, status: 'paid' });
   });
 
+  it('RN13 de Convites - abrir a Cobrança conta como atividade do casamento, mesmo lendo num retrato só', async () => {
+    const { ana, weddingId } = await published();
+    const old = new Date(Date.now() - 2 * 86_400_000);
+    await db.wedding.update({ where: { id: weddingId }, data: { lastActivityAt: old } });
+    expectStatus(
+      await request(app.getHttpServer())
+        .get(`/v1/weddings/${weddingId}/billing`)
+        .set('Cookie', ana.cookie),
+      200,
+    );
+    expect((await wedding(weddingId)).lastActivityAt.getTime()).toBeGreaterThan(old.getTime());
+  });
+
   it('RN04 - adiar no pós-evento: a nova data e o paidThrough na confirmação, com o log e o aviso', async () => {
     const { ana, weddingId } = await published();
     const to = addMonths({ day: endDate, months: 3 });
