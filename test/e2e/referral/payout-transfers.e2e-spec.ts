@@ -16,6 +16,10 @@ import {
   PayoutReferrerBlockedError,
   PayoutStatusConflictError,
 } from '@/modules/billing/domain/payout.errors';
+import {
+  PAYMENT_GATEWAY,
+  type PaymentGateway,
+} from '@/modules/billing/application/ports/payment-gateway.port';
 import { LocalGatewayStore } from '@/modules/billing/infrastructure/backoffice/local-gateway/local-gateway.store';
 import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
@@ -525,5 +529,31 @@ describe('Repasse: o Pix de saída (Repasse RN05 e RN08; banco real)', () => {
         where: { type: 'payout_failed', entityId: person.payoutId, status: 'open' },
       }),
     ).toBe(1);
+  });
+
+  it('Casos de borda - o repasse pago durante a consulta da conciliação não ganha erro nem alerta', async () => {
+    const { payoutId } = await requested();
+    await db.payout.update({
+      where: { id: payoutId },
+      data: { status: 'processing', processingAt: new Date() },
+    });
+    // A consulta lê "não achei" e, antes de ela voltar, o webhook conclui o repasse.
+    const consult = jest
+      .spyOn(worker.get<PaymentGateway>(PAYMENT_GATEWAY), 'getPixTransfer')
+      .mockImplementation(async () => {
+        await db.payout.update({
+          where: { id: payoutId },
+          data: { status: 'paid', paidAt: new Date(), paidByUserId: await admin() },
+        });
+        return null;
+      });
+    try {
+      const tally = await worker.get(ReconcilePayouts).execute({ now: new Date(), payoutId });
+      expect(tally).toMatchObject({ pending: 0, unchanged: 1 });
+    } finally {
+      consult.mockRestore();
+    }
+    expect(await payout(payoutId)).toMatchObject({ status: 'paid', lastError: null });
+    expect(await db.alert.count({ where: { type: 'payout_failed', entityId: payoutId } })).toBe(0);
   });
 });
