@@ -15,7 +15,12 @@ import { localDate } from '@/shared/kernel/time/local-date';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { inbox, waitForInbox } from '../support/harness/mailpit';
-import { expectStatus, payForPublication, type PayArgs } from '../support/factories/payments';
+import {
+  devPaymentEvent,
+  expectStatus,
+  payForPublication,
+  type PayArgs,
+} from '../support/factories/payments';
 import { signedInUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
 
@@ -362,6 +367,40 @@ describe('Reconciliação e troca do pendente (Publicar e pagar RN07 e RN11; ban
       expect(
         await db.alert.count({ where: { type: 'webhook_failure', entityId: paymentId } }),
       ).toBe(1);
+    });
+
+    it('524(6) - a parcela que passa 5 dias da previsão sem entrar: um alerta, com o número dela', async () => {
+      const { ana, weddingId } = await scenario();
+      const created = expectStatus(
+        await pay({ cookie: ana.cookie, weddingId, installments: 3 }),
+        201,
+      );
+      const paymentId = created.body.paymentId as string;
+      expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200);
+      expectStatus(
+        await devPaymentEvent({
+          app,
+          paymentId,
+          event: 'installment-delayed',
+          body: { installment: 1 },
+        }),
+        200,
+      );
+      const DAY = 24 * 60 * MINUTE;
+      expect(await reconcile.settled({ now: later(36 * DAY), weddingId })).toMatchObject({
+        alerts: 0,
+      });
+      expect(await reconcile.settled({ now: later(38 * DAY), weddingId })).toMatchObject({
+        alerts: 1,
+      });
+      const alert = await db.alert.findFirstOrThrow({
+        where: { type: 'webhook_failure', entityId: paymentId, status: 'open' },
+      });
+      expect(alert.data).toEqual({
+        reason: 'installment_late',
+        paymentStatus: 'paid',
+        installments: [1],
+      });
     });
 
     it('515(1) e (2) - o pago entra até 180 dias, ou 32 por parcela a mais; depois, só no seu dia do mês', async () => {

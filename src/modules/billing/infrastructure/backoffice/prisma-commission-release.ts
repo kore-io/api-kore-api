@@ -23,7 +23,7 @@ export class PrismaCommissionRelease implements CommissionRelease {
         UPDATE commissions c
         SET status = 'available', updated_at = ${now}
         FROM referrers r
-        WHERE r.id = c.referrer_id AND c.status = 'pending'
+        WHERE r.id = c.referrer_id AND c.status = 'pending' AND c.received_at IS NOT NULL
           AND (c.available_at AT TIME ZONE 'America/Sao_Paulo')::date
               <= (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date
           ${only}

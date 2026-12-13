@@ -10,7 +10,13 @@ import {
   type WebhookVerification,
 } from '@/modules/billing/application/ports/payment-gateway.port';
 import { sameSecret } from '../same-secret';
-import type { LocalChargeRow, LocalGatewayStore, LocalTransferRow } from './local-gateway.store';
+import type { PaymentInstallment } from '@/modules/billing/domain/payments/payment-installments';
+import type {
+  LocalChargeRow,
+  LocalGatewayStore,
+  LocalInstallmentRow,
+  LocalTransferRow,
+} from './local-gateway.store';
 
 /** O cabeçalho do segredo no webhook local. */
 export const LOCAL_WEBHOOK_TOKEN_HEADER = 'x-local-gateway-token';
@@ -127,7 +133,7 @@ export class LocalPaymentGateway implements PaymentGateway {
   async getCharge({ externalReference }: { externalReference: string }) {
     await this.call(externalReference);
     const charge = await this.store.chargeByReference({ externalReference });
-    return charge ? this.toCharge(charge) : null;
+    return charge ? (await this.toCharges([charge]))[0] : null;
   }
 
   async getPixCode({ gatewayPaymentId }: { gatewayPaymentId: string }) {
@@ -145,7 +151,7 @@ export class LocalPaymentGateway implements PaymentGateway {
 
   async listCharges({ from, to }: { from: Date; to: Date }): Promise<GatewayCharge[]> {
     await this.call();
-    return (await this.store.chargesCreatedBetween({ from, to })).map((row) => this.toCharge(row));
+    return this.toCharges(await this.store.chargesCreatedBetween({ from, to }));
   }
 
   async sendPixTransfer(input: {
@@ -230,7 +236,21 @@ export class LocalPaymentGateway implements PaymentGateway {
     };
   }
 
-  private toCharge(row: LocalChargeRow): GatewayCharge {
+  private async toCharges(rows: LocalChargeRow[]): Promise<GatewayCharge[]> {
+    const marks = await this.store.installmentsOf({ chargeIds: rows.map(({ id }) => id) });
+    return rows.map((row) =>
+      this.toCharge(
+        row,
+        localInstallments({
+          row,
+          marks: marks.filter(({ charge_id }) => charge_id === row.id),
+          now: new Date(),
+        }),
+      ),
+    );
+  }
+
+  private toCharge(row: LocalChargeRow, installments: PaymentInstallment[]): GatewayCharge {
     return {
       gatewayPaymentId: row.id,
       externalReference: row.external_reference,
@@ -241,6 +261,7 @@ export class LocalPaymentGateway implements PaymentGateway {
       cardLast4: row.card_last4,
       failureReason: row.failure_reason,
       disputeDeadline: row.dispute_deadline?.toISOString().slice(0, 10) ?? null,
+      installments,
     };
   }
 
@@ -252,6 +273,38 @@ export class LocalPaymentGateway implements PaymentGateway {
       failureReason: row.failure_reason,
     };
   }
+}
+
+/** Cada parcela do cartão cai 32 dias depois da anterior, como no Asaas. */
+export const LOCAL_INSTALLMENT_DAYS = 32;
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * As parcelas do cartão confirmado (decisão 524(9)): cada uma entra sozinha na data prevista,
+ * salvo a que a rota dev adiantou ou atrasou. Cobrança estornada não recebe mais nada.
+ */
+export function localInstallments({
+  row,
+  marks,
+  now,
+}: {
+  row: Pick<
+    LocalChargeRow,
+    'method' | 'status' | 'installments' | 'charged_cents' | 'confirmed_at' | 'updated_at'
+  >;
+  marks: Pick<LocalInstallmentRow, 'number' | 'received_at'>[];
+  now: Date;
+}): PaymentInstallment[] {
+  if (row.method !== 'card' || row.charged_cents === null) return [];
+  const confirmedAt = row.confirmed_at ?? row.updated_at;
+  const entersAlone = ['confirmed', 'refund_failed', 'disputed'].includes(row.status);
+  return Array.from({ length: row.installments }, (_, index) => {
+    const number = index + 1;
+    const expectedAt = new Date(confirmedAt.getTime() + number * LOCAL_INSTALLMENT_DAYS * DAY_MS);
+    const mark = marks.find((candidate) => candidate.number === number);
+    const alone = !mark && entersAlone && expectedAt <= now ? expectedAt : null;
+    return { number, expectedAt, receivedAt: mark?.received_at ?? alone };
+  });
 }
 
 function stringOrNull(value: unknown): string | null {

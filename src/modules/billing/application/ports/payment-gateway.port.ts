@@ -1,3 +1,5 @@
+import type { PaymentInstallment } from '@/modules/billing/domain/payments/payment-installments';
+
 /**
  * Porta do gateway de pagamento (Publicar e pagar RN14; revisão técnica
  * B2-15). Os tipos são fixos e do Kore: cada adaptador traduz o gateway para
@@ -42,6 +44,12 @@ export interface GatewayCharge {
   failureReason: string | null;
   /** O prazo da defesa na contestação, AAAA-MM-DD (Pagamentos e arrependimento RN06). */
   disputeDeadline: string | null;
+  /**
+   * As parcelas do cartão confirmado, com a previsão e a entrada na conta do Kore. A entrada é
+   * a liquidação da parcela, nunca a antecipação (decisão 524(7)). Vazia no Pix e quando o
+   * adaptador não sabe.
+   */
+  installments: PaymentInstallment[];
 }
 
 /** O que o cartão pede depois da cobrança (B2-16): nada, ou o checkout hospedado. */

@@ -6,6 +6,7 @@ import {
   BLOCKABLE_PAYOUT_STATUSES,
   newCommission,
 } from '@/modules/billing/domain/payouts/commission';
+import type { PaymentInstallment } from '@/modules/billing/domain/payments/payment-installments';
 import type {
   BillingRecipient,
   LedgerLogEntry,
@@ -68,6 +69,7 @@ export class PrismaPaymentLedger implements PaymentLedger {
         amountCents: true,
         periodStart: true,
         periodEnd: true,
+        paidAt: true,
         appliedAt: true,
         createdByUserId: true,
         gatewayPaymentId: true,
@@ -142,6 +144,27 @@ export class PrismaPaymentLedger implements PaymentLedger {
         failureReason: null,
       },
     });
+  }
+
+  async recordInstallments({
+    paymentId,
+    installments,
+    now,
+  }: {
+    paymentId: string;
+    installments: PaymentInstallment[];
+    now: Date;
+  }): Promise<void> {
+    for (const { number, expectedAt, receivedAt } of installments)
+      await this.db().$executeRaw`
+        INSERT INTO payment_installments AS i
+          (payment_id, installment_number, created_at, updated_at, expected_at, received_at)
+        VALUES (${paymentId}::uuid, ${number}, ${now}, ${now}, ${expectedAt}, ${receivedAt})
+        ON CONFLICT (payment_id, installment_number) DO UPDATE
+        SET expected_at = EXCLUDED.expected_at, received_at = EXCLUDED.received_at,
+            updated_at = EXCLUDED.updated_at
+        WHERE i.received_at IS NULL
+          AND (EXCLUDED.received_at IS NOT NULL OR i.expected_at <> EXCLUDED.expected_at)`;
   }
 
   async markApplied({ paymentId, now }: { paymentId: string; now: Date }): Promise<void> {

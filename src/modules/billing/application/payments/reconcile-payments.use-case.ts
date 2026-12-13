@@ -23,6 +23,7 @@ import {
   RECONCILIATION_PROGRESS,
   type ReconciliationProgress,
 } from '@/modules/billing/application/ports/reconciliation-progress.port';
+import { lateInstallments } from '@/modules/billing/domain/payments/payment-installments';
 import {
   previousDay,
   reconciliationMonthDays,
@@ -297,7 +298,17 @@ export class ReconcilePayments {
           gatewayStatus: charge.status,
           refundRequestedAt: payment.refundRequestedAt?.toISOString() ?? null,
         });
-      } else if (payment.status === 'paid') await this.overcharged({ tally, payment, charge });
+      } else if (payment.status === 'paid') {
+        await this.overcharged({ tally, payment, charge });
+        // Decisão 524(6): a parcela que passa 5 dias da previsão sem entrar.
+        const late = lateInstallments({ installments: charge.installments, now });
+        if (late.length > 0)
+          await this.alert(tally, payment, {
+            reason: 'installment_late',
+            paymentStatus: payment.status,
+            installments: late,
+          });
+      }
     });
   }
 

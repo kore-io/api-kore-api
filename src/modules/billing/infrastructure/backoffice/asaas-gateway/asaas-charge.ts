@@ -109,6 +109,8 @@ export function toGatewayCharge(payments: AsaasPayment[]): GatewayCharge | null 
       cardLast4: null,
       failureReason: null,
       disputeDeadline: null,
+      // O cartão pelo Asaas espera o sandbox (decisão 511).
+      installments: [],
     };
   }
   return null;

@@ -5,6 +5,7 @@ import {
   PRODUCT_EVENT_RECORDER,
   type ProductEventRecorder,
 } from '@/modules/product-events/application/ports/product-event-recorder.port';
+import { installmentsToRecord } from '@/modules/billing/domain/payments/payment-installments';
 import { decideConfirmation } from '@/modules/billing/domain/payments/payment-confirmation';
 import {
   BILLING_MAILER,
@@ -123,6 +124,13 @@ export class SyncPaymentWithGateway {
       const locked = await this.ledger.lock({ paymentId });
       if (!locked) return 'no_payment';
       const { wedding, payment } = locked;
+      // Antes de toda saída: a parcela entra com o pagamento em qualquer estado, e a comissão
+      // pode ainda não existir (decisão 524(1)).
+      await this.ledger.recordInstallments({
+        paymentId,
+        installments: installmentsToRecord({ payment, charge, now }),
+        now,
+      });
 
       switch (charge.status) {
         case 'pending':
