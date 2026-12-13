@@ -16,6 +16,11 @@ import {
   PayoutReferrerBlockedError,
   PayoutStatusConflictError,
 } from '@/modules/billing/domain/payout.errors';
+import {
+  GatewayUnavailableError,
+  PAYMENT_GATEWAY,
+  type PaymentGateway,
+} from '@/modules/billing/application/ports/payment-gateway.port';
 import { LocalGatewayStore } from '@/modules/billing/infrastructure/backoffice/local-gateway/local-gateway.store';
 import { FIELD_CIPHER, type FieldCipher } from '@/shared/crypto/application/field-cipher.port';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
@@ -329,6 +334,107 @@ describe('Repasse: o Pix de saída (Repasse RN05 e RN08; banco real)', () => {
     ).toBe('pending');
   });
 
+  /** Juliana com o repasse em processamento e o job ainda por rodar. */
+  async function processing() {
+    const person = await requested();
+    const { externalRef } = await payout(person.payoutId);
+    await db.payout.update({
+      where: { id: person.payoutId },
+      data: { status: 'processing', processingAt: new Date() },
+    });
+    return { ...person, externalRef };
+  }
+  const openAlerts = (payoutId: string) =>
+    db.alert.findMany({
+      where: { type: 'payout_failed', entityId: payoutId, status: 'open' },
+      select: { data: true },
+    });
+  const transferOf = (externalReference: string) =>
+    app.get(LocalGatewayStore).transferByReference({ externalReference });
+  const kmsDown = () => {
+    const error = Object.assign(new Error('KMS fora'), { name: 'KeyManagementError' });
+    return jest.spyOn(worker.get<FieldCipher>(FIELD_CIPHER), 'decrypt').mockRejectedValue(error);
+  };
+
+  it('RN05 (B7-2) - com o KMS fora: nenhum Pix sai, fica em processamento com o alerta; o Tentar de novo manda um só', async () => {
+    const { payoutId, externalRef } = await processing();
+    const send = jest.spyOn(worker.get<PaymentGateway>(PAYMENT_GATEWAY), 'sendPixTransfer');
+    const kms = kmsDown();
+    try {
+      expect(await worker.get(SendPayoutTransfer).execute({ payoutId, now: new Date() })).toBe(
+        'pending',
+      );
+      expect(send).not.toHaveBeenCalled();
+      expect(await transferOf(externalRef)).toBeNull();
+      expect(await payout(payoutId)).toMatchObject({
+        status: 'processing',
+        lastError: 'pix_key_unavailable',
+      });
+      expect(await openAlerts(payoutId)).toEqual([{ data: { reason: 'pix_key_unavailable' } }]);
+
+      kms.mockRestore();
+      await worker
+        .get(RetryPayout)
+        .execute({ payoutId, adminUserId: await admin(), now: new Date() });
+      await until(
+        () => transferOf(externalRef),
+        (value) => value !== null,
+      );
+      await worker.get(SendPayoutTransfer).execute({ payoutId, now: new Date() });
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      kms.mockRestore();
+      send.mockRestore();
+    }
+  });
+
+  it('RN05 - com o KMS fora e o Pix já no gateway: aplica a consulta, sem decifrar nem alertar', async () => {
+    const { payoutId, externalRef } = await processing();
+    const gateway = worker.get<PaymentGateway>(PAYMENT_GATEWAY);
+    const consult = jest.spyOn(gateway, 'getPixTransfer').mockResolvedValue({
+      externalReference: externalRef,
+      gatewayTransferId: randomUUID(),
+      status: 'paid',
+      failureReason: null,
+    });
+    const kms = kmsDown();
+    try {
+      expect(await worker.get(SendPayoutTransfer).execute({ payoutId, now: new Date() })).toBe(
+        'paid',
+      );
+      expect(kms).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          context: { table: 'referrer_pix_keys', column: 'key_encrypted' },
+        }),
+      );
+      expect(await openAlerts(payoutId)).toEqual([]);
+    } finally {
+      kms.mockRestore();
+      consult.mockRestore();
+    }
+  });
+
+  it('RN05 - o repasse concluído enquanto o envio esperava não ganha erro nem alerta', async () => {
+    const { payoutId } = await processing();
+    const gateway = worker.get<PaymentGateway>(PAYMENT_GATEWAY);
+    const send = jest.spyOn(gateway, 'sendPixTransfer').mockImplementation(async () => {
+      await db.payout.update({
+        where: { id: payoutId },
+        data: { status: 'paid', paidAt: new Date(), paidByUserId: await admin() },
+      });
+      throw new GatewayUnavailableError();
+    });
+    try {
+      expect(await worker.get(SendPayoutTransfer).execute({ payoutId, now: new Date() })).toBe(
+        'unchanged',
+      );
+      expect(await payout(payoutId)).toMatchObject({ status: 'paid', lastError: null });
+      expect(await openAlerts(payoutId)).toEqual([]);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
   it('Comissões RN05 (B6-4) - estornada durante o Pix que falha: a comissão vira estornada e o repasse fica retido, sem ajuste', async () => {
     const person = await requested();
     await worker.get(PayPayout).execute({
@@ -525,5 +631,31 @@ describe('Repasse: o Pix de saída (Repasse RN05 e RN08; banco real)', () => {
         where: { type: 'payout_failed', entityId: person.payoutId, status: 'open' },
       }),
     ).toBe(1);
+  });
+
+  it('Casos de borda - o repasse pago durante a consulta da conciliação não ganha erro nem alerta', async () => {
+    const { payoutId } = await requested();
+    await db.payout.update({
+      where: { id: payoutId },
+      data: { status: 'processing', processingAt: new Date() },
+    });
+    // A consulta lê "não achei" e, antes de ela voltar, o webhook conclui o repasse.
+    const consult = jest
+      .spyOn(worker.get<PaymentGateway>(PAYMENT_GATEWAY), 'getPixTransfer')
+      .mockImplementation(async () => {
+        await db.payout.update({
+          where: { id: payoutId },
+          data: { status: 'paid', paidAt: new Date(), paidByUserId: await admin() },
+        });
+        return null;
+      });
+    try {
+      const tally = await worker.get(ReconcilePayouts).execute({ now: new Date(), payoutId });
+      expect(tally).toMatchObject({ pending: 0, unchanged: 1 });
+    } finally {
+      consult.mockRestore();
+    }
+    expect(await payout(payoutId)).toMatchObject({ status: 'paid', lastError: null });
+    expect(await db.alert.count({ where: { type: 'payout_failed', entityId: payoutId } })).toBe(0);
   });
 });

@@ -5,6 +5,7 @@ export interface DataExportContent {
     name: string | null;
     createdAt: Date;
     lastLoginAt: Date | null;
+    lastEmailLoginAt: Date | null;
     emailIssue: 'bounce' | 'complaint' | null;
     emailIssueAt: Date | null;
     termsVersion: string | null;

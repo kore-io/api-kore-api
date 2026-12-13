@@ -333,15 +333,20 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
       const { ana } = await soleOwnerWedding();
       await db.user.update({
         where: { id: ana.userId },
-        data: { avatarKey: 'avatars/ana.png', emailIssue: 'bounce', emailIssueAt: new Date() },
+        data: {
+          avatarKey: 'avatars/ana.png',
+          emailIssue: 'bounce',
+          emailIssueAt: new Date(),
+          lastEmailLoginAt: new Date(),
+        },
       });
       await ask(ana.cookie, ana.email).expect(200);
       await due(ana.userId);
       await job();
 
       const after = await user(ana.userId);
-      // A marca do e-mail sai com ele (decisão 509(6)).
-      expect(after).toMatchObject({ emailIssue: null, emailIssueAt: null });
+      // A marca e a prova do e-mail saem com ele (decisão 509(6)).
+      expect(after).toMatchObject({ emailIssue: null, emailIssueAt: null, lastEmailLoginAt: null });
       expect(after).toMatchObject({ status: 'deleted', email: null, name: null, avatarKey: null });
       expect((await requestOf(ana.userId)).status).toBe('completed');
       expect((await requestOf(ana.userId)).completedAt).not.toBeNull();
