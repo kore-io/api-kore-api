@@ -122,7 +122,7 @@ export class CreatePayment {
     @Inject(APPLICATION_LOG_WRITER) private readonly log: ApplicationLogWriter,
     private readonly cancelPending: CancelPendingPayment,
     @Inject(PAYMENT_LEDGER)
-    private readonly ledger: Pick<PaymentLedger, 'openAlert' | 'recordPixCode'>,
+    private readonly ledger: Pick<PaymentLedger, 'openAlert' | 'recordPixCode' | 'log'>,
     private readonly backoffice: BackofficeTransaction,
   ) {}
 
@@ -248,7 +248,10 @@ export class CreatePayment {
     });
   }
 
-  /** O gateway recusou o pedido: o casal recebe 503, e o Admin, o alerta. */
+  /**
+   * O gateway recusou o pedido: o casal recebe 503, e o Admin, o alerta. Os
+   * códigos da recusa vão no Log, não no alerta (decisão 516(5)).
+   */
   private async refusedAlert({
     input,
     paymentId,
@@ -260,15 +263,24 @@ export class CreatePayment {
   }): Promise<void> {
     logger.error(`O gateway recusou a cobrança ${paymentId}: ${codes.join(', ') || 'sem código'}.`);
     try {
-      await this.backoffice.run(() =>
-        this.ledger.openAlert({
+      await this.backoffice.run(async () => {
+        await this.ledger.openAlert({
           type: 'webhook_failure',
           weddingId: input.weddingId,
           entityType: 'payment',
           entityId: paymentId,
-          data: { reason: 'charge_refused', paymentStatus: 'pending', codes },
-        }),
-      );
+          data: { reason: 'charge_refused', paymentStatus: 'pending' },
+        });
+        await this.ledger.log({
+          entry: {
+            action: 'payment.charge_refused',
+            weddingId: input.weddingId,
+            entityType: 'payment',
+            entityId: paymentId,
+            data: { codes },
+          },
+        });
+      });
     } catch (error) {
       logger.error(`O alerta da recusa não foi gravado (${(error as Error).name}).`);
     }

@@ -386,7 +386,7 @@ describe('Reconciliação e troca do pendente (Publicar e pagar RN07 e RN11; ban
           },
         });
 
-      await paid(179, 1);
+      await paid(180, 1);
       expect(await included()).toBe(1);
       await paid(181, 1);
       expect(await included()).toBe(0);

@@ -3,7 +3,6 @@ import { BackofficeTransaction } from '@/shared/database/backoffice-transaction'
 import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import {
   type GatewayCharge,
-  GatewayRateLimitedError,
   PAYMENT_GATEWAY,
   type PaymentGateway,
 } from '@/modules/billing/application/ports/payment-gateway.port';
@@ -28,6 +27,7 @@ import {
   previousDay,
   reconciliationMonthDays,
 } from '@/modules/billing/domain/payments/reconciliation-days';
+import { countGatewayFailure, type GatewayRound } from '../gateway-outage';
 import { type SyncResult, SyncPaymentWithGateway } from './sync-payment.use-case';
 
 const logger = new Logger('PaymentReconciliation');
@@ -48,13 +48,11 @@ const BATCH = 200;
 export const REFUND_STALE_AFTER_MS = 7 * 24 * 60 * 60_000;
 
 /** O que uma rodada fez, para o log do job. */
-export interface ReconciliationTally {
+export interface ReconciliationTally extends GatewayRound {
   checked: number;
   changed: number;
   alerts: number;
   errors: number;
-  /** A cota do gateway acabou no meio: a rodada parou (decisão 515(3)). */
-  stopped?: boolean;
 }
 
 /** Os resultados que a reconciliação não resolve num pagamento já pago (RN11). */
@@ -82,7 +80,8 @@ const UNRESOLVED: SyncResult[] = ['unchanged', 'not_handled', 'no_payment'];
  *   gateway do que o gravado vira `gateway_amount_mismatch` (RN09).
  * - `webhooks` (a cada 10 minutos): a fila de webhooks parada vira alerta.
  *
- * A cota do gateway para a rodada e abre um alerta (decisão 515(3)). A diária
+ * A cota do gateway, ou cinco consultas seguidas sem resposta, param a rodada e
+ * abrem um alerta (decisão 515(3)). A diária
  * seguinte continua de onde parou, dá a volta e inclui os dias que faltaram.
  */
 @Injectable()
@@ -162,16 +161,25 @@ export class ReconcilePayments {
 
   /**
    * A rodada diária: a lista do gateway, de poucas chamadas, e depois os pagos,
-   * uma chamada cada.
+   * uma chamada cada. Com a rodada já parada nos repasses, não chama o gateway: só
+   * guarda que o dia faltou e alerta.
    */
-  async daily({ now }: { now: Date }): Promise<ReconciliationTally> {
+  async daily({
+    now,
+    gatewayStopped = false,
+  }: {
+    now: Date;
+    gatewayStopped?: boolean;
+  }): Promise<ReconciliationTally> {
     const today = localDate({ at: now, timezone: DEFAULT_TIMEZONE });
     const state = await this.progress.load();
     const completedDay = state?.completedDay ?? previousDay(today);
     const tally = emptyTally();
-    await this.guarded(tally, 'lista', async () => {
-      add(tally, await this.gatewayList({ now }));
-    });
+    if (gatewayStopped) tally.stopped = true;
+    else
+      await this.guarded(tally, 'lista', async () => {
+        add(tally, await this.gatewayList({ now }));
+      });
 
     let afterId = state?.afterId ?? null;
     if (!tally.stopped) {
@@ -179,6 +187,7 @@ export class ReconcilePayments {
         now,
         afterId,
         monthDays: reconciliationMonthDays({ completedDay, today }),
+        unanswered: tally.unanswered,
       });
       add(tally, settled);
       afterId = settled.afterId;
@@ -192,22 +201,27 @@ export class ReconcilePayments {
 
   /**
    * Os `paid`, `refund_requested` e `disputed`: o gateway ainda diz o mesmo?
-   * Começa depois de `afterId` e dá a volta até ele; devolve o último conferido.
+   * Começa depois de `afterId` e dá a volta até ele; devolve o último conferido
+   * antes das falhas que pararam a rodada, para elas voltarem primeiro.
    */
   async settled({
     now,
     weddingId,
     afterId: start = null,
     monthDays = [],
+    unanswered,
   }: {
     now: Date;
     weddingId?: string;
     afterId?: string | null;
     /** Os dias do mês cujos pagos antigos entram (decisão 515(2)). */
     monthDays?: number[];
+    /** As falhas seguidas com que a rodada chega aqui. */
+    unanswered?: number;
   }): Promise<ReconciliationTally & { afterId: string | null }> {
-    const tally = emptyTally();
+    const tally: ReconciliationTally = { ...emptyTally(), unanswered };
     let last = start;
+    let beforeFailures = start;
     const stretches = start
       ? [
           { afterId: start, untilId: null },
@@ -227,8 +241,9 @@ export class ReconcilePayments {
         });
         for (const payment of page) {
           await this.reconcileSettled({ tally, payment, now });
-          if (tally.stopped) return { ...tally, afterId: last };
+          if (tally.stopped) return { ...tally, afterId: beforeFailures };
           last = payment.id;
+          if (!tally.unanswered) beforeFailures = last;
         }
         if (page.length < BATCH) break;
         afterId = page[page.length - 1].id;
@@ -427,7 +442,7 @@ export class ReconcilePayments {
     if (recorded) tally.changed++;
   }
 
-  /** A rodada não terminou por falta de cota: um alerta aberto por vez (515(3)). */
+  /** A rodada não terminou, sem cota ou sem resposta: um alerta aberto por vez (515(3)). */
   private async stoppedAlert({
     round,
     tally,
@@ -435,7 +450,9 @@ export class ReconcilePayments {
     round: 'pending' | 'daily';
     tally: ReconciliationTally;
   }): Promise<void> {
-    logger.error(`A cota do gateway acabou: rodada parada com ${tally.checked} conferidos.`);
+    logger.error(
+      `Gateway sem cota ou sem resposta: rodada parada com ${tally.checked} conferidos.`,
+    );
     await this.transaction.run(() =>
       this.ledger.openAlert({
         type: 'webhook_failure',
@@ -490,9 +507,10 @@ export class ReconcilePayments {
   ): Promise<void> {
     try {
       await work();
+      tally.unanswered = undefined;
     } catch (error) {
       tally.errors++;
-      if (error instanceof GatewayRateLimitedError) tally.stopped = true;
+      countGatewayFailure({ round: tally, error });
       // O nome e o começo da mensagem (sem dado pessoal: ids e códigos do banco).
       const { name, message } = error as Error;
       logger.warn(`Reconciliação de ${id} falhou: ${name}: ${String(message).slice(0, 300)}`);
@@ -509,6 +527,7 @@ function add(total: ReconciliationTally, part: ReconciliationTally): void {
   total.changed += part.changed;
   total.alerts += part.alerts;
   total.errors += part.errors;
+  total.unanswered = part.unanswered;
   if (part.stopped) total.stopped = true;
 }
 

@@ -41,8 +41,11 @@ export class PrismaPayoutLedger implements PayoutLedger {
         external_ref: string;
         key_type: PixKeyType;
         key_encrypted: string;
+        last_error: string | null;
+        transfer_accepted_at: Date | null;
       }[]
-    >`SELECT p.status::text AS status, p.is_closing, p.amount_cents, p.external_ref,
+    >`SELECT p.status::text AS status, p.is_closing, p.amount_cents, p.external_ref, p.last_error,
+             p.transfer_accepted_at,
              k.key_type::text AS key_type, k.key_encrypted
       FROM payouts p JOIN referrer_pix_keys k ON k.id = p.pix_key_id
       WHERE p.id = ${payoutId}::uuid FOR UPDATE OF p`;
@@ -69,6 +72,8 @@ export class PrismaPayoutLedger implements PayoutLedger {
       itemsCents: items.cents,
       heldCommissions: items.held,
       pixKey: { type: payout.key_type, encrypted: payout.key_encrypted },
+      lastError: payout.last_error,
+      transferAcceptedAt: payout.transfer_accepted_at,
     };
   }
 
@@ -85,7 +90,13 @@ export class PrismaPayoutLedger implements PayoutLedger {
   }): Promise<void> {
     const payout = await this.db().payout.update({
       where: { id: payoutId },
-      data: { status: 'processing', processingAt: now, paidByUserId, lastError: null },
+      data: {
+        status: 'processing',
+        processingAt: now,
+        paidByUserId,
+        lastError: null,
+        transferAcceptedAt: null,
+      },
       select: { amountCents: true, referrerId: true },
     });
     await this.db().applicationLog.create({
@@ -160,7 +171,13 @@ export class PrismaPayoutLedger implements PayoutLedger {
   }): Promise<void> {
     await this.db().payout.update({
       where: { id: payoutId },
-      data: { status: 'requested', processingAt: null, paidByUserId: null, lastError: reason },
+      data: {
+        status: 'requested',
+        processingAt: null,
+        paidByUserId: null,
+        lastError: reason,
+        transferAcceptedAt: null,
+      },
     });
     // B6-4: com o Pix falho, a comissão estornada durante ele vira reversed;
     // o trigger payout_follows_commission retém o repasse (RN06 (a)).
@@ -269,12 +286,45 @@ export class PrismaPayoutLedger implements PayoutLedger {
     await this.db().payout.update({ where: { id: payoutId }, data: { lastError: error } });
   }
 
+  async markAccepted({
+    payoutId,
+    acceptedAt,
+  }: {
+    payoutId: string;
+    acceptedAt: Date;
+  }): Promise<void> {
+    await this.db().payout.update({
+      where: { id: payoutId },
+      data: { transferAcceptedAt: acceptedAt, lastError: null },
+    });
+  }
+
+  async resolveFailedAlert({ payoutId, now }: { payoutId: string; now: Date }): Promise<void> {
+    const resolved = await this.db().$queryRaw<{ id: string }[]>`
+      UPDATE alerts SET status = 'resolved', resolved_at = ${now}
+      WHERE type = 'payout_failed' AND entity_type = 'payout' AND entity_id = ${payoutId}
+        AND status = 'open'
+      RETURNING id::text`;
+    if (resolved.length === 0) return;
+    await this.db().applicationLog.createMany({
+      data: resolved.map(({ id }) => ({
+        createdAt: now,
+        action: 'alert.resolved',
+        actorKind: 'system' as const,
+        entityType: 'alert',
+        entityId: id,
+        data: { type: 'payout_failed', payoutId },
+      })),
+    });
+  }
+
   async openFailedAlert({ payoutId, reason }: { payoutId: string; reason: string }): Promise<void> {
     await this.db().$executeRaw`
       INSERT INTO alerts (id, type, entity_type, entity_id, data)
       VALUES (${uuidV7()}::uuid, 'payout_failed', 'payout', ${payoutId},
               ${JSON.stringify({ reason })}::jsonb)
-      ON CONFLICT (type, entity_type, entity_id) WHERE status = 'open' DO NOTHING`;
+      ON CONFLICT (type, entity_type, entity_id) WHERE status = 'open'
+      DO UPDATE SET data = EXCLUDED.data`;
   }
 
   async hasOpenFailedAlert({ payoutId }: { payoutId: string }): Promise<boolean> {

@@ -1667,31 +1667,33 @@ enum PayoutHoldReason {
 // Repasse ao indicador (Repasse RN04 a RN07): um aberto por indicador. O
 // kore_app só lê; o pedido grava por função SECURITY DEFINER.
 model Payout {
-  id                String            @id @default(uuid(7)) @db.Uuid
-  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
-  referrerId        String            @map("referrer_id") @db.Uuid
-  amountCents       Int               @map("amount_cents")
-  status            PayoutStatus      @default(requested)
-  holdReason        PayoutHoldReason? @map("hold_reason")
-  pixKeyId          String            @map("pix_key_id") @db.Uuid
-  pixKeyMasked      String            @map("pix_key_masked")
+  id                 String            @id @default(uuid(7)) @db.Uuid
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  referrerId         String            @map("referrer_id") @db.Uuid
+  amountCents        Int               @map("amount_cents")
+  status             PayoutStatus      @default(requested)
+  holdReason         PayoutHoldReason? @map("hold_reason")
+  pixKeyId           String            @map("pix_key_id") @db.Uuid
+  pixKeyMasked       String            @map("pix_key_masked")
   // Referência única do Pix de saída (idempotente; decisão 230, risco 5).
-  externalRef       String            @unique(map: "uq_payouts_external_ref") @map("external_ref")
-  gatewayTransferId String?           @map("gateway_transfer_id")
+  externalRef        String            @unique(map: "uq_payouts_external_ref") @map("external_ref")
+  gatewayTransferId  String?           @map("gateway_transfer_id")
   /// Retido pelo Cancelar da troca do e-mail: não volta sozinho (Conta RN03).
-  manualHold        Boolean           @default(false) @map("manual_hold")
+  manualHold         Boolean           @default(false) @map("manual_hold")
   /// O repasse de encerramento da conta excluída: sem o mínimo e sem os 30 dias (Conta RN15).
-  isClosing         Boolean           @default(false) @map("is_closing")
-  idempotencyKey    String            @map("idempotency_key") @db.Uuid
-  requestedAt       DateTime          @map("requested_at") @db.Timestamptz(3)
-  processingAt      DateTime?         @map("processing_at") @db.Timestamptz(3)
-  lastError         String?           @map("last_error")
-  paidAt            DateTime?         @map("paid_at") @db.Timestamptz(3)
-  paidByUserId      String?           @map("paid_by_user_id") @db.Uuid
-  receiptKey        String?           @map("receipt_key")
-  rejectedAt        DateTime?         @map("rejected_at") @db.Timestamptz(3)
-  rejectReason      String?           @map("reject_reason")
+  isClosing          Boolean           @default(false) @map("is_closing")
+  idempotencyKey     String            @map("idempotency_key") @db.Uuid
+  requestedAt        DateTime          @map("requested_at") @db.Timestamptz(3)
+  processingAt       DateTime?         @map("processing_at") @db.Timestamptz(3)
+  lastError          String?           @map("last_error")
+  // Quando o gateway aceitou o Pix deste processamento (decisão 517(2)).
+  transferAcceptedAt DateTime?         @map("transfer_accepted_at") @db.Timestamptz(3)
+  paidAt             DateTime?         @map("paid_at") @db.Timestamptz(3)
+  paidByUserId       String?           @map("paid_by_user_id") @db.Uuid
+  receiptKey         String?           @map("receipt_key")
+  rejectedAt         DateTime?         @map("rejected_at") @db.Timestamptz(3)
+  rejectReason       String?           @map("reject_reason")
 
   referrer    Referrer               @relation(fields: [referrerId], references: [id])
   pixKey      ReferrerPixKey         @relation(fields: [pixKeyId], references: [id])

@@ -15,6 +15,12 @@ import {
   PayoutStatusConflictError,
 } from '@/modules/billing/domain/payout.errors';
 import { canRetryPayout } from '@/modules/billing/domain/payouts/payout-release';
+import { countGatewayFailure, type GatewayRound } from '../gateway-outage';
+import {
+  acceptedTooLongAgo,
+  type PayoutStuckReason,
+  prevailingStuckReason,
+} from '@/modules/billing/domain/payouts/payout-failure-reason';
 import {
   closingPayoutPaidEmail,
   payoutPaidEmail,
@@ -40,11 +46,63 @@ const PIX_KEY_CONTEXT = { table: 'referrer_pix_keys', column: 'key_encrypted' };
 
 export type PayoutSyncResult = 'paid' | 'failed' | 'pending' | 'unchanged' | 'not_found';
 
+/** Os repasses por resultado; `stopped` quando o gateway parou a rodada (515(3)). */
+export type PayoutReconciliationTally = Record<PayoutSyncResult, number> & GatewayRound;
+
+/**
+ * O repasse sem resultado: fica em processamento, com o erro e o alerta, pelo
+ * motivo de maior risco deste processamento (decisão 516(4)). Só o repasse ainda
+ * em processamento: o webhook pode tê-lo concluído nesse meio-tempo.
+ */
+function recordStuck({
+  transaction,
+  ledger,
+  payoutId,
+  reason: next,
+  now,
+}: {
+  transaction: BackofficeTransaction;
+  ledger: PayoutLedger;
+  payoutId: string;
+  reason: PayoutStuckReason;
+  now: Date;
+}): Promise<PayoutSyncResult> {
+  return transaction.run(async () => {
+    const payout = await ledger.lock({ payoutId });
+    if (payout?.status !== 'processing') return 'unchanged';
+    await markStuckWithAlert({ ledger, payout, next, now });
+    return 'pending';
+  });
+}
+
+/** Com a linha travada: o erro no repasse e o alerta, pelo motivo que prevalece. */
+async function markStuckWithAlert({
+  ledger,
+  payout,
+  next,
+  now,
+}: {
+  ledger: PayoutLedger;
+  payout: LockedPayout;
+  next: PayoutStuckReason;
+  now: Date;
+}): Promise<void> {
+  const reason = prevailingStuckReason({
+    current: payout.lastError,
+    next,
+    accepted: payout.transferAcceptedAt !== null,
+  });
+  await ledger.markStuck({ payoutId: payout.id, error: reason, now });
+  await ledger.openFailedAlert({ payoutId: payout.id, reason });
+}
+
 /**
  * O estado do Pix de saída aplicado ao repasse (Repasse RN05), pela
  * consulta, nunca pelo evento sozinho: pago → paid, as comissões pagas e o
  * "Repasse pago"; falha definitiva → requested e o alerta payout_failed;
- * pendente → nada. Só mexe no repasse em processamento.
+ * pendente → guarda desde quando o Pix foi aceito. O aceito e o pago resolvem o
+ * alerta aberto, na mesma transação; o aceito há mais de 24 horas sem desfecho o
+ * abre de novo (decisão 517). Só mexe no repasse em processamento.
  */
 @Injectable()
 export class SyncPayout {
@@ -78,6 +136,7 @@ export class SyncPayout {
         // o Pix já saiu, e nada daqui desfaz o repasse (Conta RN15; Crivo, C3).
         const recipient = await this.ledger.recipient({ userId: payout.referrerUserId });
         await this.ledger.markPaid({ payoutId, transferId: transfer.gatewayTransferId, now });
+        await this.ledger.resolveFailedAlert({ payoutId, now });
         const { email: to, firstName, accountClosed } = recipient;
         if (to) {
           // Quem já saiu, por qualquer repasse: o e-mail 12, sem botão (499(1)).
@@ -97,6 +156,18 @@ export class SyncPayout {
         await this.ledger.markFailed({ payoutId, reason, now });
         await this.ledger.openFailedAlert({ payoutId, reason });
         return 'failed';
+      }
+      const acceptedAt = payout.transferAcceptedAt ?? now;
+      if (acceptedTooLongAgo({ acceptedAt, now }))
+        await markStuckWithAlert({
+          ledger: this.ledger,
+          payout,
+          next: 'gateway_unavailable',
+          now,
+        });
+      else {
+        await this.ledger.markAccepted({ payoutId, acceptedAt });
+        await this.ledger.resolveFailedAlert({ payoutId, now });
       }
       return 'pending';
     });
@@ -239,22 +310,21 @@ export class SendPayoutTransfer {
     return this.stuck({ payoutId, reason: 'gateway_unavailable', now });
   }
 
-  /** Só o repasse ainda em processamento: o webhook pode tê-lo concluído nesse meio-tempo. */
-  private async stuck({
+  private stuck({
     payoutId,
     reason,
     now,
   }: {
     payoutId: string;
-    reason: 'gateway_unavailable' | 'pix_key_unavailable';
+    reason: PayoutStuckReason;
     now: Date;
   }): Promise<PayoutSyncResult> {
-    return this.transaction.run(async () => {
-      const payout = await this.ledger.lock({ payoutId });
-      if (payout?.status !== 'processing') return 'unchanged';
-      await this.ledger.markStuck({ payoutId, error: reason, now });
-      await this.ledger.openFailedAlert({ payoutId, reason });
-      return 'pending';
+    return recordStuck({
+      transaction: this.transaction,
+      ledger: this.ledger,
+      payoutId,
+      reason,
+      now,
     });
   }
 }
@@ -316,7 +386,10 @@ export class RetryPayout {
 /**
  * A conciliação dos repasses em processamento (Repasse, casos de borda;
  * decisão 230, risco 5), na rodada diária: consulta cada um e aplica. O não
- * encontrado fica em processamento, com o alerta (B7-2).
+ * encontrado fica em processamento, com o alerta (B7-2). Sem cota ou sem
+ * resposta seguida do gateway, a rodada para; a do dia seguinte confere todos de
+ * novo (decisão 515(3)). O que ficou sem consulta ainda passa pela regra das 24
+ * horas (517(3)).
  */
 @Injectable()
 export class ReconcilePayouts {
@@ -333,8 +406,8 @@ export class ReconcilePayouts {
   }: {
     now: Date;
     payoutId?: string;
-  }): Promise<Record<PayoutSyncResult, number>> {
-    const tally: Record<PayoutSyncResult, number> = {
+  }): Promise<PayoutReconciliationTally> {
+    const tally: PayoutReconciliationTally = {
       paid: 0,
       failed: 0,
       pending: 0,
@@ -345,20 +418,25 @@ export class ReconcilePayouts {
       this.ledger.processingPayoutIds({ payoutId: only }),
     );
     for (const payoutId of ids) {
+      if (tally.stopped) {
+        await this.alertIfStale({ payoutId, now });
+        continue;
+      }
       try {
         const payout = await this.transaction.run(() => this.ledger.lock({ payoutId }));
         if (!payout) continue;
         const transfer = await this.gateway.getPixTransfer({
           externalReference: payout.externalRef,
         });
+        tally.unanswered = undefined;
         if (!transfer) {
           // Conferido com a linha travada: o webhook pode tê-lo concluído durante a consulta.
-          const result = await this.transaction.run(async () => {
-            const current = await this.ledger.lock({ payoutId });
-            if (current?.status !== 'processing') return 'unchanged';
-            await this.ledger.markStuck({ payoutId, error: 'transfer_not_found', now });
-            await this.ledger.openFailedAlert({ payoutId, reason: 'transfer_not_found' });
-            return 'pending';
+          const result = await recordStuck({
+            transaction: this.transaction,
+            ledger: this.ledger,
+            payoutId,
+            reason: 'transfer_not_found',
+            now,
           });
           tally[result]++;
           continue;
@@ -366,8 +444,27 @@ export class ReconcilePayouts {
         tally[await this.sync.execute({ payoutId, transfer, now })]++;
       } catch (error) {
         logger.warn(`Conciliação do repasse falhou (${(error as Error).name}).`);
+        countGatewayFailure({ round: tally, error });
+        await this.alertIfStale({ payoutId, now });
       }
     }
     return tally;
+  }
+
+  /**
+   * O repasse que a rodada não conseguiu consultar: o aceito há mais de 24 horas
+   * abre o alerta do mesmo jeito, sem esperar o gateway voltar (decisão 517(3)).
+   */
+  private async alertIfStale({ payoutId, now }: { payoutId: string; now: Date }): Promise<void> {
+    try {
+      await this.transaction.run(async () => {
+        const payout = await this.ledger.lock({ payoutId });
+        if (payout?.status !== 'processing') return;
+        if (!acceptedTooLongAgo({ acceptedAt: payout.transferAcceptedAt, now })) return;
+        await markStuckWithAlert({ ledger: this.ledger, payout, next: 'gateway_unavailable', now });
+      });
+    } catch (error) {
+      logger.error(`O alerta do repasse não foi gravado (${(error as Error).name}).`);
+    }
   }
 }

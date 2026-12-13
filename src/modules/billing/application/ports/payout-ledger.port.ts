@@ -1,4 +1,5 @@
 import type { PixKeyType } from '@/shared/kernel/pix/pix-key';
+import type { PayoutStuckReason } from '@/modules/billing/domain/payouts/payout-failure-reason';
 
 /** O repasse travado, com o que o Pagar confere (Repasse RN05; B7-3). */
 export interface LockedPayout {
@@ -18,6 +19,10 @@ export interface LockedPayout {
   /** Comissões `blocked` ou `held` dentro do repasse (o Pagar recusa). */
   heldCommissions: number;
   pixKey: { type: PixKeyType; encrypted: string };
+  /** O motivo da última tentativa sem resultado deste processamento, ou da falha. */
+  lastError: string | null;
+  /** Quando o gateway aceitou o Pix deste processamento (517(2)); nulo: ainda não se sabe dele. */
+  transferAcceptedAt: Date | null;
 }
 
 /**
@@ -59,8 +64,12 @@ export interface PayoutLedger {
    */
   markFailed(input: { payoutId: string; reason: string; now: Date }): Promise<void>;
   /** Sem resposta do gateway, ou sem decifrar a chave: fica processing, só com o erro (B7-2). */
-  markStuck(input: { payoutId: string; error: string; now: Date }): Promise<void>;
-  /** O alerta `payout_failed`, um aberto por repasse. */
+  markStuck(input: { payoutId: string; error: PayoutStuckReason; now: Date }): Promise<void>;
+  /** O gateway aceitou ou achou o Pix: guarda desde quando e limpa o erro (517(2)). */
+  markAccepted(input: { payoutId: string; acceptedAt: Date }): Promise<void>;
+  /** O sistema resolve o `payout_failed` aberto, com o log `alert.resolved` (517(1)). */
+  resolveFailedAlert(input: { payoutId: string; now: Date }): Promise<void>;
+  /** O alerta `payout_failed`, um aberto por repasse: o já aberto recebe o motivo novo (516(4)). */
   openFailedAlert(input: { payoutId: string; reason: string }): Promise<void>;
   /** Há o alerta `payout_failed` aberto do repasse (o Tentar de novo pede; decisão 355(1)). */
   hasOpenFailedAlert(input: { payoutId: string }): Promise<boolean>;

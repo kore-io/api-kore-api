@@ -278,6 +278,45 @@ describe('ReconcilePayments (Publicar e pagar RN11)', () => {
     );
   });
 
+  it('RN11 - o Pix vencido sem o copia e cola é cancelado, sem buscar o código', async () => {
+    const getPixCode = jest.fn();
+    const cancelCharge = jest.fn().mockResolvedValue({ result: 'canceled' });
+    const { useCase } = build({
+      payments: {
+        stalePending: jest.fn().mockResolvedValue([pending('p1', { pixCopyPaste: null })]),
+      },
+      gateway: {
+        getCharge: jest.fn().mockResolvedValue(charge('p1', 'pending')),
+        cancelCharge,
+        getPixCode,
+      },
+    });
+    await useCase.pending({ now });
+    expect(cancelCharge).toHaveBeenCalledTimes(1);
+    expect(getPixCode).not.toHaveBeenCalled();
+  });
+
+  it.each(['disputed', 'refund_requested'] as const)(
+    'RN09 - o %s que soma mais no gateway não abre o alerta de valor',
+    async (status) => {
+      const { useCase, sync, ledger } = build({
+        payments: {
+          settled: jest
+            .fn()
+            .mockResolvedValue([pending('p1', { status, gatewayChargedCents: 33_710 })]),
+        },
+        gateway: {
+          getCharge: jest
+            .fn()
+            .mockResolvedValue({ ...charge('p1', 'confirmed'), chargedCents: 67_420 }),
+        },
+      });
+      sync.execute.mockResolvedValue('already_confirmed');
+      expect(await useCase.settled({ now })).toMatchObject({ checked: 1, alerts: 0 });
+      expect(ledger.openAlert).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     [67_420, 1],
     [33_710, 0],
@@ -369,6 +408,22 @@ describe('ReconcilePayments (Publicar e pagar RN11)', () => {
       });
     });
 
+    it('já parada nos repasses: não chama o gateway, guarda o dia em aberto e alerta', async () => {
+      const state = { completedDay: '2026-08-09', afterId: 'b' };
+      const { getCharge } = limited(10);
+      const listCharges = jest.fn();
+      const { useCase, ledger, progress } = build({
+        payments: { settled },
+        gateway: { getCharge, listCharges },
+        state,
+      });
+      expect(await useCase.daily({ now, gatewayStopped: true })).toMatchObject({ stopped: true });
+      expect(getCharge).not.toHaveBeenCalled();
+      expect(listCharges).not.toHaveBeenCalled();
+      expect(progress.save).toHaveBeenCalledWith(state);
+      expect(ledger.openAlert).toHaveBeenCalledTimes(1);
+    });
+
     it('a seguinte continua dali, dá a volta, inclui os dias que faltaram e fecha o dia', async () => {
       const state = { completedDay: '2026-08-09', afterId: 'b' };
       const { checked, progress, ledger } = await run(10, state);
@@ -412,6 +467,62 @@ describe('ReconcilePayments (Publicar e pagar RN11)', () => {
       expect(await useCase.daily({ now })).toMatchObject({ errors: 1 });
       expect(checked).toEqual(ids);
       expect(progress.save).toHaveBeenCalledWith({ completedDay: '2026-08-11', afterId: null });
+    });
+
+    describe('o gateway fora do ar', () => {
+      const many = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+      const payments = {
+        byReferences: jest.fn().mockResolvedValue([]),
+        settled: jest.fn(({ afterId }: { afterId: string | null }) =>
+          Promise.resolve(
+            many
+              .filter((id) => !afterId || id > afterId)
+              .map((id) => pending(id, { status: 'paid' })),
+          ),
+        ),
+      };
+      const daily = async (failing: string[], listCharges = jest.fn().mockResolvedValue([])) => {
+        const getCharge = jest.fn(({ externalReference: id }: { externalReference: string }) =>
+          failing.includes(id)
+            ? Promise.reject(new GatewayUnavailableError())
+            : Promise.resolve(charge(id, 'confirmed')),
+        );
+        const built = build({ payments, gateway: { getCharge, listCharges } });
+        built.sync.execute.mockResolvedValue('already_confirmed');
+        return { ...built, getCharge, tally: await built.useCase.daily({ now }) };
+      };
+
+      it('cinco falhas seguidas param a rodada: a seguinte retoma na primeira delas, com um alerta', async () => {
+        const { getCharge, progress, ledger, tally } = await daily(many.slice(2));
+        expect(getCharge).toHaveBeenCalledTimes(7);
+        expect(tally).toMatchObject({ stopped: true, errors: 5, alerts: 1 });
+        expect(progress.save).toHaveBeenCalledWith({ completedDay: '2026-08-10', afterId: 'b' });
+        expect(ledger.openAlert).toHaveBeenCalledTimes(1);
+      });
+
+      it('a falha da lista conta na mesma sequência', async () => {
+        const list = jest.fn().mockRejectedValue(new GatewayUnavailableError());
+        const { getCharge, progress } = await daily(many, list);
+        expect(getCharge).toHaveBeenCalledTimes(4);
+        expect(progress.save).toHaveBeenCalledWith({ completedDay: '2026-08-10', afterId: null });
+      });
+
+      it('falhas isoladas não param nada, mesmo que somem mais de cinco', async () => {
+        const { getCharge, progress, ledger, tally } = await daily([
+          'a',
+          'b',
+          'c',
+          'd',
+          'f',
+          'g',
+          'h',
+        ]);
+        expect(getCharge).toHaveBeenCalledTimes(8);
+        expect(tally.errors).toBe(7);
+        expect(tally.stopped).toBeUndefined();
+        expect(progress.save).toHaveBeenCalledWith({ completedDay: '2026-08-11', afterId: null });
+        expect(ledger.openAlert).not.toHaveBeenCalled();
+      });
     });
 
     it('a rodada dos pendentes também para e alerta', async () => {
