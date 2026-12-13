@@ -861,6 +861,7 @@ model Guest {
   @@unique([weddingId, id], map: "uq_guests_wedding_id_id")
   @@unique([partyId, id], map: "uq_guests_party_id_id")
   @@index([weddingId, partyId], map: "idx_guests_wedding_id_party_id")
+  @@index([partyId, joinedPartyAt, id], map: "idx_guests_party_id_joined_party_at")
   @@map("guests")
 }
 

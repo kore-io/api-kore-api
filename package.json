@@ -23,6 +23,7 @@
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev --create-only",
+    "db:check-migrations": "node --env-file=.env.test scripts/db/check-migrations.mts",
     "db:users": "node scripts/db/create-local-users.mts",
     "db:setup": "pnpm db:migrate && pnpm db:users",
     "storage:setup": "node scripts/storage/setup-local-buckets.mts",
