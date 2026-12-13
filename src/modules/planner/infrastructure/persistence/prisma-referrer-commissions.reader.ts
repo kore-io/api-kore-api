@@ -28,10 +28,16 @@ export class PrismaReferrerCommissionsReader implements ReferrerCommissionsReade
         block_reason: CommissionRow['blockReason'];
         hold_reason: CommissionRow['holdReason'];
         referral_source: CommissionRow['referralSource'];
+        payment_id: string;
+        installment_number: number;
+        received_at: Date | null;
       }[]
     >`SELECT * FROM referrer_commissions()`;
     return rows.map((row) => ({
       id: row.id,
+      paymentId: row.payment_id,
+      installmentNumber: row.installment_number,
+      receivedAt: row.received_at,
       weddingId: row.wedding_id,
       weddingPurged: row.wedding_purged,
       partnerNames: row.wedding_purged ? null : [row.partner1_name ?? '', row.partner2_name ?? ''],

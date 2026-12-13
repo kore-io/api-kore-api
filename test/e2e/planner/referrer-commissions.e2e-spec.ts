@@ -93,6 +93,7 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
       adjustmentsCents: 0,
       paidPayouts: 0,
       nextReleaseAt: localDate({ at: commission.availableAt, timezone: 'America/Sao_Paulo' }),
+      late: false,
     });
     // Contrato de API (decisão 275): view=payment por padrão, paginado.
     expect(before.body).toMatchObject({ view: 'payment', page: 1, pageSize: 50, total: 1 });
@@ -111,6 +112,16 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
         status: 'pending',
         blockReason: null,
         holdReason: null,
+        parts: {
+          total: 1,
+          received: 1,
+          pendingCents: commission.amountCents,
+          availableCents: 0,
+          inPayoutCents: 0,
+          paidCents: 0,
+          nextReleaseAt: commission.availableAt.toISOString(),
+          late: false,
+        },
         availableAt: commission.availableAt.toISOString(),
         paidAt: null,
         createdAt: commission.createdAt.toISOString(),
@@ -136,13 +147,15 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
         receivedCents: 0,
         totalCents: commission.amountCents,
         releaseDates: [commission.availableAt.toISOString()],
+        late: false,
       },
     ]);
     // O resumo da indicadora traz o percentual e os mesmos saldos, sem as legendas (346(2)).
     const me = await http().get('/v1/me/referrer').set('Cookie', juliana.cookie).expect(200);
-    const { adjustmentsCents, paidPayouts, nextReleaseAt, ...saldos } = before.body.balances;
+    const { adjustmentsCents, paidPayouts, nextReleaseAt, late, ...saldos } = before.body.balances;
     expect(me.body.balances).not.toHaveProperty('nextReleaseAt');
     expect(nextReleaseAt).toEqual(expect.any(String));
+    expect(late).toBe(false);
     expect([adjustmentsCents, paidPayouts]).toEqual([0, 0]);
     expect(me.body).toMatchObject({ ratePercent: 20 });
     expect(me.body.balances).toEqual(saldos);
@@ -701,6 +714,7 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
         receivedCents: paid.amountCents,
         totalCents: paid.amountCents,
         releaseDates: [],
+        late: false,
       }),
     ]);
     // Sem percentual novo (315(1)): só o ratePercent que já existia na aba Por pagamento.

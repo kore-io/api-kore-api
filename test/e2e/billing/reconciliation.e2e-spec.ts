@@ -459,6 +459,7 @@ describe('Reconciliação e troca do pendente (Publicar e pagar RN07 e RN11; ban
           expect.objectContaining({
             actorKind: 'system',
             actorUserId: null,
+            weddingId,
             data: { type: 'installment_late', paymentId, installment: 1 },
           }),
         ]);

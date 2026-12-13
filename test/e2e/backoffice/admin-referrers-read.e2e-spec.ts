@@ -328,6 +328,7 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
       adjustmentsCents: expect.any(Number),
       paidPayouts: 1,
       nextReleaseAt: null,
+      late: false,
     });
   });
 

@@ -350,6 +350,35 @@ describe('ReconcilePayments (Publicar e pagar RN11)', () => {
     },
   );
 
+  it('527 - o pagamento estornado entre a leitura e a trava não abre alerta de parcela atrasada', async () => {
+    const late = [
+      { number: 1, expectedAt: new Date('2026-07-01T12:00:00Z'), receivedAt: null },
+    ] as GatewayCharge['installments'];
+    const openedWith = async (status: string) => {
+      const { useCase, ledger, sync } = build({
+        payments: {
+          byReferences: jest.fn().mockResolvedValue([]),
+          settled: jest.fn().mockResolvedValue([pending('p1', { method: 'card', status: 'paid' })]),
+        },
+        gateway: {
+          getCharge: jest
+            .fn()
+            .mockResolvedValue({ ...charge('p1', 'confirmed'), installments: late }),
+        },
+      });
+      sync.execute.mockResolvedValue('already_confirmed');
+      Object.assign(ledger, {
+        lock: jest.fn().mockResolvedValue({ payment: { status, installments: 1 } }),
+        installments: jest.fn().mockResolvedValue(late),
+      });
+      await useCase.daily({ now });
+      const opened = ledger.openAlert.mock.calls as [{ type: string }][];
+      return opened.filter(([alert]) => alert.type === 'installment_late');
+    };
+    expect(await openedWith('paid')).toHaveLength(1);
+    expect(await openedWith('refunded')).toHaveLength(0);
+  });
+
   it('RN09 - a fila de webhooks parada abre um alerta por fila', async () => {
     const { useCase, ledger } = build({
       payments: {},

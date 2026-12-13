@@ -28,6 +28,22 @@ const TAB_STATUSES: Record<PayoutQueueTab, Prisma.PayoutWhereInput['status']> = 
 
 const firstName = (name: string | null | undefined) => (name ?? '').trim().split(/\s+/)[0] ?? '';
 
+/** As partes presas de um pagamento no mesmo estado são uma linha na fila (decisão 524). */
+function joinHeldParts<
+  T extends { paymentId: string; status: string; blockReason: string | null; amountCents: number },
+>(parts: readonly T[]): T[] {
+  const joined = new Map<string, T>();
+  for (const part of parts) {
+    const key = [part.paymentId, part.status, part.blockReason].join(':');
+    const line = joined.get(key);
+    joined.set(
+      key,
+      line ? { ...line, amountCents: line.amountCents + part.amountCents } : { ...part },
+    );
+  }
+  return [...joined.values()];
+}
+
 /** Na transação corrente da BackofficeTransaction (kore_backoffice). */
 @Injectable()
 export class PrismaPayoutAdminStore implements PayoutAdminStore {
@@ -91,6 +107,7 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
               amountCents: true,
               status: true,
               blockReason: true,
+              paymentId: true,
               payment: { select: { status: true } },
               wedding: {
                 select: { partners: { orderBy: { slot: 'asc' }, select: { displayName: true } } },
@@ -146,17 +163,19 @@ export class PrismaPayoutAdminStore implements PayoutAdminStore {
         receiptUrl: null,
         requestedAt: payout.requestedAt,
         holdReason: payout.holdReason,
-        heldCommissions: payout.commissions
-          .filter((c) => !isReleasableCommission(c.status) && c.status !== 'paid')
-          .map((c) => ({
-            coupleNames: c.wedding.partners.length
-              ? c.wedding.partners.map((p) => firstName(p.displayName)).join(' & ')
-              : null,
-            amountCents: c.amountCents,
-            status: c.status,
-            blockReason: c.blockReason,
-            heldBy: heldBy(c.payment.status),
-          })),
+        heldCommissions: joinHeldParts(
+          payout.commissions.filter(
+            (c) => !isReleasableCommission(c.status) && c.status !== 'paid',
+          ),
+        ).map((c) => ({
+          coupleNames: c.wedding.partners.length
+            ? c.wedding.partners.map((p) => firstName(p.displayName)).join(' & ')
+            : null,
+          amountCents: c.amountCents,
+          status: c.status,
+          blockReason: c.blockReason,
+          heldBy: heldBy(c.payment.status),
+        })),
         pixKeyActiveFrom: payout.referrer.pixKeys[0]?.activeFrom ?? null,
         releaseAmountCents: payout.status === 'held' ? releaseAmountCents(amounts) : null,
         releaseBlock: refusal ? { reason: releaseBlockReason(refusal), minimumCents } : null,

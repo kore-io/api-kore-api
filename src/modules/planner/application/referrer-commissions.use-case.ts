@@ -8,6 +8,7 @@ import {
   commissionBalances,
   commissionPaymentLines,
   commissionsByWedding,
+  hasLatePart,
   nextReleaseAt,
   type CommissionBalances,
   type CommissionPaymentLine,
@@ -36,6 +37,8 @@ export type ReferrerCommissionsBalances = CommissionBalances & {
    * da comissão pending que libera primeiro; nulo sem nenhuma (decisão 349, acréscimo).
    */
   nextReleaseAt: string | null;
+  /** Há parcela que passou da previsão sem entrar (decisão 524(6)). */
+  late: boolean;
 };
 
 export type ReferrerCommissionsView = {
@@ -66,10 +69,12 @@ export class ListReferrerCommissions {
     userId,
     view = 'payment',
     page = 1,
+    now,
   }: {
     userId: string;
     view?: CommissionsTab;
     page?: number;
+    now: Date;
   }): Promise<ReferrerCommissionsView> {
     await requirePlannerProfile({ profiles: this.profiles, userId });
     const rows = await this.reader.list();
@@ -78,7 +83,8 @@ export class ListReferrerCommissions {
       ...commissionBalances(rows, adjustments),
       adjustmentsCents: availableAdjustmentsCents(adjustments),
       paidPayouts: await this.reader.paidPayouts(),
-      nextReleaseAt: releaseDay(nextReleaseAt(rows)),
+      nextReleaseAt: releaseDay(nextReleaseAt({ rows, now })),
+      late: hasLatePart({ rows, now }),
     };
     const slice = <T>(all: T[]) => ({
       page,
@@ -87,8 +93,8 @@ export class ListReferrerCommissions {
       items: all.slice((page - 1) * COMMISSIONS_PAGE_SIZE, page * COMMISSIONS_PAGE_SIZE),
     });
     if (view === 'wedding')
-      return { balances, view, ...slice(commissionsByWedding({ rows, adjustments })) };
-    return { balances, view, ...slice(commissionPaymentLines({ rows, adjustments })) };
+      return { balances, view, ...slice(commissionsByWedding({ rows, adjustments, now })) };
+    return { balances, view, ...slice(commissionPaymentLines({ rows, adjustments, now })) };
   }
 }
 

@@ -300,19 +300,21 @@ export class PrismaPayoutLedger implements PayoutLedger {
   }
 
   async resolveFailedAlert({ payoutId, now }: { payoutId: string; now: Date }): Promise<void> {
-    const resolved = await this.db().$queryRaw<{ id: string }[]>`
+    const resolved = await this.db().$queryRaw<{ id: string; wedding_id: string | null }[]>`
       UPDATE alerts SET status = 'resolved', resolved_at = ${now}
       WHERE type = 'payout_failed' AND entity_type = 'payout' AND entity_id = ${payoutId}
         AND status = 'open'
-      RETURNING id::text`;
+      RETURNING id::text, wedding_id::text`;
     if (resolved.length === 0) return;
     await this.db().applicationLog.createMany({
-      data: resolved.map(({ id }) => ({
+      data: resolved.map(({ id, wedding_id: weddingId }) => ({
         createdAt: now,
         action: 'alert.resolved',
         actorKind: 'system' as const,
         entityType: 'alert',
         entityId: id,
+        // O do alerta: vazio hoje, porque o repasse pode juntar vários casamentos.
+        weddingId,
         data: { type: 'payout_failed', payoutId },
       })),
     });

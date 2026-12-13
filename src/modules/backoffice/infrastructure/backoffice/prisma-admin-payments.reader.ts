@@ -1,3 +1,4 @@
+import { groupCommissionParts } from '@/modules/billing/domain/payouts/commission-parts';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
@@ -156,6 +157,13 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
         commissions: {
           orderBy: { installmentNumber: 'asc' },
           select: {
+            id: true,
+            paymentId: true,
+            installmentNumber: true,
+            baseAmountCents: true,
+            availableAt: true,
+            receivedAt: true,
+            payoutId: true,
             amountCents: true,
             ratePercent: true,
             status: true,
@@ -200,7 +208,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
             )?.data as { reason?: string } | null
           )?.reason ?? null)
         : null;
-    const [commission] = payment.commissions;
+    const [commission] = groupCommissionParts({ rows: payment.commissions, now: new Date() });
     const referrer = commission?.referrer ?? payment.wedding.referrer;
     return {
       ...toRow(payment),
@@ -226,6 +234,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
             amountCents: commission.amountCents,
             ratePercent: commission.ratePercent,
             status: commission.status,
+            parts: commission.parts,
           }
         : null,
       refund: {
@@ -430,6 +439,13 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
           commissions: {
             orderBy: { installmentNumber: 'asc' },
             select: {
+              id: true,
+              paymentId: true,
+              installmentNumber: true,
+              baseAmountCents: true,
+              availableAt: true,
+              receivedAt: true,
+              payoutId: true,
               amountCents: true,
               status: true,
               referrer: {
@@ -463,13 +479,14 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
         timezone: wedding.timezone,
       },
       payments: payments.map((payment) => {
-        const [commission] = payment.commissions;
+        const [commission] = groupCommissionParts({ rows: payment.commissions, now: new Date() });
         return {
           ...toRow(payment),
           commission: commission
             ? {
                 amountCents: commission.amountCents,
                 status: commission.status,
+                parts: commission.parts,
                 referrerName: referrerName(commission.referrer),
                 referrerNameAccountDeleted: isDeleted(commission.referrer),
               }

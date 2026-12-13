@@ -185,7 +185,9 @@ export class PrismaPaymentLedger implements PaymentLedger {
     paymentId: string;
     now: Date;
   }): Promise<void> {
-    const resolved = await this.db().$queryRaw<{ id: string; installment: number }[]>`
+    const resolved = await this.db().$queryRaw<
+      { id: string; wedding_id: string | null; installment: number }[]
+    >`
       UPDATE alerts a SET status = 'resolved', resolved_at = ${now}
       FROM payment_installments i, payments p
       WHERE i.payment_id = ${paymentId}::uuid AND p.id = i.payment_id
@@ -193,15 +195,17 @@ export class PrismaPaymentLedger implements PaymentLedger {
         AND a.type = 'installment_late' AND a.entity_type = ${LATE_INSTALLMENT_ENTITY}
         AND a.entity_id = i.payment_id::text || ':' || i.installment_number
         AND a.status = 'open'
-      RETURNING a.id::text AS id, i.installment_number::int AS installment`;
+      RETURNING a.id::text AS id, a.wedding_id::text AS wedding_id,
+                i.installment_number::int AS installment`;
     if (resolved.length === 0) return;
     await this.db().applicationLog.createMany({
-      data: resolved.map(({ id, installment }) => ({
+      data: resolved.map(({ id, wedding_id: weddingId, installment }) => ({
         createdAt: now,
         action: 'alert.resolved',
         actorKind: 'system' as const,
         entityType: 'alert',
         entityId: id,
+        weddingId,
         data: { type: 'installment_late', paymentId, installment },
       })),
     });

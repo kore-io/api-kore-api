@@ -64,7 +64,7 @@ export class MyReferrerController {
       const referrer = await this.getReferrer.execute({ userId: session.userId });
       const {
         balances: { availableCents, pendingCents, receivedCents, inPayoutCents },
-      } = await this.commissions.execute({ userId: session.userId });
+      } = await this.commissions.execute({ userId: session.userId, now: new Date() });
       // Os dados para receber, mascarados (Repasse, Contrato; decisão 244(2)).
       const payout = await this.payoutData.summary();
       return {
