@@ -54,6 +54,43 @@ describe('ReconcilePayouts (Repasse, casos de borda; decisão 515(3))', () => {
     expect(tally.stopped).toBeUndefined();
   });
 
+  it('517(3) - aceitos há mais de 24 horas: com a rodada parada, todos ganham o alerta, sem outra consulta', async () => {
+    const now = new Date('2026-12-13T07:00:00Z');
+    const acceptedAt = {
+      r1: new Date('2026-12-12T06:59:59Z'),
+      r2: new Date('2026-12-12T07:00:00Z'),
+      r3: null,
+      r4: new Date('2026-12-01T07:00:00Z'),
+    };
+    const openFailedAlert = jest.fn();
+    const getPixTransfer = jest.fn().mockRejectedValue(new GatewayRateLimitedError());
+    const reconcile = new ReconcilePayouts(
+      { run: (work: () => Promise<unknown>) => work() } as unknown as BackofficeTransaction,
+      {
+        processingPayoutIds: jest.fn().mockResolvedValue(Object.keys(acceptedAt)),
+        lock: jest.fn(({ payoutId }: { payoutId: keyof typeof acceptedAt }) =>
+          Promise.resolve({
+            id: payoutId,
+            status: 'processing',
+            externalRef: payoutId,
+            lastError: null,
+            transferAcceptedAt: acceptedAt[payoutId],
+          }),
+        ),
+        markStuck: jest.fn(),
+        openFailedAlert,
+      } as unknown as PayoutLedger,
+      { getPixTransfer } as unknown as PaymentGateway,
+      {} as SyncPayout,
+    );
+    expect(await reconcile.execute({ now })).toMatchObject({ stopped: true });
+    expect(getPixTransfer).toHaveBeenCalledTimes(1);
+    expect(openFailedAlert.mock.calls.map(([input]) => input as unknown)).toEqual([
+      { payoutId: 'r1', reason: 'gateway_unavailable' },
+      { payoutId: 'r4', reason: 'gateway_unavailable' },
+    ]);
+  });
+
   it('a recusa é resposta: não conta como gateway fora', async () => {
     const refused = Array.from({ length: 5 }, () => new GatewayRefusedError([]));
     const { tally } = await run(...refused);

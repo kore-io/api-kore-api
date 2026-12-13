@@ -17,7 +17,7 @@ import {
 import { canRetryPayout } from '@/modules/billing/domain/payouts/payout-release';
 import { countGatewayFailure, type GatewayRound } from '../gateway-outage';
 import {
-  ACCEPTED_STALE_AFTER_MS,
+  acceptedTooLongAgo,
   type PayoutStuckReason,
   prevailingStuckReason,
 } from '@/modules/billing/domain/payouts/payout-failure-reason';
@@ -158,7 +158,7 @@ export class SyncPayout {
         return 'failed';
       }
       const acceptedAt = payout.transferAcceptedAt ?? now;
-      if (now.getTime() - acceptedAt.getTime() > ACCEPTED_STALE_AFTER_MS)
+      if (acceptedTooLongAgo({ acceptedAt, now }))
         await markStuckWithAlert({
           ledger: this.ledger,
           payout,
@@ -387,7 +387,9 @@ export class RetryPayout {
  * A conciliação dos repasses em processamento (Repasse, casos de borda;
  * decisão 230, risco 5), na rodada diária: consulta cada um e aplica. O não
  * encontrado fica em processamento, com o alerta (B7-2). Sem cota ou sem
- * resposta seguida do gateway, a rodada para; a do dia seguinte confere todos de novo (decisão 515(3)).
+ * resposta seguida do gateway, a rodada para; a do dia seguinte confere todos de
+ * novo (decisão 515(3)). O que ficou sem consulta ainda passa pela regra das 24
+ * horas (517(3)).
  */
 @Injectable()
 export class ReconcilePayouts {
@@ -416,6 +418,10 @@ export class ReconcilePayouts {
       this.ledger.processingPayoutIds({ payoutId: only }),
     );
     for (const payoutId of ids) {
+      if (tally.stopped) {
+        await this.alertIfStale({ payoutId, now });
+        continue;
+      }
       try {
         const payout = await this.transaction.run(() => this.ledger.lock({ payoutId }));
         if (!payout) continue;
@@ -439,9 +445,26 @@ export class ReconcilePayouts {
       } catch (error) {
         logger.warn(`Conciliação do repasse falhou (${(error as Error).name}).`);
         countGatewayFailure({ round: tally, error });
-        if (tally.stopped) break;
+        await this.alertIfStale({ payoutId, now });
       }
     }
     return tally;
+  }
+
+  /**
+   * O repasse que a rodada não conseguiu consultar: o aceito há mais de 24 horas
+   * abre o alerta do mesmo jeito, sem esperar o gateway voltar (decisão 517(3)).
+   */
+  private async alertIfStale({ payoutId, now }: { payoutId: string; now: Date }): Promise<void> {
+    try {
+      await this.transaction.run(async () => {
+        const payout = await this.ledger.lock({ payoutId });
+        if (payout?.status !== 'processing') return;
+        if (!acceptedTooLongAgo({ acceptedAt: payout.transferAcceptedAt, now })) return;
+        await markStuckWithAlert({ ledger: this.ledger, payout, next: 'gateway_unavailable', now });
+      });
+    } catch (error) {
+      logger.error(`O alerta do repasse não foi gravado (${(error as Error).name}).`);
+    }
   }
 }

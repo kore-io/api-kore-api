@@ -7,7 +7,17 @@ const BY_RISK = ['pix_key_unavailable', 'transfer_not_found', 'gateway_unavailab
 export type PayoutStuckReason = (typeof BY_RISK)[number];
 
 /** O Pix aceito e ainda sem desfecho depois disto abre o alerta de novo (517(3)). */
-export const ACCEPTED_STALE_AFTER_MS = 24 * 60 * 60_000;
+const ACCEPTED_STALE_AFTER_MS = 24 * 60 * 60_000;
+
+export function acceptedTooLongAgo({
+  acceptedAt,
+  now,
+}: {
+  acceptedAt: Date | null;
+  now: Date;
+}): boolean {
+  return acceptedAt !== null && now.getTime() - acceptedAt.getTime() > ACCEPTED_STALE_AFTER_MS;
+}
 
 /**
  * O motivo que fica no repasse e no alerta: o de maior risco, até o repasse se

@@ -665,6 +665,30 @@ describe('Repasse: o Pix de saída (Repasse RN05 e RN08; banco real)', () => {
     }
   });
 
+  it('516(4) e 517(2) - um novo Pagar recomeça: nem o motivo nem o aceite anteriores valem', async () => {
+    const { payoutId } = await requested();
+    await db.payout.update({
+      where: { id: payoutId },
+      data: { lastError: 'gateway_unavailable', transferAcceptedAt: new Date() },
+    });
+    const kms = kmsDown();
+    try {
+      await worker.get(PayPayout).execute({
+        payoutId,
+        adminUserId: await admin(),
+        idempotencyKey: randomUUID(),
+        now: new Date(),
+      });
+      const stuck = await until(
+        () => payout(payoutId),
+        (value) => value.lastError !== null,
+      );
+      expect(stuck).toMatchObject({ lastError: 'pix_key_unavailable', transferAcceptedAt: null });
+    } finally {
+      kms.mockRestore();
+    }
+  });
+
   describe('517 - o sistema resolve o alerta quando o Pix anda', () => {
     const DAY = 24 * 60 * 60_000;
     const send = (payoutId: string, now = new Date()) =>
@@ -769,6 +793,24 @@ describe('Repasse: o Pix de saída (Repasse RN05 e RN08; banco real)', () => {
         200,
       );
       expect(await reasons(payoutId)).toEqual([]);
+    });
+
+    it('(3) a consulta sem resposta também abre o alerta depois das 24 horas, e só depois', async () => {
+      const { payoutId, externalRef } = await processing();
+      const start = new Date();
+      await send(payoutId, start);
+      const silent = async (at: number) => {
+        await app.get(LocalGatewayStore).failNextCalls({ count: 1, scope: externalRef });
+        await reconcile(payoutId, new Date(at));
+        return reasons(payoutId);
+      };
+      expect(await silent(start.getTime() + DAY)).toEqual([]);
+      expect(await silent(start.getTime() + DAY + 1)).toEqual(['gateway_unavailable']);
+      expect(await payout(payoutId)).toMatchObject({
+        status: 'processing',
+        lastError: 'gateway_unavailable',
+        transferAcceptedAt: start,
+      });
     });
 
     it('corrida - o Tentar de novo espera o aceite que resolve o alerta, e é recusado', async () => {

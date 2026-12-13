@@ -329,8 +329,8 @@ describe('Pix pelo Asaas (Publicar e pagar RN03, RN09 e RN11; banco e Redis reai
       expect(found[0]).toMatchObject({
         type: 'webhook_failure',
         weddingId,
-        data: { reason: 'charge_refused', paymentStatus: 'pending' },
       });
+      expect(found[0].data).toEqual({ reason: 'charge_refused', paymentStatus: 'pending' });
       // Os códigos vão no Log, uma vez por recusa (decisão 516(5)).
       const logs = await db.applicationLog.findMany({
         where: { entityId: payment.id, action: 'payment.charge_refused' },
