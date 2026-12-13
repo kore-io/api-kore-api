@@ -58,7 +58,7 @@ export interface PayoutLedger {
    * estornada durante o Pix vira reversed (e o repasse fica retido, RN06 (a)).
    */
   markFailed(input: { payoutId: string; reason: string; now: Date }): Promise<void>;
-  /** Sem resposta do gateway: fica processing, só com o erro (B7-2). */
+  /** Sem resposta do gateway, ou sem decifrar a chave: fica processing, só com o erro (B7-2). */
   markStuck(input: { payoutId: string; error: string; now: Date }): Promise<void>;
   /** O alerta `payout_failed`, um aberto por repasse. */
   openFailedAlert(input: { payoutId: string; reason: string }): Promise<void>;
