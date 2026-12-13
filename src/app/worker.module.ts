@@ -16,6 +16,7 @@ import { JobsModule } from '@/shared/jobs/jobs.module';
 import { CryptoModule } from '@/shared/crypto/crypto.module';
 import { StorageModule } from '@/shared/storage/storage.module';
 import { ObservabilityModule } from '@/shared/observability/observability.module';
+import { RedisModule } from '@/shared/redis/redis.module';
 
 /** Processo das rotinas agendadas e filas, separado da API (decisão 135). */
 @Module({
@@ -28,6 +29,8 @@ import { ObservabilityModule } from '@/shared/observability/observability.module
     StorageModule,
     // A chave Pix do repasse é decifrada no job do Pix de saída (Repasse RN05).
     CryptoModule,
+    // A trava da cobrança no Asaas, que a API e o worker montam igual.
+    RedisModule,
     LogsWorkerModule,
     ProductEventsWorkerModule,
     AccessWorkerModule,

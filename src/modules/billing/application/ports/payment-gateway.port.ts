@@ -10,11 +10,16 @@ export type ChargeOutcome = 'pending' | 'confirmed' | 'refused';
 
 /**
  * O estado de uma cobrança na consulta (RN09: o webhook é gatilho, a consulta
- * é a fonte). `overdue` é o Pix vencido ainda não cancelado.
+ * é a fonte). `overdue` é o Pix vencido ainda não cancelado. `under_review` é
+ * o Pix pago e retido em análise (decisão 511(3)); `unknown`, o estado que o
+ * adaptador não sabe traduzir. Nenhum dos dois paga nem cancela, e o segundo
+ * vira alerta na reconciliação (decisão 513).
  */
 export type GatewayChargeStatus =
   | 'pending'
   | 'overdue'
+  | 'under_review'
+  | 'unknown'
   | 'confirmed'
   | 'refused'
   | 'canceled'

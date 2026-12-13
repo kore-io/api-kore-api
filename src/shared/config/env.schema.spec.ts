@@ -364,6 +364,53 @@ describe('validateEnv', () => {
     ).toThrow(/PAYMENT_GATEWAY_PROVIDER/);
   });
 
+  describe('O Asaas (decisão 511(6))', () => {
+    const asaas = {
+      ...validConfig,
+      APP_ENV: 'homolog',
+      PAYMENT_GATEWAY_PROVIDER: 'asaas',
+      ASAAS_API_KEY: '$aact_hmlg_chave-de-teste',
+      PAYMENT_WEBHOOK_SECRET: 'segredo-proprio-do-webhook-com-32-ou-mais',
+    };
+    const errorOf = (overrides: Record<string, unknown>) => {
+      try {
+        validateEnv({ config: { ...asaas, ...overrides } });
+        return '';
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    const GATEWAY = /PAYMENT_GATEWAY_PROVIDER|ASAAS_API_KEY|PAYMENT_WEBHOOK_SECRET/;
+
+    it('em homolog, com a chave do sandbox, o gateway não é recusado', () => {
+      expect(errorOf({})).not.toMatch(GATEWAY);
+    });
+
+    it.each(['local', 'test', 'production'])('com APP_ENV %s, recusa o provedor', (appEnv) => {
+      expect(errorOf({ APP_ENV: appEnv })).toContain(
+        'PAYMENT_GATEWAY_PROVIDER: o Asaas só é aceito com APP_ENV homolog',
+      );
+    });
+
+    it('recusa a chave de produção e a ausente, sem mostrar o valor', () => {
+      const message = errorOf({ ASAAS_API_KEY: '$aact_prod_chave-real' });
+      expect(message).toContain('ASAAS_API_KEY: só a chave do sandbox é aceita');
+      expect(message).not.toContain('chave-real');
+      expect(errorOf({ ASAAS_API_KEY: undefined })).toContain('ASAAS_API_KEY: obrigatória');
+    });
+
+    it('recusa o segredo do webhook que o Asaas não aceita, ou igual à chave', () => {
+      for (const secret of ['x'.repeat(256), 'com espaço no meio do segredo do webhook'])
+        expect(errorOf({ PAYMENT_WEBHOOK_SECRET: secret })).toContain(
+          'PAYMENT_WEBHOOK_SECRET: com o Asaas',
+        );
+      const same = asaas.ASAAS_API_KEY.padEnd(40, '0');
+      expect(errorOf({ PAYMENT_WEBHOOK_SECRET: same, ASAAS_API_KEY: same })).toContain(
+        'PAYMENT_WEBHOOK_SECRET: não pode ser a chave da API',
+      );
+    });
+  });
+
   it('Backoffice - acesso RN01 (B9-2) - GOOGLE_STAFF_DOMAIN é opcional em local e test e obrigatória em homolog e production', () => {
     expect(() => validateEnv({ config: validConfig })).not.toThrow();
     expect(() => validateEnv({ config: { ...validConfig, APP_ENV: 'homolog' } })).toThrow(

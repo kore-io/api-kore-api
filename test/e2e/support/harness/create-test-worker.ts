@@ -1,6 +1,6 @@
 import { WorkerHost } from '@nestjs/bullmq';
 import { DiscoveryService } from '@nestjs/core';
-import { Test, TestingModule } from '@nestjs/testing';
+import { Test, TestingModule, type TestingModuleBuilder } from '@nestjs/testing';
 import { Queue } from 'bullmq';
 import { WorkerModule } from '@/app/worker.module';
 
@@ -25,8 +25,13 @@ const SCHEDULERS_START = new Date('2100-01-01T00:00:00Z');
  * de vez em quando. O teste não depende do job em voo; as chaves do prefixo
  * do arquivo são apagadas depois (test/e2e/setup/queue-cleanup.ts).
  */
-export async function createTestWorker(): Promise<TestingModule> {
-  const worker = await Test.createTestingModule({ imports: [WorkerModule] }).compile();
+export async function createTestWorker({
+  override,
+}: {
+  override?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
+} = {}): Promise<TestingModule> {
+  const builder = Test.createTestingModule({ imports: [WorkerModule] });
+  const worker = await (override ? override(builder) : builder).compile();
   await worker.init();
   await holdSchedulers(worker);
   const close = worker.close.bind(worker);
