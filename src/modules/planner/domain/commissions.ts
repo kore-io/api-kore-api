@@ -1,3 +1,10 @@
+import {
+  groupCommissionParts,
+  isLatePart,
+  nextPartRelease,
+  type CommissionPartsSummary,
+} from '@/modules/billing/domain/payouts/commission-parts';
+
 export type ReferralSource =
   | 'created_by_planner'
   | 'created_by_seller'
@@ -5,9 +12,13 @@ export type ReferralSource =
   | 'invited_before_payment'
   | 'admin_reassigned';
 
-/** Uma comissão como a indicadora a lê (Comissões do indicador RN07 e RN10). */
+/** A parte de uma comissão como a indicadora a lê (Comissões do indicador RN07 e RN10). */
 export interface CommissionRow {
   id: string;
+  paymentId: string;
+  /** A parcela desta parte (decisão 524(1)); a entrada dela em `receivedAt`. */
+  installmentNumber: number;
+  receivedAt: Date | null;
   weddingId: string;
   weddingPurged: boolean;
   partnerNames: [string, string] | null;
@@ -92,15 +103,21 @@ export function commissionBalances(
 
 /**
  * A próxima liberação (decisão 349, acréscimo): a menor `availableAt` das
- * comissões pending; nula sem nenhuma.
+ * comissões pending; nula sem nenhuma. A parte atrasada não tem data (524(6)).
  */
-export function nextReleaseAt(rows: readonly CommissionRow[]): Date | null {
-  return rows
-    .filter((row) => row.status === 'pending')
-    .reduce<Date | null>(
-      (next, row) => (next === null || row.availableAt < next ? row.availableAt : next),
-      null,
-    );
+export function nextReleaseAt({
+  rows,
+  now,
+}: {
+  rows: readonly CommissionRow[];
+  now: Date;
+}): Date | null {
+  return nextPartRelease({ parts: rows, now });
+}
+
+/** Alguma parcela passou da previsão sem entrar (decisão 524(6)). */
+export function hasLatePart({ rows, now }: { rows: readonly CommissionRow[]; now: Date }): boolean {
+  return rows.some((part) => isLatePart({ part, now }));
 }
 
 export interface WeddingCommissions {
@@ -124,6 +141,8 @@ export interface WeddingCommissions {
   totalCents: number;
   /** As datas de liberação das que aguardam ("Libera em 09/09" · "libera em 02/10 e em 10/10"). */
   releaseDates: Date[];
+  /** Há parcela atrasada deste casal: fora das datas (decisão 524(6)). */
+  late: boolean;
 }
 
 /** Os estados que entram nas somas por casal (RN08): Estornada, Bloqueada e Retida ficam fora. */
@@ -141,11 +160,14 @@ const COUNTED: readonly CommissionRow['status'][] = ['pending', 'available', 'pa
 export function commissionsByWedding({
   rows,
   adjustments = [],
+  now,
 }: {
   rows: readonly CommissionRow[];
   adjustments?: readonly AdjustmentRow[];
+  now: Date;
 }): WeddingCommissions[] {
   const byWedding = new Map<string, WeddingCommissions>();
+  const counted = new Set<string>();
   for (const row of rows) {
     const entry =
       byWedding.get(row.weddingId) ??
@@ -162,17 +184,21 @@ export function commissionsByWedding({
           receivedCents: 0,
           totalCents: 0,
           releaseDates: [],
+          late: false,
         })
         .get(row.weddingId)!;
     if (!COUNTED.includes(row.status)) continue;
-    entry.paymentsCount += 1;
+    // Pagamentos, e não partes (decisão 524).
+    if (!counted.has(row.paymentId)) entry.paymentsCount += 1;
+    counted.add(row.paymentId);
     entry.totalCents += row.amountCents;
     if (row.status === 'paid') entry.receivedCents += row.amountCents;
     if (row.status === 'available' && row.payoutId === null)
       entry.availableCents += row.amountCents;
     if (row.status === 'pending') {
       entry.pendingCents += row.amountCents;
-      entry.releaseDates.push(row.availableAt);
+      if (isLatePart({ part: row, now })) entry.late = true;
+      else entry.releaseDates.push(row.availableAt);
     }
   }
   const weddingOf = new Map(rows.map((row) => [row.id, row.weddingId]));
@@ -206,9 +232,12 @@ export function commissionCoupleNames(partnerNames: [string, string] | null): st
   return names.length > 0 ? names.join(' & ') : null;
 }
 
+/** A comissão de um pagamento, com as partes somadas (decisão 524). */
+export type PaymentCommission = CommissionRow & { parts: CommissionPartsSummary };
+
 /** Uma linha da aba Por pagamento: a comissão ou o ajuste (em vermelho, sem selo; RN07). */
 export type CommissionPaymentLine =
-  | { kind: 'commission'; at: Date; commission: CommissionRow }
+  | { kind: 'commission'; at: Date; commission: PaymentCommission }
   | {
       kind: 'adjustment';
       at: Date;
@@ -220,28 +249,53 @@ export type CommissionPaymentLine =
 /**
  * A aba Por pagamento: as comissões e os ajustes juntos, o mais novo primeiro;
  * o ajuste leva a comissão que ajustou, para a linha mostrar o casamento (347(2)).
+ * As partes de um pagamento são uma linha, e os ajustes do estorno delas também, um por
+ * repasse em que entraram (decisão 524).
  */
 export function commissionPaymentLines({
   rows,
   adjustments,
+  now,
 }: {
   rows: readonly CommissionRow[];
   adjustments: readonly AdjustmentRow[];
+  now: Date;
 }): CommissionPaymentLine[] {
   const byId = new Map(rows.map((row) => [row.id, row]));
   return [
-    ...rows.map((commission) => ({
+    ...groupCommissionParts({ rows, now }).map((commission) => ({
       kind: 'commission' as const,
       at: commission.createdAt,
       commission,
     })),
-    ...adjustments.map((adjustment) => ({
+    ...joinPartAdjustments({ adjustments, byId }).map((adjustment) => ({
       kind: 'adjustment' as const,
       at: adjustment.createdAt,
       adjustment,
       commission: adjustment.commissionId ? (byId.get(adjustment.commissionId) ?? null) : null,
     })),
   ].sort((left, right) => right.at.getTime() - left.at.getTime());
+}
+
+/** O estorno de um pagamento com partes já pagas gera um ajuste por parte: aqui, um só. */
+function joinPartAdjustments({
+  adjustments,
+  byId,
+}: {
+  adjustments: readonly AdjustmentRow[];
+  byId: ReadonlyMap<string, CommissionRow>;
+}): AdjustmentRow[] {
+  const joined = new Map<string, AdjustmentRow>();
+  for (const adjustment of adjustments) {
+    const paymentId = adjustment.commissionId && byId.get(adjustment.commissionId)?.paymentId;
+    const key = paymentId
+      ? [paymentId, adjustment.reason, adjustment.payoutId].join(':')
+      : adjustment.id;
+    const line = joined.get(key);
+    if (line) line.amountCents += adjustment.amountCents;
+    else joined.set(key, { ...adjustment });
+  }
+  return [...joined.values()];
 }
 
 export interface ReferredCommission {

@@ -3,11 +3,18 @@ import {
   commissionBalances,
   commissionPaymentLines,
   commissionsByWedding,
+  hasLatePart,
+  nextReleaseAt,
   type CommissionRow,
 } from './commissions';
 
+const now = new Date('2026-08-20T12:00:00Z');
 const row = (overrides: Partial<CommissionRow>): CommissionRow => ({
   id: 'c1',
+  // Um pagamento por comissão, salvo quando o teste divide em partes.
+  paymentId: `pay-${overrides.id ?? 'c1'}`,
+  installmentNumber: 1,
+  receivedAt: new Date('2026-08-10T12:00:00Z'),
   weddingId: 'w1',
   weddingPurged: false,
   partnerNames: ['Ana', 'Marcos'],
@@ -60,7 +67,7 @@ describe('Os saldos e a soma por casamento (Comissões do indicador RN02, RN07 e
   });
 
   it('RN07 e RN08 - por casamento: a soma e as datas de liberação em ordem', () => {
-    const [first, second] = commissionsByWedding({ rows });
+    const [first, second] = commissionsByWedding({ rows, now });
     expect(first).toMatchObject({ weddingId: 'w1', availableCents: 6_742, pendingCents: 2_740 });
     expect(first.releaseDates.map((date) => date.toISOString().slice(0, 10))).toEqual([
       '2026-10-02',
@@ -125,7 +132,7 @@ describe('Os saldos e a soma por casamento (Comissões do indicador RN02, RN07 e
   });
 
   it('RN07 e RN08 (decisão 346(1)) - por casamento: a origem, os pagamentos, o já recebido e o total, sem Estornada, Bloqueada e Retida', () => {
-    const [first, second] = commissionsByWedding({ rows });
+    const [first, second] = commissionsByWedding({ rows, now });
     expect(first).toMatchObject({
       referralSource: 'referral_link',
       paymentsCount: 5,
@@ -133,7 +140,7 @@ describe('Os saldos e a soma por casamento (Comissões do indicador RN02, RN07 e
       totalCents: 6_742 + 1_740 + 1_000 + 5_000 + 3_000,
     });
     expect(second).toMatchObject({ paymentsCount: 1, receivedCents: 0, totalCents: 500 });
-    const [onlyReversed] = commissionsByWedding({ rows: [row({ status: 'reversed' })] });
+    const [onlyReversed] = commissionsByWedding({ rows: [row({ status: 'reversed' })], now });
     expect(onlyReversed).toMatchObject({ paymentsCount: 0, totalCents: 0 });
   });
 
@@ -144,6 +151,7 @@ describe('Os saldos e a soma por casamento (Comissões do indicador RN02, RN07 e
       row({ id: 'c2', weddingId: 'w2', status: 'available', amountCents: 500 }),
     ];
     const [first, second] = commissionsByWedding({
+      now,
       rows: weddingRows,
       adjustments: [
         // Sem repasse: no Disponível e no Total.
@@ -221,6 +229,7 @@ describe('Os saldos e a soma por casamento (Comissões do indicador RN02, RN07 e
       payoutStatus: null,
     };
     const lines = commissionPaymentLines({
+      now,
       rows: [row({ id: 'c1' })],
       adjustments: [
         { ...adjustment, id: 'x1', commissionId: 'c1' },
@@ -238,5 +247,67 @@ describe('Os saldos e a soma por casamento (Comissões do indicador RN02, RN07 e
         ['x2', null],
       ]),
     );
+  });
+
+  describe('as partes de um pagamento (decisão 524)', () => {
+    const part = (installmentNumber: number, overrides: Partial<CommissionRow>) =>
+      row({
+        id: `p${installmentNumber}`,
+        paymentId: 'pay',
+        installmentNumber,
+        amountCents: 561,
+        ...overrides,
+      });
+    const rows = [
+      part(1, { status: 'paid', payoutId: 'r1' }),
+      part(2, { status: 'paid', payoutId: 'r1' }),
+      part(3, { status: 'available' }),
+      part(4, { receivedAt: null, availableAt: new Date('2026-08-19T12:00:00Z') }),
+      part(5, { receivedAt: null, availableAt: new Date('2026-09-20T12:00:00Z') }),
+    ];
+
+    it('por casamento conta um pagamento, e a parte atrasada fica fora das datas', () => {
+      const [wedding] = commissionsByWedding({ rows, now });
+      expect(wedding).toMatchObject({
+        paymentsCount: 1,
+        receivedCents: 1_122,
+        availableCents: 561,
+        pendingCents: 1_122,
+        totalCents: 2_805,
+        releaseDates: [new Date('2026-09-20T12:00:00Z')],
+        late: true,
+      });
+    });
+
+    it('a próxima liberação pula a atrasada', () => {
+      expect(nextReleaseAt({ rows, now })).toEqual(new Date('2026-09-20T12:00:00Z'));
+      expect(hasLatePart({ rows, now })).toBe(true);
+      expect(nextReleaseAt({ rows: rows.slice(0, 4), now })).toBeNull();
+      expect(hasLatePart({ rows: rows.slice(0, 3), now })).toBe(false);
+    });
+
+    it('por pagamento: uma linha, e um ajuste só para as partes já pagas', () => {
+      const adjustment = {
+        reason: 'refund',
+        createdAt: new Date('2026-09-01T12:00:00Z'),
+        amountCents: -561,
+        payoutId: null,
+        payoutStatus: null,
+      };
+      const lines = commissionPaymentLines({
+        rows,
+        adjustments: [
+          { ...adjustment, id: 'x1', commissionId: 'p1' },
+          { ...adjustment, id: 'x2', commissionId: 'p2' },
+          { ...adjustment, id: 'x3', commissionId: null, reason: 'manual' },
+        ],
+        now,
+      });
+      expect(
+        lines.map((line) =>
+          line.kind === 'commission' ? line.commission.amountCents : line.adjustment.amountCents,
+        ),
+      ).toEqual([-1_122, -561, 2_805]);
+    });
   });
 });

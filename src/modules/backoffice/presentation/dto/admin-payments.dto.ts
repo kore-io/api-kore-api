@@ -1,3 +1,4 @@
+import { CommissionPartsResponse } from '@/modules/billing/presentation/dto/commission-parts.dto';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsDate, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
@@ -144,6 +145,8 @@ class AdminPaymentCommissionResponse {
   /** O Admin vê o percentual (RN04). */
   ratePercent: number;
   status: string;
+  /** As partes, uma por parcela do cartão (decisão 524). */
+  @ApiProperty({ type: CommissionPartsResponse }) parts: CommissionPartsResponse;
 }
 
 class AdminPaymentRefundResponse {
@@ -249,6 +252,10 @@ export class AdminPaymentDetailResponse extends AdminPaymentRowResponse {
         requestedAt: iso(detail.refund.requestedAt),
         failedAt: iso(detail.refund.failedAt),
         refundedAt: iso(detail.refund.refundedAt),
+      },
+      commission: detail.commission && {
+        ...detail.commission,
+        parts: CommissionPartsResponse.from({ parts: detail.commission.parts }),
       },
       dispute: { disputedAt: iso(detail.dispute.disputedAt), deadline: detail.dispute.deadline },
     };

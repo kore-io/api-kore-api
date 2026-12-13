@@ -1,3 +1,4 @@
+import { groupCommissionParts } from '@/modules/billing/domain/payouts/commission-parts';
 import { deletionStatesOf } from './deletion-states';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@/generated/prisma/client';
@@ -318,22 +319,38 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
     referrerId: string;
     page: number;
   }): Promise<Page<AdminReferrerStatementEntry>> {
+    // Uma linha por pagamento, e não por parte; os ajustes do estorno das partes já pagas também
+    // se juntam, um por repasse em que entraram (decisão 524).
+    const entries = Prisma.sql`
+      SELECT 'commission' AS kind, (array_agg(c.id ORDER BY c.installment_number))[1] AS id,
+             min(c.created_at) AS created_at, array_agg(c.id) AS ids, c.payment_id,
+             (array_agg(c.id ORDER BY c.installment_number))[1] AS commission_id
+      FROM commissions c WHERE c.referrer_id = ${referrerId}::uuid GROUP BY c.payment_id
+      UNION ALL
+      SELECT 'adjustment', (array_agg(a.id ORDER BY a.created_at, a.id))[1],
+             min(a.created_at), array_agg(a.id), NULL,
+             (array_agg(f.id))[1]
+      FROM commission_adjustments a
+      LEFT JOIN commissions c ON c.id = a.commission_id
+      LEFT JOIN commissions f ON f.payment_id = c.payment_id AND f.installment_number = 1
+      WHERE a.referrer_id = ${referrerId}::uuid
+      GROUP BY COALESCE(c.payment_id, a.id), a.reason, a.payout_id`;
     const [counted, rows] = await Promise.all([
-      this.db.$queryRaw<{ total: bigint }[]>`
-        SELECT (SELECT count(*) FROM commissions WHERE referrer_id = ${referrerId}::uuid)
-             + (SELECT count(*) FROM commission_adjustments WHERE referrer_id = ${referrerId}::uuid)
-          AS total`,
-      this.db.$queryRaw<{ kind: 'commission' | 'adjustment'; id: string; created_at: Date }[]>`
-        SELECT 'commission' AS kind, id, created_at FROM commissions
-          WHERE referrer_id = ${referrerId}::uuid
-        UNION ALL
-        SELECT 'adjustment' AS kind, id, created_at FROM commission_adjustments
-          WHERE referrer_id = ${referrerId}::uuid
+      this.db.$queryRaw<{ total: bigint }[]>`SELECT count(*) AS total FROM (${entries}) e`,
+      this.db.$queryRaw<
+        {
+          kind: 'commission' | 'adjustment';
+          id: string;
+          ids: string[];
+          commission_id: string | null;
+        }[]
+      >`
+        SELECT kind, id, ids, commission_id FROM (${entries}) e
         ORDER BY created_at DESC, id DESC
         LIMIT ${STATEMENT_PAGE_SIZE} OFFSET ${(page - 1) * STATEMENT_PAGE_SIZE}`,
     ]);
     const ids = (kind: 'commission' | 'adjustment') =>
-      rows.filter((row) => row.kind === kind).map((row) => row.id);
+      rows.filter((row) => row.kind === kind).flatMap((row) => row.ids);
     const [commissions, adjustments] = await Promise.all([
       this.db.commission.findMany({
         where: { id: { in: ids('commission') } },
@@ -341,6 +358,9 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
           id: true,
           createdAt: true,
           weddingId: true,
+          paymentId: true,
+          installmentNumber: true,
+          receivedAt: true,
           baseAmountCents: true,
           ratePercent: true,
           amountCents: true,
@@ -367,14 +387,13 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
           reason: true,
           amountCents: true,
           note: true,
-          commissionId: true,
           payoutId: true,
           createdBy: { select: { id: true, name: true } },
         },
       }),
     ]);
     const byId = new Map<string, AdminReferrerStatementEntry>();
-    for (const commission of commissions) {
+    for (const commission of groupCommissionParts({ rows: commissions, now: new Date() })) {
       const purged = commission.wedding.status === 'purged';
       const [first, second] = commission.wedding.partners;
       byId.set(commission.id, {
@@ -395,25 +414,31 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
         amountCents: commission.amountCents,
         status: commission.status,
         blockReason: commission.blockReason,
+        parts: commission.parts,
         availableAt: commission.availableAt,
         paidAt: commission.paidAt,
         payoutId: commission.payoutId,
       });
     }
-    for (const adjustment of adjustments)
-      byId.set(adjustment.id, {
+    for (const row of rows.filter(({ kind }) => kind === 'adjustment')) {
+      const own = adjustments.filter(({ id }) => row.ids.includes(id));
+      const adjustment = own.find(({ id }) => id === row.id);
+      if (!adjustment) continue;
+      byId.set(row.id, {
         kind: 'adjustment',
-        id: adjustment.id,
+        id: row.id,
         createdAt: adjustment.createdAt,
         reason: adjustment.reason,
-        amountCents: adjustment.amountCents,
+        amountCents: own.reduce((total, { amountCents }) => total + amountCents, 0),
         note: adjustment.note,
-        commissionId: adjustment.commissionId,
+        // O da linha do pagamento no extrato: a primeira parte.
+        commissionId: row.commission_id,
         payoutId: adjustment.payoutId,
         createdBy: adjustment.createdBy
           ? { userId: adjustment.createdBy.id, name: adjustment.createdBy.name }
           : null,
       });
+    }
     return {
       items: rows.flatMap((row) => byId.get(row.id) ?? []),
       page,

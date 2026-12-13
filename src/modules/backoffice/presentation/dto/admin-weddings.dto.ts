@@ -1,3 +1,4 @@
+import { CommissionPartsResponse } from '@/modules/billing/presentation/dto/commission-parts.dto';
 import {
   DATA_SUBJECT_STATES,
   type DataSubjectState,
@@ -426,6 +427,8 @@ class AdminWeddingLogResponse {
 class AdminWeddingPaymentCommissionResponse {
   amountCents: number;
   status: string;
+  /** As partes, uma por parcela do cartão (decisão 524). */
+  @ApiProperty({ type: CommissionPartsResponse }) parts: CommissionPartsResponse;
   /** "R$ 67,42 de Juliana Prado, Disponível". */
   referrerName: string;
   /** A conta foi excluída (Conta RN11). */
@@ -529,6 +532,10 @@ export class AdminWeddingDetailResponse {
               ...payment,
               createdAt: payment.createdAt.toISOString(),
               paidAt: payment.paidAt?.toISOString() ?? null,
+              commission: payment.commission && {
+                ...payment.commission,
+                parts: CommissionPartsResponse.from({ parts: payment.commission.parts }),
+              },
             })),
             courtesies: detail.billing.courtesies.map((courtesy) => ({
               ...courtesy,

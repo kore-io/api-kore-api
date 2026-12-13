@@ -15,6 +15,9 @@ const row = (clickable: boolean) => ({
 
 const commission = (overrides: Partial<CommissionRow>): CommissionRow => ({
   id: 'c',
+  paymentId: 'p',
+  installmentNumber: 1,
+  receivedAt: new Date('2026-08-10T12:00:00Z'),
   weddingId: 'w-colabora',
   weddingPurged: false,
   partnerNames: ['Ana', 'Marcos'],

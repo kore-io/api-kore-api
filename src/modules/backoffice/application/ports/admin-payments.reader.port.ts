@@ -1,3 +1,4 @@
+import type { CommissionPartsSummary } from '@/modules/billing/domain/payouts/commission-parts';
 import type { WeddingRefundState } from '@/modules/billing/domain/refunds/refund-preview';
 import type { PaymentsCsvRow } from '@/modules/backoffice/domain/payments-csv';
 import type { Page } from './admin-weddings.reader.port';
@@ -65,7 +66,13 @@ export interface AdminPaymentDetail extends AdminPaymentRow {
   appliedAt: Date | null;
   appliedByAdminAt: Date | null;
   referrer: { id: string; name: string; accountDeleted: boolean } | null;
-  commission: { amountCents: number; ratePercent: number; status: string } | null;
+  /** A soma das partes do pagamento (decisão 524). */
+  commission: {
+    amountCents: number;
+    ratePercent: number;
+    status: string;
+    parts: CommissionPartsSummary;
+  } | null;
   refund: {
     origin: string | null;
     requestedAt: Date | null;
@@ -109,6 +116,7 @@ export interface AdminPaymentsReader {
       commission: {
         amountCents: number;
         status: string;
+        parts: CommissionPartsSummary;
         referrerName: string;
         referrerNameAccountDeleted: boolean;
       } | null;

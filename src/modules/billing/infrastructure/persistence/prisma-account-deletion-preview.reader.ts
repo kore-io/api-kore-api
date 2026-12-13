@@ -128,7 +128,7 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
         otherOwnerRequested: false,
       });
 
-    const payout = await this.payout({ userId });
+    const payout = await this.payout({ userId, now });
     if (payout.processing)
       holds.push({ kind: 'payout_processing', weddingName: null, until: null });
     const candidates = await db.$queryRaw<
@@ -183,9 +183,10 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
   /**
    * O saldo da pessoa indicadora (RN08; 475, A9 e A10): nulo sem saldo nem comissão. O
    * encerramento espera todas as comissões (RN15), então a data é a da última a liberar; a
-   * retida e a bloqueada não têm data para liberar, e a previsão fica nula (496(1)).
+   * retida, a bloqueada e a parcela atrasada (524(6)) não têm data para liberar, e a previsão
+   * fica nula (496(1)).
    */
-  private async payout({ userId }: { userId: string }) {
+  private async payout({ userId, now }: { userId: string; now: Date }) {
     const db = this.tenant.client();
     // A RLS de `referrers` deixa ler as linhas de todos: o filtro é daqui.
     const referrer = await db.referrer.findUnique({
@@ -197,7 +198,11 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
       { available: bigint | null; pending: bigint | null; last_release: Date | null }[]
     >`SELECT sum(amount_cents) FILTER (WHERE status = 'available' AND payout_id IS NULL) AS available,
              sum(amount_cents) FILTER (WHERE status = 'pending') AS pending,
-             CASE WHEN bool_or(status IN ('held', 'blocked')) THEN NULL
+             CASE WHEN bool_or(status IN ('held', 'blocked') OR (
+                         status = 'pending' AND received_at IS NULL
+                         AND (available_at AT TIME ZONE 'America/Sao_Paulo')::date
+                             < (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date))
+                  THEN NULL
                   ELSE max(available_at) FILTER (WHERE status = 'pending') END AS last_release
       FROM referrer_commissions()`;
     const adjustments = await db.commissionAdjustment.aggregate({

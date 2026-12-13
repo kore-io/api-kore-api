@@ -1,3 +1,4 @@
+import type { CommissionPartsSummary } from '@/modules/billing/domain/payouts/commission-parts';
 import type { DataSubjectState } from '@/modules/backoffice/domain/data-subject-request';
 import type { StaffRole } from '@/modules/backoffice/domain/staff';
 import type { AdminWeddingRow, Page } from './admin-weddings.reader.port';
@@ -132,6 +133,7 @@ export type AdminReferrerStatementEntry =
       amountCents: number;
       status: 'pending' | 'available' | 'paid' | 'reversed' | 'blocked' | 'held';
       blockReason: 'self_referral' | 'referrer_blocked' | 'admin' | 'wedding_blocked' | null;
+      parts: CommissionPartsSummary;
       availableAt: Date;
       paidAt: Date | null;
       payoutId: string | null;

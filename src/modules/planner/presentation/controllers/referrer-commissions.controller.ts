@@ -15,6 +15,7 @@ import { toHttpError } from '@/modules/access/presentation/errors/access-http-er
 import { SnapshotRead } from '@/modules/access/presentation/http/decorators/snapshot-read.decorator';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
 import { ListReferrerCommissions } from '@/modules/planner/application/referrer-commissions.use-case';
+import { CommissionPartsResponse } from '@/modules/billing/presentation/dto/commission-parts.dto';
 import {
   commissionCoupleNames,
   type CommissionPaymentLine,
@@ -72,9 +73,14 @@ class CommissionBalancesResponse {
    */
   @ApiProperty({ type: String, format: 'date', nullable: true, example: '2026-09-09' })
   nextReleaseAt: string | null;
+  /** Há parcela que passou da previsão sem entrar; ela não entra em `nextReleaseAt` (524(6)). */
+  @ApiProperty() late: boolean;
 }
 
-/** Uma comissão, na aba Por pagamento (RN07). */
+/**
+ * A comissão de um pagamento, na aba Por pagamento (RN07). Os valores somam as partes, e o
+ * `status`, as datas e os motivos são os da parte que mais pede atenção (decisão 524).
+ */
 class CommissionLineResponse {
   @ApiProperty({ enum: ['commission'] }) kind: 'commission';
   @ApiProperty({ format: 'uuid' }) commissionId: string;
@@ -103,7 +109,9 @@ class CommissionLineResponse {
    */
   @ApiProperty({ enum: ['refund', 'dispute'], nullable: true })
   holdReason: CommissionRow['holdReason'];
-  /** "Libera em 09/09". */
+  /** "3 de 12 recebidas", com o que já liberou e a próxima data (decisão 524). */
+  @ApiProperty({ type: CommissionPartsResponse }) parts: CommissionPartsResponse;
+  /** "Libera em 09/09"; com parcela atrasada a data já passou: use `parts`. */
   @ApiProperty({ format: 'date-time' }) availableAt: string;
   /** "Paga em dd/mm". */
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) paidAt: string | null;
@@ -160,6 +168,8 @@ class WeddingCommissionsResponse {
   @ApiProperty({ example: 8482 }) totalCents: number;
   /** "Libera em 09/09" · "libera em 02/10 e em 10/10"; vazio, "nada a liberar agora". */
   @ApiProperty({ type: [String], format: 'date-time' }) releaseDates: string[];
+  /** Há parcela deste casal que passou da previsão sem entrar; fora de `releaseDates` (524(6)). */
+  @ApiProperty() late: boolean;
 }
 
 @ApiExtraModels(CommissionLineResponse, AdjustmentLineResponse, WeddingCommissionsResponse)
@@ -213,6 +223,7 @@ function paymentLine(line: CommissionPaymentLine): CommissionLineResponse | Adju
     status: row.status,
     blockReason: row.blockReason,
     holdReason: row.holdReason,
+    parts: CommissionPartsResponse.from({ parts: row.parts }),
     availableAt: row.availableAt.toISOString(),
     paidAt: row.paidAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -232,6 +243,7 @@ function weddingLine(row: WeddingCommissions): WeddingCommissionsResponse {
     receivedCents: row.receivedCents,
     totalCents: row.totalCents,
     releaseDates: row.releaseDates.map((date) => date.toISOString()),
+    late: row.late,
   };
 }
 
@@ -254,6 +266,7 @@ export class ReferrerCommissionsController {
         userId: session.userId,
         view: query.view ?? 'payment',
         page: query.page ?? 1,
+        now: new Date(),
       });
       const { balances, page, pageSize, total } = view;
       return {

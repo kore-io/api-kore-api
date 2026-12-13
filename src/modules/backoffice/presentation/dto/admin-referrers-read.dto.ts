@@ -1,3 +1,4 @@
+import { CommissionPartsResponse } from '@/modules/billing/presentation/dto/commission-parts.dto';
 import {
   DATA_SUBJECT_STATES,
   type DataSubjectState,
@@ -213,7 +214,7 @@ class AdminReferrerCreatedByResponse {
 }
 
 /**
- * Uma linha do extrato: `commission` (a comissão de um pagamento) ou
+ * Uma linha do extrato: `commission` (a comissão de um pagamento, com as partes somadas) ou
  * `adjustment` (o "Ajuste manual" e os ajustes do estorno da comissão paga).
  * Os campos de um tipo vêm nulos no outro.
  */
@@ -248,6 +249,9 @@ class AdminReferrerStatementEntryResponse {
     nullable: true,
   })
   blockReason: string | null;
+  /** As partes, uma por parcela do cartão (decisão 524); nulo no ajuste. */
+  @ApiProperty({ type: CommissionPartsResponse, nullable: true })
+  parts: CommissionPartsResponse | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) availableAt: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) paidAt: string | null;
   /** O motivo do ajuste: `manual` é o "Ajuste manual". */
@@ -285,6 +289,7 @@ class AdminReferrerStatementEntryResponse {
         ratePercent: entry.ratePercent,
         status: entry.status,
         blockReason: entry.blockReason,
+        parts: CommissionPartsResponse.from({ parts: entry.parts }),
         availableAt: entry.availableAt.toISOString(),
         paidAt: entry.paidAt?.toISOString() ?? null,
         adjustmentReason: null,
@@ -305,6 +310,7 @@ class AdminReferrerStatementEntryResponse {
       ratePercent: null,
       status: null,
       blockReason: null,
+      parts: null,
       availableAt: null,
       paidAt: null,
       adjustmentReason: entry.reason,
