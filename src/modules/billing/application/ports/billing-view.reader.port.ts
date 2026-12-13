@@ -20,7 +20,20 @@ export interface BillingPendingPayment {
   endDate: string;
   amountCents: number;
   dueAt: Date | null;
+  /** Nulo no Pix enquanto o código não chegou do gateway (decisão 516(2)). */
   pixCopyPaste: string | null;
+  /** O Pix foi pago e o banco o analisa (decisão 511(3)). */
+  underReview: boolean;
+}
+
+/** O Pix que o banco devolveu antes de confirmar (decisões 513 e 516(2)). */
+export interface BillingReturnedPix {
+  paymentId: string;
+  kind: 'publication' | 'extension';
+  /** A data de saída do ar pedida, AAAA-MM-DD, para gerar o novo. */
+  endDate: string;
+  amountCents: number;
+  returnedAt: Date;
 }
 
 export interface BillingPaymentRow {
@@ -50,6 +63,8 @@ export interface BillingPaymentRow {
 /** Só o dono (RLS de payments): o pendente, os pagamentos aplicados e o último pagador. */
 export interface BillingMoneyView {
   pendingPayment: BillingPendingPayment | null;
+  /** Só enquanto é a última tentativa do casamento. */
+  returnedPix: BillingReturnedPix | null;
   payments: BillingPaymentRow[];
   /** O hash fica no servidor: serve só para achar o cliente do gateway (decisão 316(3)). */
   lastPayer: { name: string; taxIdLast4: string; taxIdHash: string } | null;

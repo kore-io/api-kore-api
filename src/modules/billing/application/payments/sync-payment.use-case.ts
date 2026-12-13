@@ -127,7 +127,13 @@ export class SyncPaymentWithGateway {
       switch (charge.status) {
         case 'pending':
         case 'overdue':
-        case 'under_review':
+        case 'under_review': {
+          // Só a tela muda (decisão 516(2)): a análise não paga nem cancela.
+          const underReview = charge.status === 'under_review';
+          if (payment.status === 'pending' && underReview !== (payment.underReviewAt !== null))
+            await this.ledger.setUnderReview({ paymentId, since: underReview ? now : null });
+          return 'unchanged';
+        }
         case 'unknown':
           return 'unchanged';
         case 'refused':
@@ -651,7 +657,8 @@ export class SyncPaymentWithGateway {
         payment.method === 'pix' &&
         payment.dueAt !== null &&
         payment.dueAt.getTime() <= now.getTime());
-    await this.ledger.markCanceled({ paymentId: payment.id, now });
+    const pixReturned = reason === 'refunded_before_confirmation' && payment.method === 'pix';
+    await this.ledger.markCanceled({ paymentId: payment.id, now, pixReturned });
     await this.ledger.log({
       entry: {
         action: 'payment.canceled',
@@ -661,13 +668,23 @@ export class SyncPaymentWithGateway {
         data: { reason: expired ? 'pix_expired' : (reason ?? 'gateway') },
       },
     });
-    // O e-mail fala da publicação; o Pix vencido da extensão entra com a extensão.
-    if (!expired || payment.kind !== 'publication') return;
+    // O e-mail do vencido fala só da publicação; o do vencido da extensão entra
+    // com a extensão. O do devolvido tem as duas versões (decisão 516(3)).
+    if (!pixReturned && (!expired || payment.kind !== 'publication')) return;
     const recipients = await this.ledger.billingRecipients({ weddingId: wedding.id });
     const partnerNames = await this.ledger.partnerNames({ weddingId: wedding.id });
     for (const recipient of recipients) {
       this.transaction.schedule(() =>
-        this.mailer.pixExpired({ notice: { to: recipient.email, partnerNames } }),
+        pixReturned
+          ? this.mailer.pixReturned({
+              notice: {
+                to: recipient.email,
+                firstName: recipient.firstName,
+                kind: payment.kind,
+                partnerNames,
+              },
+            })
+          : this.mailer.pixExpired({ notice: { to: recipient.email, partnerNames } }),
       );
     }
   }

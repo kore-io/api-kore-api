@@ -73,6 +73,7 @@ export class PrismaPaymentLedger implements PaymentLedger {
         gatewayPaymentId: true,
         shortCode: true,
         dueAt: true,
+        underReviewAt: true,
         createdAt: true,
         cardLast4: true,
         refundOrigin: true,
@@ -187,10 +188,31 @@ export class PrismaPaymentLedger implements PaymentLedger {
     });
   }
 
-  async markCanceled({ paymentId, now }: { paymentId: string; now: Date }): Promise<void> {
+  async markCanceled({
+    paymentId,
+    now,
+    pixReturned = false,
+  }: {
+    paymentId: string;
+    now: Date;
+    pixReturned?: boolean;
+  }): Promise<void> {
     await this.db().payment.updateMany({
       where: { id: paymentId, status: 'pending' },
-      data: { status: 'canceled', canceledAt: now },
+      data: { status: 'canceled', canceledAt: now, ...(pixReturned ? { pixReturnedAt: now } : {}) },
+    });
+  }
+
+  async setUnderReview({
+    paymentId,
+    since,
+  }: {
+    paymentId: string;
+    since: Date | null;
+  }): Promise<void> {
+    await this.db().payment.updateMany({
+      where: { id: paymentId, status: 'pending' },
+      data: { underReviewAt: since },
     });
   }
 

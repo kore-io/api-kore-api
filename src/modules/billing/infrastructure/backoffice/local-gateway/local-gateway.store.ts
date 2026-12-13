@@ -225,6 +225,26 @@ export class LocalGatewayStore {
     );
   }
 
+  /** Rota dev: o pendente sem o copia e cola, ou com o da cobrança de volta (516(2)). */
+  async setPendingPixCode({
+    paymentId,
+    present,
+  }: {
+    paymentId: string;
+    present: boolean;
+  }): Promise<boolean> {
+    await this.ensureTables();
+    const changed = await this.db.$executeRawUnsafe(
+      `UPDATE payments p SET pix_copy_paste = CASE WHEN $2 THEN c.pix_copy_paste END
+       FROM ${LOCAL_GATEWAY_SCHEMA}.charges c
+       WHERE c.external_reference = $1 AND p.id = $1::uuid
+         AND p.status = 'pending' AND p.method = 'pix'`,
+      paymentId,
+      present,
+    );
+    return changed > 0;
+  }
+
   /** Muda o estado da cobrança; na confirmação, grava o total, a taxa e o líquido. */
   async updateCharge({
     id,

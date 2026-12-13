@@ -179,6 +179,12 @@ describe('ReconcilePayments (Publicar e pagar RN11)', () => {
       expect(await useCase.pending({ now })).toMatchObject({ changed: 0, alerts, errors: 0 });
       expect(cancelCharge).not.toHaveBeenCalled();
       expect(ledger.openAlert).toHaveBeenCalledTimes(alerts);
+      // A análise que passou do prazo alerta e também chega à tela (516(2)).
+      expect(sync.execute).toHaveBeenCalledWith({
+        paymentId: 'p1',
+        charge: charge('p1', status),
+        now,
+      });
     },
   );
 

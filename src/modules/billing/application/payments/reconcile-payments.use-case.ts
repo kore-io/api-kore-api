@@ -378,7 +378,7 @@ export class ReconcilePayments {
         paymentStatus: payment.status,
         gatewayStatus: charge.status,
       });
-      return 'unchanged';
+      return this.sync.execute({ paymentId: payment.id, charge, now });
     }
     const waiting = charge.status === 'pending' || charge.status === 'overdue';
     const expired = pixExpired({ payment, now });
