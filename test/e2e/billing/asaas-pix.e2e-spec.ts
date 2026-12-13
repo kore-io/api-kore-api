@@ -5,11 +5,16 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { ProcessGatewayEvent } from '@/modules/billing/application/payments/process-gateway-event.use-case';
 import { ReconcilePayments } from '@/modules/billing/application/payments/reconcile-payments.use-case';
+import {
+  PAYMENT_LEDGER,
+  type PaymentLedger,
+} from '@/modules/billing/application/ports/payment-ledger.port';
 import { PAYMENT_GATEWAY } from '@/modules/billing/application/ports/payment-gateway.port';
 import { addMonths } from '@/modules/billing/domain/payments/pricing';
 import { AsaasPaymentGateway } from '@/modules/billing/infrastructure/backoffice/asaas-gateway/asaas-payment-gateway';
 import { ASAAS_WEBHOOK_TOKEN_HEADER } from '@/modules/billing/infrastructure/backoffice/asaas-gateway/asaas-webhook';
 import { RedisChargeLock } from '@/modules/billing/infrastructure/backoffice/asaas-gateway/charge-lock';
+import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { localDate } from '@/shared/kernel/time/local-date';
 import { REDIS_CLIENT } from '@/shared/redis/redis.module';
@@ -256,7 +261,37 @@ describe('Pix pelo Asaas (Publicar e pagar RN03, RN09 e RN11; banco e Redis reai
     const charges = asaas.payments.filter((row) => row.externalReference === id);
     expect(charges).toHaveLength(1);
     expect(code.status).toBe(201);
-    expect(code.body).toMatchObject({ paymentId: id, pix: { copyPaste: `pix-${charges[0].id}` } });
+    const pixCopyPaste = `pix-${charges[0].id}`;
+    expect(code.body).toMatchObject({ paymentId: id, pix: { copyPaste: pixCopyPaste } });
+    // A tela do Pix lê daqui, não da resposta do pedido.
+    const billing = await request(app.getHttpServer())
+      .get(`/v1/weddings/${weddingId}/billing`)
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(JSON.stringify(billing.body)).toContain(`"pixCopyPaste":"${pixCopyPaste}"`);
+    const saved = await db.payment.findUniqueOrThrow({ where: { id } });
+    expect(saved).toMatchObject({ status: 'pending', gatewayPaymentId: charges[0].id });
+    expect(code.body).toMatchObject({ dueAt: saved.dueAt!.toISOString() });
+  });
+
+  it('RN03 - o código só entra no Pix pendente, sem código e com o mesmo id do gateway', async () => {
+    const { paymentId, charge } = await pending();
+    const ledger = worker.get<PaymentLedger>(PAYMENT_LEDGER);
+    const record = (gatewayPaymentId: string) =>
+      worker
+        .get(BackofficeTransaction)
+        .run(() =>
+          ledger.recordPixCode({ paymentId, gatewayPaymentId, pixCopyPaste: 'novo', dueAt: null }),
+        );
+    const set = (data: object) => db.payment.update({ where: { id: paymentId }, data });
+
+    expect(await record(charge.id)).toBe(false);
+    await set({ pixCopyPaste: null });
+    expect(await record('pay_outra')).toBe(false);
+    await set({ status: 'canceled', canceledAt: new Date() });
+    expect(await record(charge.id)).toBe(false);
+    await set({ status: 'pending', canceledAt: null });
+    expect(await record(charge.id)).toBe(true);
   });
 
   it.each(['/v3/customers', '/v3/payments'])(

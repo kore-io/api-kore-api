@@ -121,7 +121,8 @@ export class CreatePayment {
     @Inject(TAX_ID_HASHER) private readonly taxIds: TaxIdHasher,
     @Inject(APPLICATION_LOG_WRITER) private readonly log: ApplicationLogWriter,
     private readonly cancelPending: CancelPendingPayment,
-    @Inject(PAYMENT_LEDGER) private readonly ledger: Pick<PaymentLedger, 'openAlert'>,
+    @Inject(PAYMENT_LEDGER)
+    private readonly ledger: Pick<PaymentLedger, 'openAlert' | 'recordPixCode'>,
     private readonly backoffice: BackofficeTransaction,
   ) {}
 
@@ -193,7 +194,11 @@ export class CreatePayment {
     });
   }
 
-  /** O pendente com a cobrança gravada e sem o copia e cola: busca só o código. */
+  /**
+   * O pendente com a cobrança gravada e sem o copia e cola: busca só o código e
+   * o grava, porque a tela do Pix lê do GET billing. A função do passo 3 só
+   * escreve uma vez, então vai pela transação do backoffice.
+   */
   private async withPixCode({ payment }: { payment: OwnedPayment }): Promise<PaymentCreated> {
     const { gatewayPaymentId } = payment;
     if (
@@ -211,7 +216,11 @@ export class CreatePayment {
     const { expiresAt } = code;
     const dueAt =
       expiresAt && (!payment.dueAt || expiresAt < payment.dueAt) ? expiresAt : payment.dueAt;
-    return { ...created(payment), pixCopyPaste: code.pixCopyPaste, dueAt };
+    const { pixCopyPaste } = code;
+    await this.backoffice.run(() =>
+      this.ledger.recordPixCode({ paymentId: payment.id, gatewayPaymentId, pixCopyPaste, dueAt }),
+    );
+    return { ...created(payment), pixCopyPaste, dueAt };
   }
 
   /** O id do gateway antes do código: com ele gravado, ninguém cobra de novo. */

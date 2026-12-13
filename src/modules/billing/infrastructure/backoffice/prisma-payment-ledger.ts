@@ -147,6 +147,31 @@ export class PrismaPaymentLedger implements PaymentLedger {
     await this.db().payment.update({ where: { id: paymentId }, data: { appliedAt: now } });
   }
 
+  async recordPixCode({
+    paymentId,
+    gatewayPaymentId,
+    pixCopyPaste,
+    dueAt,
+  }: {
+    paymentId: string;
+    gatewayPaymentId: string;
+    pixCopyPaste: string;
+    dueAt: Date | null;
+  }): Promise<boolean> {
+    const { count } = await this.db().payment.updateMany({
+      where: {
+        id: paymentId,
+        status: 'pending',
+        method: 'pix',
+        pixCopyPaste: null,
+        // Nunca troca o id de outra cobrança já gravada.
+        OR: [{ gatewayPaymentId: null }, { gatewayPaymentId }],
+      },
+      data: { gatewayPaymentId, pixCopyPaste, dueAt },
+    });
+    return count > 0;
+  }
+
   async markFailed({
     paymentId,
     reason,
