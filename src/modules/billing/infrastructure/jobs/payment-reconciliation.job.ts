@@ -31,8 +31,10 @@ export class PaymentReconciliationProcessor extends WorkerHost {
     const daily = job.name === PAYMENT_RECONCILIATION_DAILY_SCHEDULER_ID;
     // Os repasses em processamento, na rodada diária (decisão 230, risco 5):
     // antes dos pagos, que podem gastar a cota e parar a rodada (decisão 515).
+    let quotaExhausted = false;
     if (daily) {
       const payouts = await this.payouts.execute({ now });
+      quotaExhausted = payouts.stopped ?? false;
       if (payouts.paid || payouts.failed || payouts.pending)
         logger.log(
           `Repasses em processamento: ${payouts.paid} pagos, ${payouts.failed} falhos, ` +
@@ -40,7 +42,7 @@ export class PaymentReconciliationProcessor extends WorkerHost {
         );
     }
     const tally = daily
-      ? await this.reconcile.daily({ now })
+      ? await this.reconcile.daily({ now, quotaExhausted })
       : await this.reconcile.pending({ now });
     // A cota acabou: nenhuma chamada a mais até a próxima rodada (decisão 515(3)).
     if (!daily && !tally.stopped) {

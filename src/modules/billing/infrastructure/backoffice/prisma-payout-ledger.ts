@@ -41,8 +41,9 @@ export class PrismaPayoutLedger implements PayoutLedger {
         external_ref: string;
         key_type: PixKeyType;
         key_encrypted: string;
+        last_error: string | null;
       }[]
-    >`SELECT p.status::text AS status, p.is_closing, p.amount_cents, p.external_ref,
+    >`SELECT p.status::text AS status, p.is_closing, p.amount_cents, p.external_ref, p.last_error,
              k.key_type::text AS key_type, k.key_encrypted
       FROM payouts p JOIN referrer_pix_keys k ON k.id = p.pix_key_id
       WHERE p.id = ${payoutId}::uuid FOR UPDATE OF p`;
@@ -69,6 +70,7 @@ export class PrismaPayoutLedger implements PayoutLedger {
       itemsCents: items.cents,
       heldCommissions: items.held,
       pixKey: { type: payout.key_type, encrypted: payout.key_encrypted },
+      lastError: payout.last_error,
     };
   }
 
@@ -274,7 +276,8 @@ export class PrismaPayoutLedger implements PayoutLedger {
       INSERT INTO alerts (id, type, entity_type, entity_id, data)
       VALUES (${uuidV7()}::uuid, 'payout_failed', 'payout', ${payoutId},
               ${JSON.stringify({ reason })}::jsonb)
-      ON CONFLICT (type, entity_type, entity_id) WHERE status = 'open' DO NOTHING`;
+      ON CONFLICT (type, entity_type, entity_id) WHERE status = 'open'
+      DO UPDATE SET data = EXCLUDED.data`;
   }
 
   async hasOpenFailedAlert({ payoutId }: { payoutId: string }): Promise<boolean> {

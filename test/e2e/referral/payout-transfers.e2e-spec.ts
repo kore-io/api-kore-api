@@ -609,6 +609,57 @@ describe('Repasse: o Pix de saída (Repasse RN05 e RN08; banco real)', () => {
     ).toEqual([{ amountCents: -person.commission.amountCents, reason: 'refund' }]);
   });
 
+  it('516(4) - o alerta aberto segue o motivo de maior risco, até o banco responder', async () => {
+    const { payoutId, externalRef } = await processing();
+    const gateway = worker.get<PaymentGateway>(PAYMENT_GATEWAY);
+    const attempt = () => worker.get(SendPayoutTransfer).execute({ payoutId, now: new Date() });
+    const reasonIs = async (reason: string) => {
+      expect(await openAlerts(payoutId)).toEqual([{ data: { reason } }]);
+      expect((await payout(payoutId)).lastError).toBe(reason);
+    };
+    const kms = kmsDown();
+    const send = jest
+      .spyOn(gateway, 'sendPixTransfer')
+      .mockRejectedValueOnce(new GatewayUnavailableError());
+    try {
+      await attempt();
+      await reasonIs('pix_key_unavailable');
+      // O envio sem resposta: o Pix pode ter saído.
+      kms.mockRestore();
+      await attempt();
+      expect(send).toHaveBeenCalledTimes(1);
+      await reasonIs('gateway_unavailable');
+      // Nem a chave que não abre nem a consulta que não acha voltam atrás.
+      const again = kmsDown();
+      await attempt();
+      again.mockRestore();
+      await reasonIs('gateway_unavailable');
+      await worker.get(ReconcilePayouts).execute({ now: new Date(), payoutId });
+      await reasonIs('gateway_unavailable');
+
+      // O Admin resolve o alerta à mão: o motivo do repasse continua valendo no novo.
+      await db.alert.updateMany({
+        where: { entityId: payoutId, type: 'payout_failed' },
+        data: { status: 'resolved', resolvedAt: new Date(), resolvedByUserId: await admin() },
+      });
+      const third = kmsDown();
+      await attempt();
+      third.mockRestore();
+      await reasonIs('gateway_unavailable');
+
+      // O banco recusa em definitivo: o repasse se resolveu, e vale o motivo dele.
+      await attempt();
+      expectStatus(
+        await devPaymentEvent({ app, paymentId: externalRef, event: 'payout-failed' }),
+        200,
+      );
+      await reasonIs('pix_key_not_found');
+      expect((await payout(payoutId)).status).toBe('requested');
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
   it('Casos de borda - a conciliação diária: o repasse em processamento sem Pix no gateway fica com o alerta', async () => {
     const person = await requested();
     // Em processamento, mas o Pix nunca chegou ao gateway (o job se perdeu).

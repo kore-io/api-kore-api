@@ -369,6 +369,22 @@ describe('ReconcilePayments (Publicar e pagar RN11)', () => {
       });
     });
 
+    it('já gasta nos repasses: não chama o gateway, guarda o dia em aberto e alerta', async () => {
+      const state = { completedDay: '2026-08-09', afterId: 'b' };
+      const { getCharge } = limited(10);
+      const listCharges = jest.fn();
+      const { useCase, ledger, progress } = build({
+        payments: { settled },
+        gateway: { getCharge, listCharges },
+        state,
+      });
+      expect(await useCase.daily({ now, quotaExhausted: true })).toMatchObject({ stopped: true });
+      expect(getCharge).not.toHaveBeenCalled();
+      expect(listCharges).not.toHaveBeenCalled();
+      expect(progress.save).toHaveBeenCalledWith(state);
+      expect(ledger.openAlert).toHaveBeenCalledTimes(1);
+    });
+
     it('a seguinte continua dali, dá a volta, inclui os dias que faltaram e fecha o dia', async () => {
       const state = { completedDay: '2026-08-09', afterId: 'b' };
       const { checked, progress, ledger } = await run(10, state);

@@ -162,16 +162,25 @@ export class ReconcilePayments {
 
   /**
    * A rodada diária: a lista do gateway, de poucas chamadas, e depois os pagos,
-   * uma chamada cada.
+   * uma chamada cada. Com a cota já gasta nos repasses, não chama o gateway: só
+   * guarda que o dia faltou e alerta.
    */
-  async daily({ now }: { now: Date }): Promise<ReconciliationTally> {
+  async daily({
+    now,
+    quotaExhausted = false,
+  }: {
+    now: Date;
+    quotaExhausted?: boolean;
+  }): Promise<ReconciliationTally> {
     const today = localDate({ at: now, timezone: DEFAULT_TIMEZONE });
     const state = await this.progress.load();
     const completedDay = state?.completedDay ?? previousDay(today);
     const tally = emptyTally();
-    await this.guarded(tally, 'lista', async () => {
-      add(tally, await this.gatewayList({ now }));
-    });
+    if (quotaExhausted) tally.stopped = true;
+    else
+      await this.guarded(tally, 'lista', async () => {
+        add(tally, await this.gatewayList({ now }));
+      });
 
     let afterId = state?.afterId ?? null;
     if (!tally.stopped) {

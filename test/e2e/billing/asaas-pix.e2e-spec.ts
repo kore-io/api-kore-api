@@ -329,9 +329,15 @@ describe('Pix pelo Asaas (Publicar e pagar RN03, RN09 e RN11; banco e Redis reai
       expect(found[0]).toMatchObject({
         type: 'webhook_failure',
         weddingId,
-        data: { reason: 'charge_refused', paymentStatus: 'pending', codes: ['invalid_value'] },
+        data: { reason: 'charge_refused', paymentStatus: 'pending' },
       });
-      expect(JSON.stringify(found)).not.toContain('529');
+      // Os códigos vão no Log, uma vez por recusa (decisão 516(5)).
+      const logs = await db.applicationLog.findMany({
+        where: { entityId: payment.id, action: 'payment.charge_refused' },
+      });
+      expect(logs.length).toBeGreaterThan(0);
+      for (const log of logs) expect(log.data).toEqual({ codes: ['invalid_value'] });
+      expect(JSON.stringify([found, logs])).not.toContain('529');
       // Corrigido o motivo, o mesmo pedido cobra.
       expect((await pay({ cookie, weddingId, key })).status).toBe(201);
     },
