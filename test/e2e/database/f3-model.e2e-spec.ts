@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
+import { waitUntilBlockedBy } from '../support/harness/lock-wait';
 
 /**
  * Migration da F3 direto no SQL, com o usuário real da API (kore_api):
@@ -529,7 +530,10 @@ describe('Migration da F3 (banco real, usuário kore_api; decisões 230 e 231)',
 
     it('Comissões RN01 e decisão 524(1) - uma parte por parcela do pagamento, sempre positiva', async () => {
       await asOwner(async () => {
-        const { paymentId } = await seedReferrerData(owner);
+        const { paymentId, commissionId } = await seedReferrerData(owner);
+        await owner.query('UPDATE commissions SET installment_count = 2 WHERE id = $1', [
+          commissionId,
+        ]);
         const part = (amount: number, number: number, count: number) =>
           owner.query(
             `INSERT INTO commissions (id, updated_at, referrer_id, wedding_id, payment_id,
@@ -553,7 +557,10 @@ describe('Migration da F3 (banco real, usuário kore_api; decisões 230 e 231)',
 
     it('Decisão 524(1) - a parte sem parcela recebida não libera nem é paga, e o recebimento não volta atrás', async () => {
       await asOwner(async () => {
-        const { paymentId } = await seedReferrerData(owner);
+        const { paymentId, commissionId } = await seedReferrerData(owner);
+        await owner.query('UPDATE commissions SET installment_count = 2 WHERE id = $1', [
+          commissionId,
+        ]);
         const id = uuidV7();
         await owner.query(
           `INSERT INTO commissions (id, updated_at, referrer_id, wedding_id, payment_id,
@@ -579,6 +586,104 @@ describe('Migration da F3 (banco real, usuário kore_api; decisões 230 e 231)',
           await owner.query('ROLLBACK TO SAVEPOINT s');
         }
         await set(`status = 'available'`);
+      });
+    });
+
+    it('Decisão 521(2) - a entrada da parcela é gravada uma vez: não muda nem some; a previsão, sim', async () => {
+      await asOwner(async () => {
+        const { paymentId } = await seedReferrerData(owner);
+        await owner.query(
+          `INSERT INTO payment_installments (payment_id, installment_number, updated_at, expected_at)
+           VALUES ($1, 1, now(), '2026-09-11T15:00:00Z')`,
+          [paymentId],
+        );
+        const set = (assignment: string) =>
+          owner.query(`UPDATE payment_installments SET ${assignment} WHERE payment_id = $1`, [
+            paymentId,
+          ]);
+        await set(`expected_at = '2026-09-18T15:00:00Z'`);
+        await set(`received_at = '2026-09-17T15:00:00Z'`);
+        await set(`received_at = '2026-09-17T15:00:00Z', updated_at = now()`);
+        for (const assignment of [`received_at = NULL`, `received_at = '2026-10-11T15:00:00Z'`]) {
+          await owner.query('SAVEPOINT s');
+          await expect(set(assignment)).rejects.toThrow(/payment_installments\.received_at/);
+          await owner.query('ROLLBACK TO SAVEPOINT s');
+        }
+      });
+    });
+
+    describe('Decisão 524(1) - as partes de um pagamento têm o mesmo total', () => {
+      const SAME_COUNT = /installment_count é igual/;
+      const addPart = ({
+        client,
+        paymentId,
+        number,
+        count,
+      }: {
+        client: Client;
+        paymentId: string;
+        number: number;
+        count: number;
+      }) =>
+        client.query(
+          `INSERT INTO commissions (id, updated_at, referrer_id, wedding_id, payment_id,
+             base_amount_cents, rate_percent, amount_cents, status, available_at,
+             installment_number, installment_count)
+           VALUES ($1, now(), $2, $3, $4, 1000, 20, 200, 'pending', now(), $5, $6)`,
+          [uuidV7(), juliana.referrerId, weddingId, paymentId, number, count],
+        );
+
+      it('a parte com outro total não entra nem por mudança; mudar todas juntas pode', async () => {
+        await asOwner(async () => {
+          const { paymentId } = await seedReferrerData(owner);
+          await owner.query('SAVEPOINT s');
+          await expect(addPart({ client: owner, paymentId, number: 2, count: 2 })).rejects.toThrow(
+            SAME_COUNT,
+          );
+          await owner.query('ROLLBACK TO SAVEPOINT s');
+
+          const setCount = (where: string) =>
+            owner.query(`UPDATE commissions SET installment_count = 3 WHERE ${where}`, [paymentId]);
+          await owner.query('UPDATE commissions SET installment_count = 2 WHERE payment_id = $1', [
+            paymentId,
+          ]);
+          await addPart({ client: owner, paymentId, number: 2, count: 2 });
+          await owner.query('SAVEPOINT s');
+          await expect(setCount('payment_id = $1 AND installment_number = 2')).rejects.toThrow(
+            SAME_COUNT,
+          );
+          await owner.query('ROLLBACK TO SAVEPOINT s');
+          await setCount('payment_id = $1');
+        });
+      });
+
+      it('duas gravações ao mesmo tempo: a segunda espera a primeira e é recusada', async () => {
+        // As duas conexões precisam ver o mesmo pagamento: ele fica confirmado e sai no fim.
+        const paymentId = uuidV7();
+        await insertPayment(owner, {
+          id: paymentId,
+          status: 'paid',
+          paidAt: '2026-08-10T15:00:00Z',
+          appliedAt: '2026-08-10T15:00:00Z',
+        });
+        const other = new Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
+        await other.connect();
+        try {
+          await owner.query('BEGIN');
+          await addPart({ client: owner, paymentId, number: 1, count: 2 });
+          const second = addPart({ client: other, paymentId, number: 2, count: 3 }).then(
+            () => 'gravou',
+            (error: Error) => error.message,
+          );
+          await waitUntilBlockedBy({ holder: owner });
+          await owner.query('COMMIT');
+          expect(await second).toMatch(SAME_COUNT);
+        } finally {
+          await owner.query('ROLLBACK');
+          await other.end();
+          await owner.query('DELETE FROM commissions WHERE payment_id = $1', [paymentId]);
+          await owner.query('DELETE FROM payments WHERE id = $1', [paymentId]);
+        }
       });
     });
   });
