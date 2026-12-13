@@ -21,7 +21,8 @@ CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 
 FROM deps AS build
 COPY . .
-RUN pnpm build && pnpm prune --prod --ignore-scripts
+# Sem os mapas de código: o Node da imagem não os lê.
+RUN pnpm build && find dist -name '*.map' -delete && pnpm prune --prod --ignore-scripts
 
 # A API e o worker: o alvo padrão, por ser o último.
 FROM node:24-alpine AS runtime
