@@ -36,19 +36,18 @@ export function installmentsToRecord({
     }));
 }
 
-/** Os números das parcelas atrasadas além da folga (decisão 524(6)). */
+/** As parcelas atrasadas além da folga, pela ordem (decisão 524(6)). */
 export function lateInstallments({
   installments,
   now,
 }: {
   installments: readonly PaymentInstallment[];
   now: Date;
-}): number[] {
+}): PaymentInstallment[] {
   return installments
     .filter(
       ({ expectedAt, receivedAt }) =>
         receivedAt === null && expectedAt.getTime() + LATE_INSTALLMENT_AFTER_MS < now.getTime(),
     )
-    .map(({ number }) => number)
-    .sort((left, right) => left - right);
+    .sort((left, right) => left.number - right.number);
 }

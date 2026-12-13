@@ -394,12 +394,17 @@ describe('Reconciliação e troca do pendente (Publicar e pagar RN07 e RN11; ban
         alerts: 1,
       });
       const alert = await db.alert.findFirstOrThrow({
-        where: { type: 'webhook_failure', entityId: paymentId, status: 'open' },
+        where: { type: 'installment_late', entityId: paymentId, status: 'open' },
+      });
+      const { shortCode } = await payment(paymentId);
+      const { expectedAt } = await db.paymentInstallment.findFirstOrThrow({
+        where: { paymentId, number: 1 },
       });
       expect(alert.data).toEqual({
-        reason: 'installment_late',
-        paymentStatus: 'paid',
-        installments: [1],
+        shortCode,
+        installment: 1,
+        installments: 3,
+        expectedOn: localDate({ at: expectedAt, timezone: 'America/Sao_Paulo' }),
       });
     });
 

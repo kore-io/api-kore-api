@@ -71,7 +71,7 @@ describe('As parcelas do pagamento (decisões 521(2) e 524(6))', () => {
           { number: 4, expectedAt: at('2026-10-01'), receivedAt: null },
         ],
         now,
-      }),
+      }).map(({ number }) => number),
     ).toEqual([3, 4]);
   });
 });

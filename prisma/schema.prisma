@@ -1826,6 +1826,8 @@ enum AlertType {
   data_subject_request_by_admin
   data_subject_email_failed
   organization_without_owner
+  // A parcela do cartão 5 dias além da previsão sem entrar (decisão 524(6)).
+  installment_late
 
   @@map("alert_type")
 }

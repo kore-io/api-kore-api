@@ -23,7 +23,10 @@ import {
   RECONCILIATION_PROGRESS,
   type ReconciliationProgress,
 } from '@/modules/billing/application/ports/reconciliation-progress.port';
-import { lateInstallments } from '@/modules/billing/domain/payments/payment-installments';
+import {
+  lateInstallments,
+  type PaymentInstallment,
+} from '@/modules/billing/domain/payments/payment-installments';
 import {
   previousDay,
   reconciliationMonthDays,
@@ -301,13 +304,8 @@ export class ReconcilePayments {
       } else if (payment.status === 'paid') {
         await this.overcharged({ tally, payment, charge });
         // Decisão 524(6): a parcela que passa 5 dias da previsão sem entrar.
-        const late = lateInstallments({ installments: charge.installments, now });
-        if (late.length > 0)
-          await this.alert(tally, payment, {
-            reason: 'installment_late',
-            paymentStatus: payment.status,
-            installments: late,
-          });
+        const [late] = lateInstallments({ installments: charge.installments, now });
+        if (late) await this.lateAlert({ tally, payment, charge, late });
       }
     });
   }
@@ -496,6 +494,34 @@ export class ReconcilePayments {
         entityType: 'payment',
         entityId: payment.id,
         data,
+      }),
+    );
+    tally.alerts++;
+  }
+
+  private async lateAlert({
+    tally,
+    payment,
+    charge,
+    late,
+  }: {
+    tally: ReconciliationTally;
+    payment: ReconcilingPayment;
+    charge: GatewayCharge;
+    late: PaymentInstallment;
+  }): Promise<void> {
+    await this.transaction.run(() =>
+      this.ledger.openAlert({
+        type: 'installment_late',
+        weddingId: payment.weddingId,
+        entityType: 'payment',
+        entityId: payment.id,
+        data: {
+          shortCode: payment.shortCode,
+          installment: late.number,
+          installments: charge.installments.length,
+          expectedOn: localDate({ at: late.expectedAt, timezone: DEFAULT_TIMEZONE }),
+        },
       }),
     );
     tally.alerts++;
