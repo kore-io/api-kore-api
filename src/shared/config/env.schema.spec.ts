@@ -144,6 +144,17 @@ describe('validateEnv', () => {
       });
     });
 
+    it.each(['homolog', 'production'])('com APP_ENV %s, recusa o SMTP e aceita o SES', (appEnv) => {
+      expect(() => validateEnv({ config: { ...validConfig, APP_ENV: appEnv } })).toThrow(
+        /EMAIL_PROVIDER: o SMTP só é aceito/,
+      );
+      expect(() => validateEnv({ config: { ...sesConfig, APP_ENV: appEnv } })).toThrow(
+        expect.objectContaining({
+          message: expect.not.stringMatching(/EMAIL_|SMTP_|SES_|AWS_/) as string,
+        }),
+      );
+    });
+
     it('recusa uma fila fora do SQS', () => {
       const config = { ...sesConfig, SES_FEEDBACK_QUEUE_URL: 'https://fila.example/1/kore' };
       expect(() => validateEnv({ config })).toThrow(/SES_FEEDBACK_QUEUE_URL: precisa ser a URL/);

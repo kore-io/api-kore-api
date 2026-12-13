@@ -326,6 +326,14 @@ export const envSchema = z
         }
       }
     }
+    // O SMTP é só o Mailpit (ADR-35): sem senha nem TLS, levaria o código de login aberto.
+    if (env.EMAIL_PROVIDER === 'smtp' && !LOCAL_KEY_ENVS.includes(env.APP_ENV)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_PROVIDER'],
+        message: 'o SMTP só é aceito com APP_ENV local ou test (ADR-35)',
+      });
+    }
     const emailKeys =
       env.EMAIL_PROVIDER === 'ses'
         ? ([

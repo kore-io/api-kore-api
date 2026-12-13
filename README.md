@@ -151,7 +151,7 @@ conta, sem a chave aberta passar pelo terminal. **Trocá-la invalida os hashes j
 
 ```bash
 aws kms generate-data-key-without-plaintext --key-id "$KMS_KEY_ARN" --key-spec AES_256 \
-  --encryption-context app=kore,env=homolog,purpose=tax-id-hash \
+  --encryption-context "app=kore,env=$APP_ENV,purpose=tax-id-hash" \
   --query CiphertextBlob --output text
 ```
 

@@ -17,7 +17,8 @@ const DATA_KEY_BYTES = 32;
 const CONNECTION_TIMEOUT_MS = 1_000;
 const ATTEMPT_TIMEOUT_MS = 1_500;
 const MAX_ATTEMPTS = 3;
-// Abaixo dos 5 s da transação do Prisma: há cifra e decifra dentro dela.
+// Uma chamada cabe nos 5 s da transação do Prisma. Com mais de uma na mesma
+// transação e o KMS lento, ela expira e desfaz tudo: nada fica pela metade.
 const TOTAL_TIMEOUT_MS = 4_000;
 
 /**

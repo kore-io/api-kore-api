@@ -1,7 +1,9 @@
 import type { KMSClientConfig } from '@aws-sdk/client-kms';
 import { randomBytes } from 'node:crypto';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { inspect } from 'node:util';
 import type { FieldCipherContext } from '@/shared/crypto/application/field-cipher.port';
+import { aesGcmDecrypt } from './aes-gcm';
 import { AwsKeyManagement, createKmsClient, KeyManagementError } from './aws-key-management';
 import { EnvelopeFieldCipher } from './envelope-field-cipher';
 import { LocalKeyManagement } from './local-key-management';
@@ -204,6 +206,44 @@ describe('AwsKeyManagement (ADR-32)', () => {
     }
   });
 
+  it('com o cliente de verdade e um servidor mudo, cada tentativa vence e é repetida, e tudo acaba em 4 s', async () => {
+    const sockets: Socket[] = [];
+    const server = createServer((socket) => sockets.push(socket));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const client = createKmsClient({ keyArn, accessKeyId: 'a', secretAccessKey });
+    const { port } = server.address() as AddressInfo;
+    client.config.endpoint = () =>
+      Promise.resolve({ protocol: 'http:', hostname: '127.0.0.1', port, path: '/' });
+    try {
+      const start = Date.now();
+      await failureOf(
+        new AwsKeyManagement({ client, keyArn, appEnv: 'homolog' }).generateDataKey({ purpose }),
+      );
+      expect(Date.now() - start).toBeLessThan(4_900);
+      expect(sockets.length).toBeGreaterThan(1);
+    } finally {
+      client.destroy();
+      sockets.forEach((socket) => socket.destroy());
+      server.close();
+    }
+  }, 10_000);
+
+  it('zera o buffer do SDK depois de copiar a chave', async () => {
+    const Plaintext = new Uint8Array(randomBytes(32));
+    const original = Buffer.from(Plaintext);
+    const client = { send: () => Promise.resolve({ KeyId: keyArn, Plaintext }) };
+    const kms = new AwsKeyManagement({
+      client: client as unknown as ReturnType<typeof createKmsClient>,
+      keyArn,
+      appEnv: 'homolog',
+    });
+
+    const opened = await kms.decryptDataKey({ encrypted: randomBytes(150), purpose });
+
+    expect(opened.equals(original)).toBe(true);
+    expect(Plaintext.every((byte) => byte === 0)).toBe(true);
+  });
+
   it.each(['AccessDeniedException', 'DisabledException', 'InvalidCiphertextException'])(
     'não repete %s',
     async (type) => {
@@ -284,6 +324,27 @@ describe('EnvelopeFieldCipher com o AWS KMS', () => {
       { app: 'kore', env: 'homolog', purpose: 'pix_keys.key_encrypted' },
     ]);
     expect(JSON.stringify(fake.calls)).not.toContain(context.weddingId);
+  });
+
+  it('a versão do envelope entra no AAD', async () => {
+    const kms = awsKms();
+    const envelope = await new EnvelopeFieldCipher(kms).encrypt({ plaintext: 'valor', context });
+    const [, encryptedKey, payload] = envelope.split('.');
+    const key = await kms.decryptDataKey({
+      encrypted: Buffer.from(encryptedKey, 'base64url'),
+      purpose,
+    });
+    const open = (version: string) =>
+      aesGcmDecrypt({
+        key,
+        payload: Buffer.from(payload, 'base64url'),
+        aad: Buffer.from(
+          JSON.stringify(['kore', version, context.table, context.column, context.weddingId]),
+        ),
+      }).toString();
+
+    expect(open('v1-aws')).toBe('valor');
+    expect(() => open('v1')).toThrow();
   });
 
   it('com o KMS fora, cifrar falha: nada sai em claro nem com a chave local', async () => {

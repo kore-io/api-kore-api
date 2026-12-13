@@ -164,4 +164,19 @@ describe('emailSenderProvider', () => {
     expect(build(smtp)).toBeInstanceOf(SmtpEmailSender);
     expect(build(ses)).toBeInstanceOf(SesEmailSender);
   });
+
+  it('leva remetente, resposta e configuration set cada um da sua variável', () => {
+    const sender = build({
+      EMAIL_PROVIDER: 'ses',
+      SES_REGION: 'sa-east-1',
+      EMAIL_FROM: 'remetente',
+      EMAIL_REPLY_TO: 'resposta',
+      SES_CONFIGURATION_SET: 'conjunto',
+    });
+    expect(sender).toMatchObject({
+      from: 'remetente',
+      replyTo: 'resposta',
+      configurationSet: 'conjunto',
+    });
+  });
 });
