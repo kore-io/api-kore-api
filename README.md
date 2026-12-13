@@ -89,6 +89,7 @@ cp .env.example .env
 pnpm db:setup          # aplica as migrations e cria o usuário local kore_api
 pnpm storage:setup     # cria os buckets do MinIO (privado dos originais e público das versões)
 pnpm db:migrate:dev    # nova migration (--create-only): revise o SQL antes de aplicar
+pnpm db:check-migrations  # aplica tudo num banco vazio e compara com o schema.prisma (CI)
 pnpm db:seed           # Dados de exemplo do Kore (local, test e homolog; recusa produção)
 ```
 

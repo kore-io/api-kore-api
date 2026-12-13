@@ -135,5 +135,7 @@ jobs:
             server /data
           for i in $(seq 1 30); do curl -sf http://localhost:9000/minio/health/live && exit 0; sleep 1; done
           docker logs kore-minio; exit 1
+      # Aplica as migrations num banco vazio e falha se não baterem com o schema.prisma.
+      - run: pnpm db:check-migrations
       # O globalSetup cria o banco do .env.test, aplica as migrations e os usuários.
       - run: pnpm test:e2e
