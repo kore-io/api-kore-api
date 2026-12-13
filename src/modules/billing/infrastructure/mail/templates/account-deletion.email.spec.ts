@@ -45,13 +45,25 @@ describe('e-mails do fim dos 7 dias da exclusão da conta (RN19)', () => {
 
   it('RN19 - o concluído é o último e-mail da conta', () => {
     const email = accountDeletionCompletedEmail({
-      notice: { to: 'a@kore.local', firstName: 'Ana' },
+      notice: { to: 'a@kore.local', firstName: 'Ana', keepsEmailForPayouts: false },
     });
     expect(email.subject).toBe('Sua conta do Kore foi excluída');
     expect(email.text).toContain('Excluímos sua conta e seus dados pessoais.');
     expect(email.text).toContain('Se quiser voltar, é só criar uma conta nova.');
     expect(email.text).toContain('Este é o último e-mail sobre esta conta.');
     expect(email.html).toContain('privacidade@kore.com.br');
+  });
+
+  it('524(4) e 526(6) - com parcelas a entrar, o concluído diz que o e-mail fica até o último repasse', () => {
+    const { text } = accountDeletionCompletedEmail({
+      notice: { to: 'a@kore.local', firstName: 'Ana', keepsEmailForPayouts: true },
+    });
+    expect(text).toContain(
+      'Guardamos seu e-mail até o último repasse das suas comissões, só para avisar você. Os registros de pagamento, com a sua chave Pix, ficam pelo prazo legal.',
+    );
+    expect(text).toContain('Você ainda recebe um e-mail a cada repasse das suas comissões.');
+    expect(text).not.toContain('e seus dados pessoais');
+    expect(text).not.toContain('último e-mail sobre esta conta');
   });
 
   it('RN19 - o ano da frase é o de Brasília no relógio injetado, não o do UTC', () => {
@@ -111,7 +123,10 @@ describe('o contato do casamento e a saudação sem nome (decisão 488)', () => 
       'contato do casamento',
       accountDeletionContactMovedEmail({ notice: { to, firstName: '', leftOwner: true } }),
     ],
-    ['conta excluída', accountDeletionCompletedEmail({ notice: { to, firstName: '' } })],
+    [
+      'conta excluída',
+      accountDeletionCompletedEmail({ notice: { to, firstName: '', keepsEmailForPayouts: false } }),
+    ],
     [
       'responsável da assessoria',
       organizationOwnerChangedEmail({
@@ -190,11 +205,19 @@ describe('E-mail 7 - pedido de exclusão recebido (Conta RN19; decisões 491(1) 
         deletedWeddings: [],
         keptWeddings: [],
         holds: [],
+        keepsEmailForPayouts: false,
         ...notice,
       },
       url,
       now: at,
     });
+
+  it('524(4) e 526(6) - com parcelas a entrar, o que fica inclui o e-mail e a chave Pix', () => {
+    const blocks = requested({ keepsEmailForPayouts: true }).text.split('\n\n');
+    expect(blocks[blocks.indexOf(KEPT_LINE) + 1]).toBe(
+      'Seu e-mail, até o último repasse das suas comissões, só para avisar você. Sua chave Pix, no registro dos pagamentos, pelo prazo legal.',
+    );
+  });
 
   it('RN19 - sem casamento nem trava: o texto inteiro da Voz', () => {
     const email = requested();
@@ -500,7 +523,9 @@ describe('E-mails 8, 9, 10, 15 e 16: o texto inteiro da Voz (Conta RN12, RN19 e 
     },
     {
       email: '10 - concluído',
-      message: accountDeletionCompletedEmail({ notice: { to, firstName: 'Ana' } }),
+      message: accountDeletionCompletedEmail({
+        notice: { to, firstName: 'Ana', keepsEmailForPayouts: false },
+      }),
       subject: 'Sua conta do Kore foi excluída',
       preheader: 'Veja o que saiu e o que fica guardado.',
       text: [

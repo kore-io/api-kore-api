@@ -383,4 +383,21 @@ export class PrismaPayoutLedger implements PayoutLedger {
       accountClosed: user.status === 'deleted' || user.referrer?.status === 'inactive',
     };
   }
+
+  async lastClosingPayoutToCome({
+    referrerId,
+    isClosing,
+    now,
+  }: {
+    referrerId: string;
+    isClosing: boolean;
+    now: Date;
+  }): Promise<boolean> {
+    const [row] = await this.db().$queryRaw<{ state: string }[]>`
+      SELECT state FROM referrer_closing_state(${referrerId}::uuid, ${now}::timestamptz)`;
+    // Uma parte retida ou bloqueada depois do primeiro repasse também deixa só o último.
+    return (
+      row.state === 'waiting_installments' || (isClosing && row.state === 'waiting_commissions')
+    );
+  }
 }

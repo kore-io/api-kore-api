@@ -144,6 +144,10 @@ describe('A comissão em 12 partes em cada leitura (decisão 524; banco real)', 
       balanceCents: total,
       pendingCents: total - 2 * each,
       expectedDate: null,
+      noDateReason: 'late',
+      installmentsCents: total - 2 * each,
+      twoPayouts: true,
+      firstPayoutWaits: false,
     });
     await db.commission.update({
       where: { id: parts[2].id },
@@ -152,6 +156,20 @@ describe('A comissão em 12 partes em cada leitura (decisão 524; banco real)', 
     expect((await preview()).payout).toMatchObject({
       balanceCents: total,
       expectedDate: expect.any(String),
+      noDateReason: null,
+    });
+    // 526(2): com mais de um motivo, o bloqueio vence; 526(3): a retida e a bloqueada seguram
+    // também o primeiro repasse.
+    await db.commission.update({
+      where: { id: parts[11].id },
+      data: { status: 'blocked', blockReason: 'admin' },
+    });
+    await db.commission.update({ where: { id: parts[2].id }, data: { status: 'held' } });
+    expect((await preview()).payout).toMatchObject({
+      expectedDate: null,
+      noDateReason: 'blocked',
+      twoPayouts: true,
+      firstPayoutWaits: true,
     });
   });
 

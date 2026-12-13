@@ -70,20 +70,35 @@ export function payoutPaidEmail({
 export function closingPayoutPaidEmail({
   to,
   firstName,
+  lastToCome,
 }: {
   to: string;
   firstName: string | null;
+  /** O primeiro de dois: o último sai depois da última parcela do cartão (524(4)). */
+  lastToCome: boolean;
 }): EmailMessage {
   return message({
     to,
-    subject: 'Pagamos o saldo da sua conta do Kore',
+    subject: lastToCome
+      ? 'Pagamos o primeiro repasse da sua conta do Kore'
+      : 'Pagamos o saldo da sua conta do Kore',
     preheader: 'O Pix foi enviado para sua chave.',
     blocks: [
       { kind: 'paragraph', text: hello(firstName) },
       {
         kind: 'paragraph',
-        text: 'Enviamos por Pix o saldo de comissões da sua conta, que foi encerrada. Confira no extrato do banco.',
+        text: lastToCome
+          ? 'Enviamos por Pix o saldo que já estava disponível na sua conta, que foi encerrada. Confira no extrato do banco.'
+          : 'Enviamos por Pix o saldo de comissões da sua conta, que foi encerrada. Confira no extrato do banco.',
       },
+      ...(lastToCome
+        ? [
+            {
+              kind: 'paragraph' as const,
+              text: 'Falta um repasse. Ele sai depois que a última parte das suas comissões entrar.',
+            },
+          ]
+        : []),
     ],
     closing: 'Não encontrou o Pix? Escreva para privacidade@kore.com.br.',
     footer: CLOSING_FOOTER,

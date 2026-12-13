@@ -93,6 +93,8 @@ export interface AccountDeletionStore {
   /** As travas do pedido, pela mesma função que a rotina e a fila do titular leem. */
   holds(input: { requestId: string; now: Date }): Promise<AccountDeletionRequestHold[]>;
   users(input: { userIds: string[] }): Promise<AccountDeletionOwner[]>;
+  /** Há partes de comissão desta pessoa que ainda esperam a parcela do cartão (524(4)). */
+  installmentsToCome(input: { userId: string }): Promise<boolean>;
   log(input: {
     action: 'user.deletion_requested' | 'user.deletion_canceled';
     userId: string;

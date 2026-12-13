@@ -659,6 +659,10 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
           balanceCents: 6600,
           pendingCents: 3500,
           expectedDate: LAST.toISOString(),
+          noDateReason: null,
+          installmentsCents: 0,
+          twoPayouts: false,
+          firstPayoutWaits: false,
           hasTaxId: true,
           hasPixKey: true,
         });
@@ -678,6 +682,10 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
             balanceCents: 2000,
             pendingCents: 2000,
             expectedDate: null,
+            noDateReason: status,
+            installmentsCents: 0,
+            twoPayouts: false,
+            firstPayoutWaits: false,
             hasTaxId: false,
             hasPixKey: false,
           });

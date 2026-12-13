@@ -37990,12 +37990,34 @@
             "nullable": true,
             "format": "date-time"
           },
+          "noDateReason": {
+            "nullable": true,
+            "description": "Por que não há data (decisão 526(2)): bloqueio, retenção ou atraso, nesta ordem.",
+            "enum": [
+              "blocked",
+              "held",
+              "late"
+            ],
+            "type": "string"
+          },
           "balanceCents": {
             "type": "number",
             "description": "Disponível mais aguardando liberação, em centavos."
           },
           "pendingCents": {
             "type": "number"
+          },
+          "installmentsCents": {
+            "type": "number",
+            "description": "A parte de `pendingCents` que ainda espera as parcelas do cartão entrarem (524(4))."
+          },
+          "twoPayouts": {
+            "type": "boolean",
+            "description": "Dois repasses: o disponível e, depois da última parcela, o resto (524(4))."
+          },
+          "firstPayoutWaits": {
+            "type": "boolean",
+            "description": "Outra comissão no prazo, retida ou bloqueada segura também o primeiro repasse (526(3))."
           },
           "hasTaxId": {
             "type": "boolean"
@@ -38006,8 +38028,12 @@
         },
         "required": [
           "expectedDate",
+          "noDateReason",
           "balanceCents",
           "pendingCents",
+          "installmentsCents",
+          "twoPayouts",
+          "firstPayoutWaits",
           "hasTaxId",
           "hasPixKey"
         ]
@@ -42572,8 +42598,10 @@
         "type": "object",
         "properties": {
           "state": {
+            "description": "`waiting_installments`: espera a última parcela do cartão, sem ou depois do primeiro repasse (524(4)).",
             "enum": [
               "waiting_commissions",
+              "waiting_installments",
               "checking",
               "no_pix_key",
               "created",
@@ -42591,6 +42619,12 @@
             ],
             "type": "string"
           },
+          "expectedDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "Só em `waiting_installments`: a previsão da última parcela; nula com parcela atrasada.",
+            "format": "date-time"
+          },
           "since": {
             "type": "string",
             "format": "date-time"
@@ -42604,14 +42638,20 @@
           "balanceCents": {
             "type": "number",
             "description": "O saldo guardado, em centavos."
+          },
+          "firstPayoutPaid": {
+            "type": "boolean",
+            "description": "Já houve repasse de encerramento pago (524(4))."
           }
         },
         "required": [
           "state",
           "reason",
+          "expectedDate",
           "since",
           "stalledSince",
-          "balanceCents"
+          "balanceCents",
+          "firstPayoutPaid"
         ]
       },
       "AdminReferrerBlockedByResponse": {

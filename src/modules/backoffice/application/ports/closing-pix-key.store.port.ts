@@ -2,6 +2,7 @@
 export type ClosingStateName =
   | 'not_closing'
   | 'waiting_commissions'
+  | 'waiting_installments'
   | 'created'
   | 'negative'
   | 'empty'

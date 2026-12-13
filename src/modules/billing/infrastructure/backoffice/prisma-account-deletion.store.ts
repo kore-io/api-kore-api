@@ -12,6 +12,7 @@ import type {
 } from '@/modules/billing/application/ports/account-deletion.store.port';
 import type { AccountDeletionRequestHold } from '@/modules/billing/application/ports/account-deletion-execution.store.port';
 import { activeEmail } from '@/shared/kernel/account/active-email';
+import { hasInstallmentsToCome } from './installments-to-come';
 import { readRequestHolds } from './request-holds';
 
 const day = (value: Date) => value.toISOString().slice(0, 10);
@@ -172,6 +173,10 @@ export class PrismaAccountDeletionStore implements AccountDeletionStore {
           ]
         : [],
     );
+  }
+
+  async installmentsToCome({ userId }: { userId: string }): Promise<boolean> {
+    return hasInstallmentsToCome({ db: this.db(), userId });
   }
 
   async log({

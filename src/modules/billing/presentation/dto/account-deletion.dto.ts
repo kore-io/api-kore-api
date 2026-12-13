@@ -66,6 +66,15 @@ export class AccountDeletionPayoutResponse {
   balanceCents: number;
   pendingCents: number;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) expectedDate: string | null;
+  /** Por que não há data (decisão 526(2)): bloqueio, retenção ou atraso, nesta ordem. */
+  @ApiProperty({ type: String, enum: ['blocked', 'held', 'late'], nullable: true })
+  noDateReason: 'blocked' | 'held' | 'late' | null;
+  /** A parte de `pendingCents` que ainda espera as parcelas do cartão entrarem (524(4)). */
+  installmentsCents: number;
+  /** Dois repasses: o disponível e, depois da última parcela, o resto (524(4)). */
+  twoPayouts: boolean;
+  /** Outra comissão no prazo, retida ou bloqueada segura também o primeiro repasse (526(3)). */
+  firstPayoutWaits: boolean;
   hasTaxId: boolean;
   hasPixKey: boolean;
 }

@@ -166,8 +166,19 @@ class AdminReferrerAccessEmailChangeResponse {
 
 /** O repasse de encerramento de quem saiu (Conta RN15), só para o Admin. */
 class AdminReferrerClosingResponse {
-  @ApiProperty({ enum: ['waiting_commissions', 'checking', 'no_pix_key', 'created', 'paid'] })
-  state: 'waiting_commissions' | 'checking' | 'no_pix_key' | 'created' | 'paid';
+  /** `waiting_installments`: espera a última parcela do cartão, sem ou depois do primeiro repasse (524(4)). */
+  @ApiProperty({
+    enum: [
+      'waiting_commissions',
+      'waiting_installments',
+      'checking',
+      'no_pix_key',
+      'created',
+      'paid',
+    ],
+  })
+  state:
+    'waiting_commissions' | 'waiting_installments' | 'checking' | 'no_pix_key' | 'created' | 'paid';
   /** Em `checking`: outro repasse aberto ou a chave pedida na janela de uma troca de e-mail. */
   @ApiProperty({
     type: String,
@@ -177,6 +188,10 @@ class AdminReferrerClosingResponse {
   reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
   /** O saldo guardado, em centavos. */
   balanceCents: number;
+  /** Já houve repasse de encerramento pago (524(4)). */
+  firstPayoutPaid: boolean;
+  /** Só em `waiting_installments`: a previsão da última parcela; nula com parcela atrasada. */
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) expectedDate: string | null;
   @ApiProperty({ format: 'date-time' }) since: string;
   /** Parado há 30 dias: desde quando. */
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) stalledSince: string | null;
@@ -412,6 +427,7 @@ export class AdminReferrerDetailResponse {
             closing: referrer.closing
               ? {
                   ...referrer.closing,
+                  expectedDate: iso(referrer.closing.expectedDate),
                   since: referrer.closing.since.toISOString(),
                   stalledSince: iso(referrer.closing.stalledSince),
                 }

@@ -36,6 +36,7 @@ const DAY = 24 * 60 * 60_000;
 const PIX_KEY_CONTEXT = { table: 'referrer_pix_keys', column: 'key_encrypted' };
 /** O e-mail 12 da Voz: o repasse pago a quem já saiu. */
 const CLOSING_PAID = 'Pagamos o saldo da sua conta do Kore';
+const FIRST_PAID = 'Pagamos o primeiro repasse da sua conta do Kore';
 const CLOSING_EMAIL_CONTEXT = { table: 'referrers', column: 'closing_email_encrypted' };
 
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
@@ -321,6 +322,179 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
     expect((await payoutsOf(person.referrerId))[0]).toMatchObject({ amountCents: 2000 });
     // Sem comissão nenhuma depois disso, a rotina nem olha mais o indicador.
     expect(await alertsOf(person.referrerId, 'closing_payout_check')).toHaveLength(0);
+  });
+
+  describe('524(4) - com parcelas do cartão a entrar, dois repasses', () => {
+    /**
+     * Juliana saiu com `amounts` já disponíveis (antes da saída) e uma venda no cartão em 3x,
+     * com 3 partes de R$ 10,00 ainda a receber.
+     */
+    async function leavingWithParts({ amounts = [3100] }: { amounts?: number[] } = {}) {
+      const person = await juliana({ amounts, close: false });
+      await db.commission.updateMany({
+        where: { referrerId: person.referrerId },
+        data: { availableAt: new Date(Date.now() - 5 * DAY) },
+      });
+      const ana = await signedInUser({ app });
+      const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+      await db.wedding.update({
+        where: { id: weddingId },
+        data: {
+          eventDate: new Date(`${eventDate}T00:00:00Z`),
+          referrerId: person.referrerId,
+          referralSource: 'referral_link',
+        },
+      });
+      const { paymentId } = await publishByPayment({
+        app,
+        cookie: ana.cookie,
+        weddingId,
+        endDate,
+        installments: 3,
+      });
+      await db.commission.updateMany({ where: { paymentId }, data: { amountCents: 1000 } });
+      const parts = await db.commission.findMany({
+        where: { paymentId },
+        orderBy: { installmentNumber: 'asc' },
+      });
+      expect(parts).toHaveLength(3);
+      await closeAccount({
+        referrerId: person.referrerId,
+        userId: person.userId,
+        keepEmail: true,
+      });
+      return { ...person, parts };
+    }
+    const receive = (id: string) =>
+      db.commission.update({
+        where: { id },
+        data: { status: 'available', receivedAt: new Date(), availableAt: new Date() },
+      });
+    const fall = (id: string) =>
+      db.commission.update({ where: { id }, data: { status: 'reversed', reversedAt: new Date() } });
+    const keptEmail = async (referrerId: string) =>
+      (await db.referrer.findUniqueOrThrow({ where: { id: referrerId } })).closingEmailEncrypted;
+    const seenByAdmin = async (referrerId: string) => {
+      const { cookie } = await staffAdmin();
+      const { body } = await admin(cookie, 'get', `/referrers/${referrerId}`).expect(200);
+      return (body as { referrer: { closing: Record<string, unknown> } }).referrer.closing;
+    };
+    async function pay({ id, externalRef }: { id: string; externalRef: string }) {
+      await worker.get(PayPayout).execute({
+        payoutId: id,
+        adminUserId: (await staffAdmin()).userId,
+        idempotencyKey: randomUUID(),
+        now: new Date(),
+      });
+      await until(
+        () => app.get(LocalGatewayStore).transferByReference({ externalReference: externalRef }),
+        (value) => value !== null,
+      );
+      expectStatus(
+        await devPaymentEvent({ app, paymentId: externalRef, event: 'payout-paid' }),
+        200,
+      );
+    }
+
+    it('o disponível sai já, nada sai no meio, e o resto sai depois da última parcela; o e-mail fica até o último', async () => {
+      const person = await leavingWithParts();
+      expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+      const [first] = await payoutsOf(person.referrerId);
+      expect(first).toMatchObject({ amountCents: 3100, isClosing: true });
+      await pay(first);
+      const [mail] = await waitForInbox({ to: person.email, subject: FIRST_PAID });
+      expect(await messageText({ id: mail.ID })).toContain('Falta um repasse.');
+      expect(await keptEmail(person.referrerId)).not.toBeNull();
+
+      for (const part of person.parts.slice(0, 2)) {
+        await receive(part.id);
+        expect(await run(person.referrerId)).toMatchObject({ created: 0, writtenOff: 0 });
+      }
+      expect(await stateOf(person.referrerId)).toMatchObject({
+        state: 'waiting_installments',
+        balance: 2000,
+      });
+      expect(await keptEmail(person.referrerId)).not.toBeNull();
+      expect(await seenByAdmin(person.referrerId)).toMatchObject({
+        state: 'waiting_installments',
+        firstPayoutPaid: true,
+        expectedDate: person.parts[2].availableAt.toISOString(),
+      });
+
+      await receive(person.parts[2].id);
+      expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+      const [, last] = await payoutsOf(person.referrerId);
+      expect(last).toMatchObject({ amountCents: 3000, isClosing: true });
+      await pay(last);
+      await waitForInbox({ to: person.email, subject: CLOSING_PAID });
+      expect(await keptEmail(person.referrerId)).toBeNull();
+      expect(await stateOf(person.referrerId)).toMatchObject({ state: 'paid', balance: 0 });
+      expect(await run(person.referrerId)).toMatchObject({ created: 0 });
+    });
+
+    it('sem nada disponível na saída, um repasse só, depois da última parcela', async () => {
+      const person = await leavingWithParts({ amounts: [] });
+      for (const part of person.parts.slice(0, 2)) await receive(part.id);
+      expect(await run(person.referrerId)).toMatchObject({ created: 0 });
+      const waiting = { state: 'waiting_installments', balanceCents: 2000, firstPayoutPaid: false };
+      expect(await seenByAdmin(person.referrerId)).toMatchObject({
+        ...waiting,
+        expectedDate: person.parts[2].availableAt.toISOString(),
+      });
+      await db.commission.update({
+        where: { id: person.parts[2].id },
+        data: { availableAt: new Date(Date.now() - 2 * DAY) },
+      });
+      expect(await seenByAdmin(person.referrerId)).toMatchObject({
+        ...waiting,
+        expectedDate: null,
+      });
+      await receive(person.parts[2].id);
+      expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+      expect(await payoutsOf(person.referrerId)).toMatchObject([{ amountCents: 3000 }]);
+    });
+
+    it('526(3) - outra comissão bloqueada segura também o primeiro repasse', async () => {
+      const person = await leavingWithParts({ amounts: [3100, 500] });
+      const other = { where: { id: person.commissions[1].id } };
+      await db.commission.update({ ...other, data: { status: 'blocked', blockReason: 'admin' } });
+      expect(await run(person.referrerId)).toMatchObject({ created: 0 });
+      expect(await stateOf(person.referrerId)).toMatchObject({ state: 'waiting_commissions' });
+      await db.commission.update({ ...other, data: { status: 'available', blockReason: null } });
+      expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+      expect(await payoutsOf(person.referrerId)).toMatchObject([{ amountCents: 3600 }]);
+    });
+
+    it('o saldo negativo espera as partes, que o abatem; a baixa é só do que sobrar no fim', async () => {
+      const person = await leavingWithParts({ amounts: [] });
+      await db.commissionAdjustment.create({
+        data: { referrerId: person.referrerId, amountCents: -1500, reason: 'manual' },
+      });
+      expect(await run(person.referrerId)).toMatchObject({ writtenOff: 0, created: 0 });
+      expect(await stateOf(person.referrerId)).toMatchObject({
+        state: 'waiting_installments',
+        balance: -1500,
+      });
+      expect(await keptEmail(person.referrerId)).not.toBeNull();
+      await receive(person.parts[0].id);
+      expect(await run(person.referrerId)).toMatchObject({ writtenOff: 0, created: 0 });
+      await fall(person.parts[1].id);
+      await fall(person.parts[2].id);
+      expect(await run(person.referrerId)).toMatchObject({ writtenOff: 1, created: 0 });
+      expect(await alertsOf(person.referrerId, 'closing_adjustment_written_off')).toMatchObject([
+        { data: { amountCents: 500 } },
+      ]);
+    });
+
+    it('as partes que caem depois do primeiro repasse encerram a conta, e o e-mail sai', async () => {
+      const person = await leavingWithParts();
+      await run(person.referrerId);
+      await pay((await payoutsOf(person.referrerId))[0]);
+      for (const part of person.parts) await fall(part.id);
+      expect(await stateOf(person.referrerId)).toMatchObject({ state: 'paid', balance: 0 });
+      expect(await run(person.referrerId)).toMatchObject({ created: 0, writtenOff: 0 });
+      expect(await keptEmail(person.referrerId)).toBeNull();
+    });
   });
 
   it('RN15 - cada condição que impede a criação: outro repasse aberto, chave da janela da troca, chave sem pedido, sem chave', async () => {

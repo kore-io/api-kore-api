@@ -141,7 +141,15 @@ export class SyncPayout {
         if (to) {
           // Quem já saiu, por qualquer repasse: o e-mail 12, sem botão (499(1)).
           const message = accountClosed
-            ? closingPayoutPaidEmail({ to, firstName })
+            ? closingPayoutPaidEmail({
+                to,
+                firstName,
+                lastToCome: await this.ledger.lastClosingPayoutToCome({
+                  referrerId: payout.referrerId,
+                  isClosing: payout.isClosing,
+                  now,
+                }),
+              })
             : payoutPaidEmail({
                 to,
                 firstName,

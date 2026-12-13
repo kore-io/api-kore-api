@@ -183,6 +183,7 @@ export class RequestAccountDeletion {
     const person = people.find((user) => user.userId === userId);
     const requesterFirstName = person?.firstName ?? '';
     const holds = await this.store.holds({ requestId: requested.requestId, now });
+    const keepsEmailForPayouts = await this.store.installmentsToCome({ userId });
 
     // O "pedido recebido" é a resposta do prazo de 15 dias: só conta com o e-mail aceito pelo
     // servidor de envio (RN19; L2), então leva a etiqueta que o worker lê quando ele sai.
@@ -205,6 +206,7 @@ export class RequestAccountDeletion {
             kind,
             until: until && localDate({ at: until, timezone: DEFAULT_TIMEZONE }),
           })),
+          keepsEmailForPayouts,
         },
         now,
       }),
