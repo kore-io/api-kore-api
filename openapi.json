@@ -37329,7 +37329,12 @@
           },
           "pixCopyPaste": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Nulo no Pix enquanto o código não chegou (decisão 516(2)): ele aparece\nsozinho aqui, e o app não oferece outra cobrança. No cartão, sempre nulo."
+          },
+          "underReview": {
+            "type": "boolean",
+            "description": "O Pix foi pago e o banco o analisa (decisões 511(3) e 516(2)): vale mais\nque o vencimento e que a falta do código, e o app não oferece outra cobrança."
           }
         },
         "required": [
@@ -37339,7 +37344,43 @@
           "endDate",
           "amountCents",
           "dueAt",
-          "pixCopyPaste"
+          "pixCopyPaste",
+          "underReview"
+        ]
+      },
+      "ReturnedPixDto": {
+        "type": "object",
+        "properties": {
+          "paymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "enum": [
+              "publication",
+              "extension"
+            ],
+            "type": "string"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "A data de saída do ar pedida, para gerar o novo Pix.",
+            "example": "2027-02-14"
+          },
+          "amountCents": {
+            "type": "number"
+          },
+          "returnedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "paymentId",
+          "kind",
+          "endDate",
+          "amountCents",
+          "returnedAt"
         ]
       },
       "BillingPaymentDto": {
@@ -37511,6 +37552,16 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/PendingPaymentDto"
+              }
+            ]
+          },
+          "returnedPix": {
+            "nullable": true,
+            "description": "Até o casal criar outro pagamento ou pagar; só para o dono.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReturnedPixDto"
               }
             ]
           },

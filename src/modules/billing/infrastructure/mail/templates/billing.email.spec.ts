@@ -6,6 +6,7 @@ import {
   paymentConfirmedEmail,
   siteExpiredEmail,
   pixExpiredEmail,
+  pixReturnedEmail,
   refundCompletedEmail,
 } from './billing.email';
 
@@ -57,6 +58,33 @@ describe('E-mail do Pix vencido (Publicar e pagar RN11 e RN13; textos da Pena)',
     expect(email.text).toContain(
       'O código Pix para publicar o site venceu antes do pagamento. Gerem um novo para publicar.',
     );
+    expect(email.text).toContain('Gerar novo Pix: http://localhost:5173/app/cobranca');
+    expect(email.text).toContain('Dúvidas? Escreva para suporte@kore.com.br.');
+    expect(email.text).not.toMatch(/R\$/);
+  });
+});
+
+describe('E-mail do Pix devolvido (decisões 513 e 516(1) e (3); textos da Pena)', () => {
+  it.each([
+    [
+      'publication',
+      'O site continua em rascunho.',
+      'O banco devolveu o Pix da publicação do site. O valor volta para a conta de quem pagou. Gerem um novo para publicar.',
+    ],
+    [
+      'extension',
+      'A data de saída do ar não mudou.',
+      'O banco devolveu o Pix da nova data de saída do ar. O valor volta para a conta de quem pagou. Gerem um novo para mudar a data.',
+    ],
+  ] as const)('%s: assunto, pré-cabeçalho, corpo e botão, sem valor', (kind, preheader, body) => {
+    const email = pixReturnedEmail({
+      notice: { to: 'ana@kore.local', firstName: 'Ana', kind, partnerNames: ['Ana', 'Marcos'] },
+      url: 'http://localhost:5173/app/cobranca',
+    });
+    expect(email.subject).toBe('O banco devolveu o Pix');
+    expect(email.html).toContain(preheader);
+    expect(email.text).toContain('Olá, Ana.');
+    expect(email.text).toContain(body);
     expect(email.text).toContain('Gerar novo Pix: http://localhost:5173/app/cobranca');
     expect(email.text).toContain('Dúvidas? Escreva para suporte@kore.com.br.');
     expect(email.text).not.toMatch(/R\$/);

@@ -13,6 +13,10 @@ export const DEV_PAYMENT_EVENTS = [
   'dispute-won',
   'dispute-lost',
   'pix-expired',
+  'pix-under-review',
+  'pix-returned',
+  'pix-code-missing',
+  'pix-code-arrived',
   'payout-paid',
   'payout-failed',
 ] as const;
@@ -20,7 +24,10 @@ export type DevPaymentEvent = (typeof DEV_PAYMENT_EVENTS)[number];
 
 /** Cada evento de cobrança: o novo estado no gateway local e o evento do webhook. */
 export const DEV_CHARGE_EVENTS: Record<
-  Exclude<DevPaymentEvent, 'payout-paid' | 'payout-failed'>,
+  Exclude<
+    DevPaymentEvent,
+    'payout-paid' | 'payout-failed' | 'pix-code-missing' | 'pix-code-arrived'
+  >,
   { status: GatewayChargeStatus; type: GatewayEventType }
 > = {
   confirm: { status: 'confirmed', type: 'charge.confirmed' },
@@ -31,4 +38,7 @@ export const DEV_CHARGE_EVENTS: Record<
   'dispute-won': { status: 'confirmed', type: 'charge.dispute_won' },
   'dispute-lost': { status: 'dispute_lost', type: 'charge.dispute_lost' },
   'pix-expired': { status: 'overdue', type: 'charge.overdue' },
+  // Decisão 516(2): o Pix retido em análise e o devolvido antes de confirmar.
+  'pix-under-review': { status: 'under_review', type: 'charge.confirmed' },
+  'pix-returned': { status: 'refunded', type: 'charge.refunded' },
 };

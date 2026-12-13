@@ -80,6 +80,7 @@ export class PrismaBillingViewReader implements BillingViewReader {
           amountCents: true,
           dueAt: true,
           pixCopyPaste: true,
+          underReviewAt: true,
         },
       }),
       // O histórico (Pagamentos e arrependimento RN01; decisão 444(1)): os
@@ -114,7 +115,18 @@ export class PrismaBillingViewReader implements BillingViewReader {
       db.payment.findFirst({
         where: { weddingId },
         orderBy: { createdAt: 'desc' },
-        select: { payerName: true, payerTaxIdLast4: true, payerTaxIdHash: true },
+        select: {
+          id: true,
+          kind: true,
+          status: true,
+          periodEnd: true,
+          amountCents: true,
+          pixReturnedAt: true,
+          wedding: { select: { status: true } },
+          payerName: true,
+          payerTaxIdLast4: true,
+          payerTaxIdHash: true,
+        },
       }),
     ]);
     return {
@@ -127,8 +139,23 @@ export class PrismaBillingViewReader implements BillingViewReader {
             amountCents: pending.amountCents,
             dueAt: pending.dueAt,
             pixCopyPaste: pending.pixCopyPaste,
+            underReview: pending.underReviewAt !== null,
           }
         : null,
+      // Some quando o casal cria outro pagamento, quando ele aparece pago (RN08), e na publicação também quando o
+      // site já foi publicado de outro jeito (a cortesia).
+      returnedPix:
+        last?.pixReturnedAt &&
+        last.status === 'canceled' &&
+        (last.kind === 'extension' || last.wedding.status === 'draft')
+          ? {
+              paymentId: last.id,
+              kind: last.kind,
+              endDate: day(last.periodEnd) ?? '',
+              amountCents: last.amountCents,
+              returnedAt: last.pixReturnedAt,
+            }
+          : null,
       // Do mais novo ao mais antigo, pela data do pagamento ou, na tentativa que
       // não foi paga, pela da criação; no empate, pelo id (como na lista do Admin).
       payments: applied

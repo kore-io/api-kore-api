@@ -272,6 +272,7 @@ describe('Publicar e pagar (Publicar e pagar RN01 a RN12; banco real)', () => {
       amountCents: created.body.amountCents,
       dueAt: null,
       pixCopyPaste: null,
+      underReview: false,
     });
     // O casamento ainda não tem data: a do pendente é a pedida, não a gravada.
     expect(owner.body.endDate).toBeNull();

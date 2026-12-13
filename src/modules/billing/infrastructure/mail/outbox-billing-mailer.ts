@@ -5,6 +5,7 @@ import type {
   BillingMailer,
   PaymentConfirmedNotice,
   PixExpiredNotice,
+  PixReturnedNotice,
   RefundCompletedNotice,
   EndDateSoonNotice,
   GraceNotice,
@@ -17,6 +18,7 @@ import {
   graceEmail,
   paymentConfirmedEmail,
   pixExpiredEmail,
+  pixReturnedEmail,
   refundCompletedEmail,
   siteExpiredEmail,
   purgeSoonEmail,
@@ -54,6 +56,11 @@ export class OutboxBillingMailer implements BillingMailer {
   async pixExpired({ notice }: { notice: PixExpiredNotice }): Promise<void> {
     const url = new URL(BILLING_PATH, this.appUrl).toString();
     await this.outbox.enqueue({ message: pixExpiredEmail({ notice, url }), priority: 'default' });
+  }
+
+  async pixReturned({ notice }: { notice: PixReturnedNotice }): Promise<void> {
+    const url = new URL(BILLING_PATH, this.appUrl).toString();
+    await this.outbox.enqueue({ message: pixReturnedEmail({ notice, url }), priority: 'default' });
   }
 
   async refundCompleted({ notice }: { notice: RefundCompletedNotice }): Promise<void> {

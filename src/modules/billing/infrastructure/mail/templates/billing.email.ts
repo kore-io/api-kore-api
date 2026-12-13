@@ -7,6 +7,7 @@ import {
 import type {
   PaymentConfirmedNotice,
   PixExpiredNotice,
+  PixReturnedNotice,
   RefundCompletedNotice,
   EndDateSoonNotice,
   GraceNotice,
@@ -113,6 +114,38 @@ export function pixExpiredEmail({
         kind: 'paragraph',
         text: 'O código Pix para publicar o site venceu antes do pagamento. Gerem um novo para publicar.',
       },
+      { kind: 'button', text: 'Gerar novo Pix', href: url },
+    ],
+    footer: `Você recebeu este e-mail porque o casamento de ${partner1} e ${partner2} é seu no Kore.`,
+  });
+}
+
+/** "O banco devolveu o Pix" (decisões 513 e 516(1) e (3); textos da Pena). Sem valor. */
+export function pixReturnedEmail({
+  notice,
+  url,
+}: {
+  notice: PixReturnedNotice;
+  url: string;
+}): EmailMessage {
+  const [partner1, partner2] = notice.partnerNames;
+  const text = {
+    publication: {
+      preheader: 'O site continua em rascunho.',
+      body: 'O banco devolveu o Pix da publicação do site. O valor volta para a conta de quem pagou. Gerem um novo para publicar.',
+    },
+    extension: {
+      preheader: 'A data de saída do ar não mudou.',
+      body: 'O banco devolveu o Pix da nova data de saída do ar. O valor volta para a conta de quem pagou. Gerem um novo para mudar a data.',
+    },
+  }[notice.kind];
+  return message({
+    to: notice.to,
+    subject: 'O banco devolveu o Pix',
+    preheader: text.preheader,
+    blocks: [
+      { kind: 'paragraph', text: `Olá, ${notice.firstName}.` },
+      { kind: 'paragraph', text: text.body },
       { kind: 'button', text: 'Gerar novo Pix', href: url },
     ],
     footer: `Você recebeu este e-mail porque o casamento de ${partner1} e ${partner2} é seu no Kore.`,

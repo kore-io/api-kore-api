@@ -209,7 +209,29 @@ export class PendingPaymentDto {
   @ApiProperty({ example: '2027-02-14' }) endDate: string;
   @ApiProperty() amountCents: number;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) dueAt: string | null;
+  /**
+   * Nulo no Pix enquanto o código não chegou (decisão 516(2)): ele aparece
+   * sozinho aqui, e o app não oferece outra cobrança. No cartão, sempre nulo.
+   */
   @ApiProperty({ type: String, nullable: true }) pixCopyPaste: string | null;
+  /**
+   * O Pix foi pago e o banco o analisa (decisões 511(3) e 516(2)): vale mais
+   * que o vencimento e que a falta do código, e o app não oferece outra cobrança.
+   */
+  @ApiProperty() underReview: boolean;
+}
+
+/**
+ * O banco devolveu o Pix antes de confirmar (decisões 513 e 516(2)): o
+ * pagamento foi cancelado e o casal pode pagar de novo.
+ */
+export class ReturnedPixDto {
+  @ApiProperty({ format: 'uuid' }) paymentId: string;
+  @ApiProperty({ enum: ['publication', 'extension'] }) kind: 'publication' | 'extension';
+  /** A data de saída do ar pedida, para gerar o novo Pix. */
+  @ApiProperty({ example: '2027-02-14' }) endDate: string;
+  @ApiProperty() amountCents: number;
+  @ApiProperty({ type: String, format: 'date-time' }) returnedAt: string;
 }
 
 export class BillingPaymentDto {
@@ -266,7 +288,7 @@ export class PayerDto {
 
 /**
  * GET …/billing: o status e as datas para todo vínculo; os campos de valor
- * (`pendingPayment`, `payments`, `payer`) só para o dono.
+ * (`pendingPayment`, `returnedPix`, `payments`, `payer`) só para o dono.
  */
 export class BillingResponse {
   @ApiProperty() status: string;
@@ -282,6 +304,9 @@ export class BillingResponse {
   @ApiProperty() awaitingPayment: boolean;
   @ApiProperty({ type: PendingPaymentDto, nullable: true, required: false })
   pendingPayment?: PendingPaymentDto | null;
+  /** Até o casal criar outro pagamento ou pagar; só para o dono. */
+  @ApiProperty({ type: ReturnedPixDto, nullable: true, required: false })
+  returnedPix?: ReturnedPixDto | null;
   @ApiProperty({ type: [BillingPaymentDto], required: false }) payments?: BillingPaymentDto[];
   @ApiProperty({ type: PayerDto, nullable: true, required: false }) payer?: PayerDto | null;
 
@@ -298,11 +323,14 @@ export class BillingResponse {
       awaitingPayment: view.awaitingPayment,
     };
     if (!view.money) return base;
-    const { pendingPayment, payments, lastPayer } = view.money;
+    const { pendingPayment, returnedPix, payments, lastPayer } = view.money;
     return {
       ...base,
       pendingPayment: pendingPayment
         ? { ...pendingPayment, dueAt: pendingPayment.dueAt?.toISOString() ?? null }
+        : null,
+      returnedPix: returnedPix
+        ? { ...returnedPix, returnedAt: returnedPix.returnedAt.toISOString() }
         : null,
       payments: payments.map((payment) => ({
         ...payment,

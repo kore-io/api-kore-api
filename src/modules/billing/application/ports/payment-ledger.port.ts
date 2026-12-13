@@ -26,6 +26,8 @@ export interface LedgerPayment extends ConfirmingPayment {
   shortCode: number;
   /** O vencimento do Pix (RN11); nulo no cartão e antes do passo 3 da RN03. */
   dueAt: Date | null;
+  /** Desde quando o banco analisa o Pix (decisão 511(3)); nulo fora da análise. */
+  underReviewAt: Date | null;
   createdAt: Date;
   cardLast4: string | null;
   /** O estorno (Pagamentos e arrependimento RN04 e RN05). */
@@ -89,7 +91,14 @@ export interface PaymentLedger {
     pixCopyPaste: string;
     dueAt: Date | null;
   }): Promise<boolean>;
-  markCanceled(input: { paymentId: string; now: Date }): Promise<void>;
+  markCanceled(input: {
+    paymentId: string;
+    now: Date;
+    /** O banco devolveu o Pix antes de confirmar (decisão 513). */
+    pixReturned?: boolean;
+  }): Promise<void>;
+  /** O pendente entra na análise do banco, com a hora, ou sai dela, com nulo (516(2)). */
+  setUnderReview(input: { paymentId: string; since: Date | null }): Promise<void>;
   /**
    * A extensão paga (Data de saída do ar RN04): endDate e paidThrough na nova
    * data; a carência volta a published (casamento ainda por vir) ou

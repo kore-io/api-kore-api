@@ -13,6 +13,14 @@ export interface PixExpiredNotice {
   partnerNames: [string, string];
 }
 
+/** O e-mail do Pix que o banco devolveu antes de confirmar (decisões 513 e 516), sem valor. */
+export interface PixReturnedNotice {
+  to: string;
+  firstName: string;
+  kind: 'publication' | 'extension';
+  partnerNames: [string, string];
+}
+
 /** O e-mail do reembolso concluído (Pagamentos e arrependimento RN07), sem valor. */
 export interface RefundCompletedNotice {
   to: string;
@@ -94,6 +102,7 @@ export interface DeletionScheduledNotice {
 export interface BillingMailer {
   paymentConfirmed({ notice }: { notice: PaymentConfirmedNotice }): Promise<void>;
   pixExpired({ notice }: { notice: PixExpiredNotice }): Promise<void>;
+  pixReturned({ notice }: { notice: PixReturnedNotice }): Promise<void>;
   refundCompleted({ notice }: { notice: RefundCompletedNotice }): Promise<void>;
   endDateSoon({ notice }: { notice: EndDateSoonNotice }): Promise<void>;
   graceStarted({ notice }: { notice: GraceNotice }): Promise<void>;

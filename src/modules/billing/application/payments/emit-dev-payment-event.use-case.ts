@@ -22,6 +22,8 @@ export type DevEventResult =
  * `failNextGatewayCall`: a próxima chamada à porta sobre este pagamento (ou
  * repasse) não responde (B2-15); com o escopo, o teste e o Bruno não atingem
  * as chamadas de outro pagamento.
+ * `pix-code-missing` e `pix-code-arrived` tiram e devolvem o copia e cola do
+ * pendente, sem webhook (decisão 516(2)); sem o segundo, a rotina o completa.
  */
 @Injectable()
 export class EmitDevPaymentEvent {
@@ -48,6 +50,15 @@ export class EmitDevPaymentEvent {
     failNextGatewayCall?: boolean;
     now: Date;
   }): Promise<DevEventResult> {
+    if (event === 'pix-code-missing' || event === 'pix-code-arrived') {
+      const changed = await this.store.setPendingPixCode({
+        paymentId: id,
+        present: event === 'pix-code-arrived',
+      });
+      return changed
+        ? { kind: 'emitted', gatewayEventId: `evt_local_${randomUUID()}`, deliveries: 0 }
+        : { kind: 'not_found' };
+    }
     const body = await this.applyToGateway({ id, event, amountCents, now });
     if (!body) return { kind: 'not_found' };
 
@@ -76,7 +87,7 @@ export class EmitDevPaymentEvent {
     now,
   }: {
     id: string;
-    event: DevPaymentEvent;
+    event: Exclude<DevPaymentEvent, 'pix-code-missing' | 'pix-code-arrived'>;
     amountCents?: number;
     now: Date;
   }): Promise<LocalWebhookBody | null> {
