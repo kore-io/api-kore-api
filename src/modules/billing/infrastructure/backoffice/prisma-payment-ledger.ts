@@ -6,7 +6,10 @@ import {
   BLOCKABLE_PAYOUT_STATUSES,
   newCommission,
 } from '@/modules/billing/domain/payouts/commission';
-import type { PaymentInstallment } from '@/modules/billing/domain/payments/payment-installments';
+import {
+  LATE_INSTALLMENT_ENTITY,
+  type PaymentInstallment,
+} from '@/modules/billing/domain/payments/payment-installments';
 import type {
   BillingRecipient,
   LedgerLogEntry,
@@ -165,6 +168,43 @@ export class PrismaPaymentLedger implements PaymentLedger {
             updated_at = EXCLUDED.updated_at
         WHERE i.received_at IS NULL
           AND (EXCLUDED.received_at IS NOT NULL OR i.expected_at <> EXCLUDED.expected_at)`;
+  }
+
+  installments({ paymentId }: { paymentId: string }): Promise<PaymentInstallment[]> {
+    return this.db().paymentInstallment.findMany({
+      where: { paymentId },
+      orderBy: { number: 'asc' },
+      select: { number: true, expectedAt: true, receivedAt: true },
+    });
+  }
+
+  async resolveLateInstallments({
+    paymentId,
+    now,
+  }: {
+    paymentId: string;
+    now: Date;
+  }): Promise<void> {
+    const resolved = await this.db().$queryRaw<{ id: string; installment: number }[]>`
+      UPDATE alerts a SET status = 'resolved', resolved_at = ${now}
+      FROM payment_installments i, payments p
+      WHERE i.payment_id = ${paymentId}::uuid AND p.id = i.payment_id
+        AND (i.received_at IS NOT NULL OR p.status = 'refunded')
+        AND a.type = 'installment_late' AND a.entity_type = ${LATE_INSTALLMENT_ENTITY}
+        AND a.entity_id = i.payment_id::text || ':' || i.installment_number
+        AND a.status = 'open'
+      RETURNING a.id::text AS id, i.installment_number::int AS installment`;
+    if (resolved.length === 0) return;
+    await this.db().applicationLog.createMany({
+      data: resolved.map(({ id, installment }) => ({
+        createdAt: now,
+        action: 'alert.resolved',
+        actorKind: 'system' as const,
+        entityType: 'alert',
+        entityId: id,
+        data: { type: 'installment_late', paymentId, installment },
+      })),
+    });
   }
 
   async markApplied({ paymentId, now }: { paymentId: string; now: Date }): Promise<void> {

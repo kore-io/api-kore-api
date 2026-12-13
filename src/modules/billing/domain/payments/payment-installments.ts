@@ -36,6 +36,16 @@ export function installmentsToRecord({
     }));
 }
 
+/** O alerta `installment_late` é um por parcela (decisão 527): "<pagamento>:<número>". */
+export const LATE_INSTALLMENT_ENTITY = 'payment_installment';
+export const lateInstallmentEntityId = ({
+  paymentId,
+  number,
+}: {
+  paymentId: string;
+  number: number;
+}): string => `${paymentId}:${number}`;
+
 /** As parcelas atrasadas além da folga, pela ordem (decisão 524(6)). */
 export function lateInstallments({
   installments,

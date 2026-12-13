@@ -4,6 +4,7 @@ import {
   PAYMENT_GATEWAY,
   type PaymentGateway,
 } from '@/modules/billing/application/ports/payment-gateway.port';
+import type { PaymentInstallment } from '@/modules/billing/domain/payments/payment-installments';
 import { addMonths } from '@/modules/billing/domain/payments/pricing';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { PrismaService } from '@/shared/database/prisma.service';
@@ -94,10 +95,11 @@ describe('As parcelas do pagamento e a entrada de cada uma (decisões 521(2) e 5
     expect(after[1].receivedAt).toEqual(before[1].receivedAt);
   });
 
-  it('a consulta que deixa de informar a entrada não a desfaz', async () => {
-    const paymentId = await created();
-    await emit(paymentId, 'confirm');
-    await emit(paymentId, 'installment-received');
+  // A consulta é a fonte, e pode vir diferente: o gateway local sempre repete o que já disse.
+  const syncWith = async (
+    paymentId: string,
+    change: (row: PaymentInstallment) => Partial<PaymentInstallment>,
+  ) => {
     const charge = await app
       .get<PaymentGateway>(PAYMENT_GATEWAY)
       .getCharge({ externalReference: paymentId });
@@ -105,11 +107,30 @@ describe('As parcelas do pagamento e a entrada de cada uma (decisões 521(2) e 5
       paymentId,
       charge: {
         ...charge!,
-        installments: charge!.installments.map((row) => ({ ...row, receivedAt: null })),
+        installments: charge!.installments.map((row) => ({ ...row, ...change(row) })),
       },
       now: new Date(),
     });
-    expect(await received(paymentId)).toEqual([1]);
+  };
+
+  it.each([
+    ['outra data de entrada', (at: Date) => ({ receivedAt: new Date(at.getTime() - DAY) })],
+    [
+      'nenhuma entrada e outra previsão',
+      (_: Date, expected: Date) => ({
+        receivedAt: null,
+        expectedAt: new Date(expected.getTime() + 7 * DAY),
+      }),
+    ],
+  ])('524(1) - a entrada é gravada uma vez: a consulta com %s não muda a linha', async (_, to) => {
+    const paymentId = await created();
+    await emit(paymentId, 'confirm');
+    await emit(paymentId, 'installment-received');
+    const [before] = await rows(paymentId);
+    await syncWith(paymentId, ({ number, receivedAt, expectedAt }) =>
+      number === 1 ? to(receivedAt!, expectedAt) : {},
+    );
+    expect((await rows(paymentId))[0]).toEqual(before);
   });
 
   it('recebido a menos (RN09): as parcelas ficam guardadas antes de existir a comissão', async () => {

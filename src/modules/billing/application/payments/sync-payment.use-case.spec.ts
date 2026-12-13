@@ -16,6 +16,7 @@ describe('SyncPaymentWithGateway (decisões 511(3), 513 e 516(2))', () => {
       lock: jest.fn().mockResolvedValue({ wedding: {}, payment }),
       setUnderReview: jest.fn(),
       recordInstallments: jest.fn(),
+      resolveLateInstallments: jest.fn(),
     };
     const unused = {} as never;
     const sync = new SyncPaymentWithGateway(

@@ -90,6 +90,13 @@ export interface PaymentLedger {
     installments: PaymentInstallment[];
     now: Date;
   }): Promise<void>;
+  /** As parcelas gravadas, com o pagamento já travado (`lock`). */
+  installments(input: { paymentId: string }): Promise<PaymentInstallment[]>;
+  /**
+   * O sistema resolve os `installment_late` abertos do pagamento que perderam o motivo (decisão
+   * 527): o da parcela que entrou e, com o pagamento estornado, todos. Com o log `alert.resolved`.
+   */
+  resolveLateInstallments(input: { paymentId: string; now: Date }): Promise<void>;
   markApplied(input: { paymentId: string; now: Date }): Promise<void>;
   markFailed(input: { paymentId: string; reason: string; gatewayPaymentId: string }): Promise<void>;
   /**
