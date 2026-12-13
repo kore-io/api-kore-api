@@ -19,9 +19,9 @@ export class HealthController {
   ) {}
 
   /**
-   * Só o Postgres decide o 503 (o host reinicia a API). O Redis aparece no
-   * corpo, mas não derruba a API: sem ele, o rate limit deixa passar
-   * (decisões 97, item 3, e 134).
+   * Só o Postgres decide o 503, que gera alerta e não reinicia a API (decisão
+   * 522(2)). O Redis aparece no corpo, mas não derruba a API: sem ele, o rate
+   * limit deixa passar (decisões 97, item 3, e 134).
    */
   @Get()
   @HealthCheck()

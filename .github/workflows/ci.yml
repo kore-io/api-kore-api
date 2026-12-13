@@ -156,9 +156,9 @@ jobs:
     with:
       version: ${{ github.sha }}
 
-  # Só a homologação. O deploy de produção é do PO, com MFA e os digests do resumo (decisão
-  # 510). Roda dentro do push porque a AWS confere a branch no token; um workflow_run
-  # traria a branch padrão.
+  # Só a homologação. O deploy de produção é do PO, com MFA e os digests que esta corrida
+  # guarda (decisões 510 e 525(4)). Roda dentro do push porque a AWS confere a branch no
+  # token; um workflow_run traria a branch padrão.
   deploy-homolog:
     name: Deploy
     if: github.ref == 'refs/heads/homolog' && vars.HOMOLOG_DEPLOY_ENABLED == 'true'
