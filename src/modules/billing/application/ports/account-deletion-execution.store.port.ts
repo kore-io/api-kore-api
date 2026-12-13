@@ -136,6 +136,8 @@ export interface AccountDeletionExecutionStore {
   }): Promise<boolean>;
   /** Expurga o casamento marcado e apaga os arquivos do site; devolve false se já saiu. */
   purgeWedding(input: { weddingId: string; requestId: string; now: Date }): Promise<boolean>;
+  /** Há partes de comissão desta pessoa que ainda esperam a parcela do cartão (524(4)). */
+  installmentsToCome(input: { userId: string }): Promise<boolean>;
   tombstone(input: { requestId: string; now: Date }): Promise<void>;
 
   log(input: {

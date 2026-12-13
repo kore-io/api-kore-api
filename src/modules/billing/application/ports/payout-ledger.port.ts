@@ -88,6 +88,11 @@ export interface PayoutLedger {
     /** O acesso já saiu (a exclusão da conta passou dos 7 dias), com ou sem a lápide. */
     accountClosed: boolean;
   }>;
+  /**
+   * Depois do pago de quem já saiu: ainda sai outro repasse, porque há comissão por vir ou
+   * saldo já liberado que este não levou (524(4) e 528).
+   */
+  closingPayoutToCome(input: { referrerId: string; now: Date }): Promise<boolean>;
 }
 
 export const PAYOUT_LEDGER = Symbol('PayoutLedger');

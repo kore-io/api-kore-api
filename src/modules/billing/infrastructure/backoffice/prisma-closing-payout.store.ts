@@ -67,7 +67,12 @@ export class PrismaClosingPayoutStore implements ClosingPayoutStore {
       default:
         return {
           result: row.result as
-            'waiting_commissions' | 'created_open' | 'empty' | 'paid' | 'not_closing',
+            | 'waiting_commissions'
+            | 'waiting_installments'
+            | 'created_open'
+            | 'empty'
+            | 'paid'
+            | 'not_closing',
         };
     }
   }

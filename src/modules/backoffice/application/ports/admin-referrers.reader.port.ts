@@ -60,10 +60,16 @@ export interface AdminReferrerListQuery {
 
 /** O repasse de encerramento de quem saiu (Conta RN15; contrato 484 v2 g). */
 export interface AdminReferrerClosing {
-  state: 'waiting_commissions' | 'checking' | 'no_pix_key' | 'created' | 'paid';
+  /** `waiting_installments`: só faltam parcelas do cartão, sem ou depois do primeiro repasse (524(4)). */
+  state:
+    'waiting_commissions' | 'waiting_installments' | 'checking' | 'no_pix_key' | 'created' | 'paid';
   /** Só em `checking`: por que a rotina não criou o repasse. */
   reason: 'open_payout' | 'recent_pix_key' | 'rejected_payout' | null;
   balanceCents: number;
+  /** Já houve repasse de encerramento pago (524(4)). */
+  firstPayoutPaid: boolean;
+  /** Só em `waiting_installments`: a previsão da última parcela; nula com parcela atrasada. */
+  expectedDate: Date | null;
   since: Date;
   /** Parado há 30 dias (L3): desde quando; nulo antes disso. */
   stalledSince: Date | null;

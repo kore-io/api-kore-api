@@ -294,6 +294,7 @@ export class ExecuteAccountDeletions {
         await this.store.purgeWedding({ weddingId, requestId, now });
       // O endereço que voltou ao contato de um casamento durante a espera pela trava.
       await this.moveContacts({ userId: locked.userId, now });
+      const keepsEmailForPayouts = await this.store.installmentsToCome({ userId: locked.userId });
       await this.store.tombstone({ requestId, now });
       await this.store.log({
         action: 'user.deleted',
@@ -303,7 +304,9 @@ export class ExecuteAccountDeletions {
         now,
       });
       this.transaction.schedule(() =>
-        this.mailer.completed({ notice: { to: locked.email, firstName } }),
+        this.mailer.completed({
+          notice: { to: locked.email, firstName, keepsEmailForPayouts },
+        }),
       );
       return 'completed';
     });

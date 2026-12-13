@@ -24,6 +24,7 @@ import type {
   RevokedStaffAccess,
 } from '@/modules/billing/application/ports/account-deletion-execution.store.port';
 import type { AccountDeletionHoldKind } from '@/modules/billing/application/ports/account-deletion-preview.reader.port';
+import { hasInstallmentsToCome } from './installments-to-come';
 import { readRequestHolds } from './request-holds';
 
 export const WEDDING_PURGED_ACTION = 'wedding.purged';
@@ -361,6 +362,10 @@ export class PrismaAccountDeletionExecutionStore implements AccountDeletionExecu
   async tombstone({ requestId, now }: { requestId: string; now: Date }): Promise<void> {
     await this.db().$executeRaw`
       SELECT tombstone_account(${requestId}::uuid, ${now}::timestamptz)`;
+  }
+
+  async installmentsToCome({ userId }: { userId: string }): Promise<boolean> {
+    return hasInstallmentsToCome({ db: this.db(), userId });
   }
 
   async log({

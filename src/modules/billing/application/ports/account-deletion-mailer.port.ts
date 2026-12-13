@@ -18,6 +18,8 @@ export interface AccountDeletionRequestedNotice {
   keptWeddings: { couple: string }[];
   /** O que adia parte da exclusão, uma linha por tipo; `until` é o último dia, em Brasília. */
   holds: { kind: AccountDeletionHoldKind; until: string | null }[];
+  /** Há parcelas do cartão a entrar: o e-mail fica guardado até o último repasse (524(4)). */
+  keepsEmailForPayouts: boolean;
 }
 
 /**
@@ -85,6 +87,8 @@ export interface AccountDeletionContactMovedNotice {
 export interface AccountDeletionCompletedNotice {
   to: string;
   firstName: string;
+  /** Há parcelas do cartão a entrar: o e-mail fica guardado até o último repasse (524(4)). */
+  keepsEmailForPayouts: boolean;
 }
 
 export interface AccountDeletionMailer {

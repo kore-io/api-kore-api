@@ -30,7 +30,11 @@ describe('Os e-mails do repasse (Repasse RN07 e RN08; textos da Pena, decisão 3
   });
 
   it('Conta RN15 e 499(1) - o e-mail 12, a quem já saiu: sem botão, com o fecho e o rodapé da Voz', () => {
-    const message = closingPayoutPaidEmail({ to: 'j@kore.local', firstName: 'Juliana' });
+    const message = closingPayoutPaidEmail({
+      to: 'j@kore.local',
+      firstName: 'Juliana',
+      moreToCome: false,
+    });
     expect(message.subject).toBe('Pagamos o saldo da sua conta do Kore');
     expect(message.html).toContain('>O Pix foi enviado para sua chave.<');
     expect(message.html).not.toContain('<a ');
@@ -43,7 +47,22 @@ describe('Os e-mails do repasse (Repasse RN07 e RN08; textos da Pena, decisão 3
       ].join('\n\n'),
     );
     for (const line of message.text.split('\n\n')) expect(message.html).toContain(line);
-    expect(closingPayoutPaidEmail({ to: 'j@kore.local', firstName: null }).text).toMatch(/^Olá!\n/);
+    expect(
+      closingPayoutPaidEmail({ to: 'j@kore.local', firstName: null, moreToCome: false }).text,
+    ).toMatch(/^Olá!\n/);
+  });
+
+  it('529 - o e-mail 12, com comissão ainda a receber, diz que o resto também vai por Pix', () => {
+    const message = closingPayoutPaidEmail({
+      to: 'j@kore.local',
+      firstName: 'Juliana',
+      moreToCome: true,
+    });
+    expect(message.subject).toBe('Pagamos um repasse da sua conta do Kore');
+    expect(message.text.split('\n\n').slice(1, 3)).toEqual([
+      'Enviamos por Pix o saldo que já estava disponível na sua conta, que foi encerrada. Confira no extrato do banco.',
+      'O que ainda for liberado das suas comissões também vai por Pix, e avisamos você por e-mail.',
+    ]);
   });
 
   it('decisão 302(3) - sem nome, "Olá!"', () => {

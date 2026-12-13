@@ -137,8 +137,17 @@ async function closingOf({
       balance_cents: number;
       since: Date | null;
       deactivated_at: Date | null;
+      first_paid: boolean;
+      expected: Date | null;
     }[]
-  >`SELECT s.state, s.reason, s.balance_cents, s.since, r.deactivated_at
+  >`SELECT s.state, s.reason, s.balance_cents, s.since, r.deactivated_at,
+           EXISTS (SELECT 1 FROM payouts p
+                   WHERE p.referrer_id = r.id AND p.is_closing AND p.status = 'paid') AS first_paid,
+           (SELECT CASE WHEN bool_or((c.available_at AT TIME ZONE 'America/Sao_Paulo')::date
+                                < (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date)
+                        THEN NULL ELSE max(c.available_at) END
+            FROM commissions c
+            WHERE c.referrer_id = r.id AND commission_awaits_installment(c)) AS expected
     FROM referrer_closing_state(${referrerId}::uuid, ${now}::timestamptz) s
     JOIN referrers r ON r.id = ${referrerId}::uuid`;
   if (!row || row.state === 'not_closing' || row.state === 'empty') return null;
@@ -152,6 +161,8 @@ async function closingOf({
     state,
     reason: state === 'checking' ? row.reason : null,
     balanceCents: row.balance_cents,
+    firstPayoutPaid: row.first_paid,
+    expectedDate: state === 'waiting_installments' ? row.expected : null,
     since,
     stalledSince:
       waitsOnAdmin && now.getTime() - since.getTime() >= STALLED_AFTER_MS ? since : null,

@@ -74,6 +74,10 @@ const withdrawByEmail = (day: string): EmailBlock =>
 const NOT_REQUESTED_LINE =
   'Se você não fez esse pedido, escreva agora para privacidade@kore.com.br.';
 
+/** Com parcelas do cartão a entrar, o e-mail fica até o último repasse (524(4); 526(6)). */
+const KEPT_FOR_PAYOUTS_LINE =
+  'Seu e-mail, até o último repasse das suas comissões, só para avisar você. Sua chave Pix, no registro dos pagamentos, pelo prazo legal.';
+
 /** O nome de cada trava na frase (Voz, E4: os mesmos da fila de Pedidos do titular). */
 const HOLD_NAME: Record<AccountDeletionHoldKind, string> = {
   refund_window: 'o prazo de desistência',
@@ -117,6 +121,7 @@ export function accountDeletionRequestedEmail({
       paragraph(
         'O que fica, por quanto tempo: os registros que a lei manda guardar, como pagamentos, pelo prazo legal.',
       ),
+      ...(notice.keepsEmailForPayouts ? [paragraph(KEPT_FOR_PAYOUTS_LINE)] : []),
       ...notice.holds.map(({ kind, until }) =>
         paragraph(
           `Parte da exclusão espera ${HOLD_NAME[kind]}, até ${until ? phrase(until) : 'terminar'}.`,
@@ -289,16 +294,30 @@ export function accountDeletionCompletedEmail({
 }: {
   notice: AccountDeletionCompletedNotice;
 }): EmailMessage {
+  const kept = notice.keepsEmailForPayouts;
   return message({
     to: notice.to,
     subject: 'Sua conta do Kore foi excluída',
     preheader: 'Veja o que saiu e o que fica guardado.',
-    footer: 'Este é o último e-mail sobre esta conta.',
+    footer: kept
+      ? 'Você ainda recebe um e-mail a cada repasse das suas comissões.'
+      : 'Este é o último e-mail sobre esta conta.',
     closing: PRIVACY_LINE,
     blocks: [
       greeting(notice.firstName),
-      paragraph('Excluímos sua conta e seus dados pessoais.'),
-      paragraph('Guardamos só o que a lei manda, como registros de pagamento, pelo prazo legal.'),
+      ...(kept
+        ? [
+            paragraph('Excluímos sua conta.'),
+            paragraph(
+              'Guardamos seu e-mail até o último repasse das suas comissões, só para avisar você. Os registros de pagamento, com a sua chave Pix, ficam pelo prazo legal.',
+            ),
+          ]
+        : [
+            paragraph('Excluímos sua conta e seus dados pessoais.'),
+            paragraph(
+              'Guardamos só o que a lei manda, como registros de pagamento, pelo prazo legal.',
+            ),
+          ]),
       paragraph('Se quiser voltar, é só criar uma conta nova.'),
     ],
   });

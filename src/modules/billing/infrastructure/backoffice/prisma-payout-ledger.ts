@@ -383,4 +383,20 @@ export class PrismaPayoutLedger implements PayoutLedger {
       accountClosed: user.status === 'deleted' || user.referrer?.status === 'inactive',
     };
   }
+
+  async closingPayoutToCome({
+    referrerId,
+    now,
+  }: {
+    referrerId: string;
+    now: Date;
+  }): Promise<boolean> {
+    const [row] = await this.db().$queryRaw<{ state: string; balance: number }[]>`
+      SELECT state, balance_cents AS balance
+      FROM referrer_closing_state(${referrerId}::uuid, ${now}::timestamptz)`;
+    // O saldo positivo é o das partes que entraram entre a criação deste repasse e o Pix dele.
+    return (
+      row.state === 'waiting_installments' || row.state === 'waiting_commissions' || row.balance > 0
+    );
+  }
 }

@@ -33,9 +33,17 @@ export interface AccountDeletionPayout {
   pendingCents: number;
   /**
    * A data prevista do repasse de encerramento: a da última comissão a liberar (496(1)). Nula
-   * sem comissão a liberar, ou com alguma retida ou bloqueada, que não tem data.
+   * sem comissão a liberar, ou com alguma retida, bloqueada ou atrasada, que não tem data.
    */
   expectedDate: Date | null;
+  /** Por que não há data (526(2)); com mais de um motivo, o primeiro desta ordem. */
+  noDateReason: 'blocked' | 'held' | 'late' | null;
+  /** Das que aguardam, as que ainda esperam a parcela do cartão entrar (524(4)). */
+  installmentsCents: number;
+  /** Dois repasses: o que já está disponível e, depois da última parcela, o resto (524(4)). */
+  twoPayouts: boolean;
+  /** Uma comissão no prazo, retida ou bloqueada segura também o primeiro repasse (526(3)). */
+  firstPayoutWaits: boolean;
   hasTaxId: boolean;
   hasPixKey: boolean;
 }

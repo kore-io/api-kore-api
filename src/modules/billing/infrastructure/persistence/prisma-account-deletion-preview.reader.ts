@@ -194,23 +194,57 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
       select: { taxIdType: true },
     });
     if (!referrer) return { view: null, processing: false };
+    // `awaits`: só espera a parcela do cartão, como a função do encerramento decide.
     const [sums] = await db.$queryRaw<
-      { available: bigint | null; pending: bigint | null; last_release: Date | null }[]
-    >`SELECT sum(amount_cents) FILTER (WHERE status = 'available' AND payout_id IS NULL) AS available,
+      {
+        available: bigint | null;
+        available_today: bigint | null;
+        pending: bigint | null;
+        installments: bigint | null;
+        last_release: Date | null;
+        blocked: boolean | null;
+        held: boolean | null;
+        late: boolean | null;
+        others_open: boolean | null;
+      }[]
+    >`WITH parts AS (
+        SELECT *, status = 'pending' AND received_at IS NULL
+                    AND count(*) OVER (PARTITION BY payment_id) > 1 AS awaits
+        FROM referrer_commissions())
+      SELECT sum(amount_cents) FILTER (WHERE status = 'available' AND payout_id IS NULL) AS available,
+             sum(amount_cents) FILTER (
+               WHERE status = 'available' AND payout_id IS NULL
+                 AND (available_at AT TIME ZONE 'America/Sao_Paulo')::date
+                     <= (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date) AS available_today,
              sum(amount_cents) FILTER (WHERE status = 'pending') AS pending,
-             CASE WHEN bool_or(status IN ('held', 'blocked') OR (
-                         status = 'pending' AND received_at IS NULL
-                         AND (available_at AT TIME ZONE 'America/Sao_Paulo')::date
-                             < (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date))
-                  THEN NULL
-                  ELSE max(available_at) FILTER (WHERE status = 'pending') END AS last_release
-      FROM referrer_commissions()`;
+             sum(amount_cents) FILTER (WHERE awaits) AS installments,
+             max(available_at) FILTER (WHERE status = 'pending') AS last_release,
+             bool_or(status = 'blocked') AS blocked,
+             bool_or(status = 'held') AS held,
+             bool_or(status = 'pending' AND received_at IS NULL
+                     AND (available_at AT TIME ZONE 'America/Sao_Paulo')::date
+                         < (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date) AS late,
+             bool_or(status IN ('pending', 'held', 'blocked') AND NOT awaits) AS others_open
+      FROM parts`;
+    const noDateReason = sums?.blocked
+      ? ('blocked' as const)
+      : sums?.held
+        ? ('held' as const)
+        : sums?.late
+          ? ('late' as const)
+          : null;
     const adjustments = await db.commissionAdjustment.aggregate({
       where: { payoutId: null },
       _sum: { amountCents: true },
     });
-    const available = Number(sums?.available ?? 0) + (adjustments._sum.amountCents ?? 0);
+    const adjusted = adjustments._sum.amountCents ?? 0;
+    const available = Number(sums?.available ?? 0) + adjusted;
     const pending = Number(sums?.pending ?? 0);
+    const installments = Number(sums?.installments ?? 0);
+    // A regra de `referrer_closing_state`, como se a saída fosse hoje: o primeiro repasse existe
+    // com o que já estava disponível no dia, e só se o saldo, com os ajustes, for positivo.
+    const twoPayouts =
+      installments > 0 && available > 0 && Number(sums?.available_today ?? 0) + adjusted > 0;
     const processing = (await db.payout.count({ where: { status: 'processing' } })) > 0;
     const hasPixKey = (await db.referrerPixKey.count({ where: { status: 'active' } })) > 0;
     const hasBalance = available + pending !== 0;
@@ -220,7 +254,11 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
         ? {
             balanceCents: available + pending,
             pendingCents: pending,
-            expectedDate: sums?.last_release ?? null,
+            expectedDate: noDateReason ? null : (sums?.last_release ?? null),
+            noDateReason,
+            installmentsCents: installments,
+            twoPayouts,
+            firstPayoutWaits: twoPayouts && (sums?.others_open ?? false),
             hasTaxId: referrer.taxIdType !== null,
             hasPixKey,
           }

@@ -1,7 +1,8 @@
 /**
  * O que a rotina do encerramento fez com um indicador que saiu (Conta RN15):
  * `created` com o repasse; `written_off` o saldo negativo baixado; `checking`/`no_pix_key`
- * esperam o Admin; `waiting_commissions`, `created_open`, `empty`, `paid` e `not_closing`
+ * esperam o Admin; `waiting_commissions`,
+ * `waiting_installments`, `created_open`, `empty`, `paid` e `not_closing`
  * não pedem nada.
  */
 export type ClosingOutcome =
@@ -14,7 +15,13 @@ export type ClosingOutcome =
     }
   | { result: 'no_pix_key'; amountCents: number }
   | {
-      result: 'waiting_commissions' | 'created_open' | 'empty' | 'paid' | 'not_closing';
+      result:
+        | 'waiting_commissions'
+        | 'waiting_installments'
+        | 'created_open'
+        | 'empty'
+        | 'paid'
+        | 'not_closing';
     };
 
 /** A conexão do backoffice, na transação corrente (kore_backoffice): a função trava o Referrer. */
