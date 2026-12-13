@@ -28,6 +28,8 @@ export class PrismaOwnDataExport implements OwnDataExport {
         name: true,
         createdAt: true,
         lastLoginAt: true,
+        emailIssue: true,
+        emailIssueAt: true,
         termsVersion: true,
         termsAcceptedAt: true,
         eventStaffTermsVersion: true,

@@ -45,6 +45,7 @@ function senderWith(reply: { status?: number; type?: string; body?: object } | E
   const sender = new SesEmailSender({
     from: 'Kore <nao-responda@kore.com.br>',
     replyTo: 'suporte@kore.com.br',
+    configurationSet: 'kore-teste',
     client: createSesClient({
       region: 'sa-east-1',
       accessKeyId: 'AKIAEXEMPLO',
@@ -79,6 +80,7 @@ describe('SesEmailSender (ADR-35)', () => {
         body: {
           FromEmailAddress: 'Kore <nao-responda@kore.com.br>',
           ReplyToAddresses: ['suporte@kore.com.br'],
+          ConfigurationSetName: 'kore-teste',
           Destination: { ToAddresses: ['ana@kore.local'] },
           Content: {
             Simple: {

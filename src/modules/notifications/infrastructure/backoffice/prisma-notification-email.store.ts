@@ -53,7 +53,7 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
         const [user, wedding, preference, stats, notifications] = [
           await tx.user.findUniqueOrThrow({
             where: { id: userId },
-            select: { email: true, name: true, status: true },
+            select: { email: true, name: true, status: true, emailIssue: true },
           }),
           await tx.wedding.findUniqueOrThrow({
             where: { id: weddingId },
@@ -81,6 +81,9 @@ export class PrismaNotificationEmailStore implements NotificationEmailStore {
         ];
         // A conta excluída não recebe e-mail, nem esperando a lápide (Conta RN10).
         if (user.status === 'deleted') return;
+        // O e-mail devolveu ou reclamou (decisão 509(4)): o cursor não anda, e o envio
+        // retoma quando a marca sai.
+        if (user.emailIssue) return;
         const gifts = await this.gifts({
           db: tx,
           owner: role === 'owner',

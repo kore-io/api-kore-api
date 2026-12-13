@@ -96,6 +96,19 @@ export const envSchema = z
       .string()
       .regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'precisa ser uma região da AWS, como sa-east-1')
       .optional(),
+    // O configuration set publica as devoluções e desliga a supressão da conta, que
+    // barraria o login sem erro (decisão 509(4)); a fila é a que o worker lê.
+    SES_CONFIGURATION_SET: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
+    SES_FEEDBACK_QUEUE_URL: z
+      .string()
+      .regex(
+        /^https:\/\/sqs\.[a-z]{2}(-[a-z]+)+-\d\.amazonaws\.com\/\d{12}\/[A-Za-z0-9_-]{1,80}$/,
+        'precisa ser a URL de uma fila do SQS (https://sqs.<região>.amazonaws.com/<conta>/<fila>)',
+      )
+      .optional(),
     EMAIL_REPLY_TO: z.email().default('suporte@kore.com.br'),
     // Chave mestra da criptografia de envelope (ADR-32). No local e nos testes,
     // uma chave de desenvolvimento; em homolog e production, o AWS KMS.
@@ -315,7 +328,13 @@ export const envSchema = z
     }
     const emailKeys =
       env.EMAIL_PROVIDER === 'ses'
-        ? (['SES_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'] as const)
+        ? ([
+            'SES_REGION',
+            'SES_CONFIGURATION_SET',
+            'SES_FEEDBACK_QUEUE_URL',
+            'AWS_ACCESS_KEY_ID',
+            'AWS_SECRET_ACCESS_KEY',
+          ] as const)
         : (['SMTP_HOST', 'SMTP_PORT'] as const);
     for (const key of emailKeys) {
       if (!env[key]) {

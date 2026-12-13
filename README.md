@@ -164,6 +164,15 @@ identidade do Kore e de `ses:GetAccount` (o Testar conexão do Backoffice).
 O SDK não repete o envio: sem resposta, o SES pode já ter aceitado o e-mail. Quem
 repete é a fila, até 5 vezes, como no SMTP.
 
+**Devoluções e reclamações** (decisão 509): o `SES_CONFIGURATION_SET` publica os
+eventos no SNS, que os põe na fila SQS `SES_FEEDBACK_QUEUE_URL`, e o worker lê a
+fila. A devolução permanente e a reclamação marcam a conta (`users.email_issue`):
+param os resumos e avisos de rotina; login, segurança e dinheiro continuam. A marca
+sai quando o e-mail muda e, na devolução, também no login com o código recebido.
+
+O configuration set precisa ter a **supressão da conta desligada**: com ela, o SES
+aceita o e-mail para quem já devolveu e não entrega, sem erro, inclusive o do login.
+
 ## Worker e rotinas
 
 As rotinas agendadas e as filas (BullMQ, no mesmo Redis) rodam num processo

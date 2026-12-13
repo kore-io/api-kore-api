@@ -14,6 +14,7 @@ export const emailSenderProvider: FactoryProvider<EmailSender> = {
     return new SesEmailSender({
       from: config.get({ key: 'EMAIL_FROM' }),
       replyTo: config.get({ key: 'EMAIL_REPLY_TO' }),
+      configurationSet: config.get({ key: 'SES_CONFIGURATION_SET' }) ?? '',
       client: createSesClient({
         region: config.get({ key: 'SES_REGION' }) ?? '',
         accessKeyId: config.get({ key: 'AWS_ACCESS_KEY_ID' }) ?? '',

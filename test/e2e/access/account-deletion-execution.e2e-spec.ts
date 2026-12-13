@@ -331,12 +331,17 @@ describe('Conta: fim dos 7 dias, travas e lápide (Conta RN10 a RN13; banco real
   describe('RN11 - a lápide', () => {
     it('RN11 - sem trava, o e-mail fica livre e nome, e-mail e avatar viram nulos', async () => {
       const { ana } = await soleOwnerWedding();
-      await db.user.update({ where: { id: ana.userId }, data: { avatarKey: 'avatars/ana.png' } });
+      await db.user.update({
+        where: { id: ana.userId },
+        data: { avatarKey: 'avatars/ana.png', emailIssue: 'bounce', emailIssueAt: new Date() },
+      });
       await ask(ana.cookie, ana.email).expect(200);
       await due(ana.userId);
       await job();
 
       const after = await user(ana.userId);
+      // A marca do e-mail sai com ele (decisão 509(6)).
+      expect(after).toMatchObject({ emailIssue: null, emailIssueAt: null });
       expect(after).toMatchObject({ status: 'deleted', email: null, name: null, avatarKey: null });
       expect((await requestOf(ana.userId)).status).toBe('completed');
       expect((await requestOf(ana.userId)).completedAt).not.toBeNull();

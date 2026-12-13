@@ -85,7 +85,11 @@ export class CompleteLogin {
     if (account.status !== 'active') throw new UserBlockedError();
 
     await this.accounts.ensureIdentity({ userId: account.id, provider: method, providerSubject });
-    await this.accounts.recordLogin({ userId: account.id, now });
+    await this.accounts.recordLogin({
+      userId: account.id,
+      now,
+      emailProven: method === 'email',
+    });
     const session = await this.startSession.execute({
       userId: account.id,
       now,

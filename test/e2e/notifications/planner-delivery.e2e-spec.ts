@@ -381,6 +381,21 @@ describe('Envio das notificações da cerimonialista (worker)', () => {
     ]);
   });
 
+  it('decisão 509(4) - com o e-mail marcado, o Resumo dela espera; sem a marca, sai', async () => {
+    const juliana = await planner();
+    await collaboration(juliana);
+    const now = evening(3);
+    const mark = (data: { emailIssue: 'complaint' | null; emailIssueAt: Date | null }) =>
+      db.user.update({ where: { id: juliana.userId }, data });
+
+    await mark({ emailIssue: 'complaint', emailIssueAt: new Date() });
+    expect(await digest.send({ userId: juliana.userId, now })).toBe(false);
+
+    await mark({ emailIssue: null, emailIssueAt: null });
+    expect(await digest.send({ userId: juliana.userId, now })).toBe(true);
+    expect(await waitForInbox({ to: juliana.email! })).toHaveLength(1);
+  });
+
   it('Casamento bloqueado RN06 - o casamento bloqueado fica fora do Resumo dela, e o cursor dele não anda', async () => {
     const juliana = await planner();
     const collaborating = await collaboration(juliana);
