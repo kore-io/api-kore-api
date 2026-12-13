@@ -6,19 +6,27 @@
 const BY_RISK = ['pix_key_unavailable', 'transfer_not_found', 'gateway_unavailable'] as const;
 export type PayoutStuckReason = (typeof BY_RISK)[number];
 
+/** O Pix aceito e ainda sem desfecho depois disto abre o alerta de novo (517(3)). */
+export const ACCEPTED_STALE_AFTER_MS = 24 * 60 * 60_000;
+
 /**
  * O motivo que fica no repasse e no alerta: o de maior risco, até o repasse se
  * resolver. Depois de um envio sem resposta, uma tentativa que nem chegou a
- * enviar não pode dizer que o Pix não foi enviado.
+ * enviar não pode dizer que o Pix não foi enviado. Nem depois de o gateway ter
+ * aceitado o Pix (517(2)).
  */
 export function prevailingStuckReason({
   current,
-  next,
+  next: attempt,
+  accepted,
 }: {
   /** O motivo gravado neste processamento; nulo no primeiro. */
   current: string | null;
   next: PayoutStuckReason;
+  /** O gateway já aceitou o Pix neste processamento. */
+  accepted: boolean;
 }): PayoutStuckReason {
+  const next = accepted && attempt === 'pix_key_unavailable' ? 'transfer_not_found' : attempt;
   const recorded = BY_RISK.find((reason) => reason === current);
   return recorded && BY_RISK.indexOf(recorded) > BY_RISK.indexOf(next) ? recorded : next;
 }

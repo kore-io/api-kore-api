@@ -8,11 +8,16 @@ import {
   RetryPayout,
   SendPayoutTransfer,
 } from '@/modules/billing/application/payouts/payout-transfers.use-cases';
+import {
+  PAYOUT_LEDGER,
+  type PayoutLedger,
+} from '@/modules/billing/application/ports/payout-ledger.port';
 import { ReleaseCommissions } from '@/modules/billing/application/payouts/release-commissions.use-case';
 import { BlockWedding } from '@/modules/billing/application/wedding-lifecycle/block-wedding.use-case';
 import { addMonths } from '@/modules/billing/domain/payments/pricing';
 import {
   PayoutAmountMismatchError,
+  PayoutNotFailedError,
   PayoutReferrerBlockedError,
   PayoutStatusConflictError,
 } from '@/modules/billing/domain/payout.errors';
@@ -658,6 +663,167 @@ describe('Repasse: o Pix de saída (Repasse RN05 e RN08; banco real)', () => {
     } finally {
       jest.restoreAllMocks();
     }
+  });
+
+  describe('517 - o sistema resolve o alerta quando o Pix anda', () => {
+    const DAY = 24 * 60 * 60_000;
+    const send = (payoutId: string, now = new Date()) =>
+      worker.get(SendPayoutTransfer).execute({ payoutId, now });
+    const reconcile = (payoutId: string, now = new Date()) =>
+      worker.get(ReconcilePayouts).execute({ payoutId, now });
+    const alertsOf = (payoutId: string) =>
+      db.alert.findMany({
+        where: { type: 'payout_failed', entityId: payoutId },
+        orderBy: { createdAt: 'asc' },
+      });
+    const reasons = async (payoutId: string) =>
+      (await openAlerts(payoutId)).map(({ data }) => (data as { reason: string }).reason);
+    const resolvedLogs = (alertId: string) =>
+      db.applicationLog.findMany({ where: { action: 'alert.resolved', entityId: alertId } });
+    /** Em processamento, com o alerta de que a chave não abriu. */
+    async function keyless() {
+      const person = await processing();
+      const kms = kmsDown();
+      await send(person.payoutId);
+      kms.mockRestore();
+      expect(await reasons(person.payoutId)).toEqual(['pix_key_unavailable']);
+      return person;
+    }
+    const retry = async (payoutId: string) =>
+      worker.get(RetryPayout).execute({ payoutId, adminUserId: await admin(), now: new Date() });
+
+    it('(1) KMS fora, envio aceito e pago: o alerta se resolve no aceite, com o Log do sistema', async () => {
+      const { payoutId, externalRef } = await keyless();
+      expect(await send(payoutId)).toBe('pending');
+
+      const accepted = await payout(payoutId);
+      expect(accepted).toMatchObject({ status: 'processing', lastError: null });
+      expect(accepted.transferAcceptedAt).not.toBeNull();
+      const [alert] = await alertsOf(payoutId);
+      expect(alert).toMatchObject({ status: 'resolved', resolvedByUserId: null });
+      expect(await resolvedLogs(alert.id)).toEqual([
+        expect.objectContaining({
+          actorKind: 'system',
+          actorUserId: null,
+          data: { type: 'payout_failed', payoutId },
+        }),
+      ]);
+      // Com o Pix em andamento, não há o que tentar de novo.
+      await expect(retry(payoutId)).rejects.toBeInstanceOf(PayoutNotFailedError);
+
+      expectStatus(
+        await devPaymentEvent({ app, paymentId: externalRef, event: 'payout-paid' }),
+        200,
+      );
+      expect((await payout(payoutId)).status).toBe('paid');
+      expect(await alertsOf(payoutId)).toHaveLength(1);
+      expect(await resolvedLogs(alert.id)).toHaveLength(1);
+    });
+
+    it('(1) o pago com o alerta ainda aberto também o resolve', async () => {
+      const { payoutId, externalRef } = await processing();
+      await send(payoutId);
+      const consult = jest
+        .spyOn(worker.get<PaymentGateway>(PAYMENT_GATEWAY), 'getPixTransfer')
+        .mockRejectedValueOnce(new GatewayUnavailableError());
+      await send(payoutId);
+      consult.mockRestore();
+      expect(await reasons(payoutId)).toEqual(['gateway_unavailable']);
+      expectStatus(
+        await devPaymentEvent({ app, paymentId: externalRef, event: 'payout-paid' }),
+        200,
+      );
+      expect(await reasons(payoutId)).toEqual([]);
+    });
+
+    it('(2) depois do aceite, a falha abre outro alerta, que nunca diz que o Pix não foi enviado', async () => {
+      const { payoutId } = await keyless();
+      await send(payoutId);
+      const consult = jest
+        .spyOn(worker.get<PaymentGateway>(PAYMENT_GATEWAY), 'getPixTransfer')
+        .mockResolvedValueOnce(null);
+      const kms = kmsDown();
+      await send(payoutId);
+      kms.mockRestore();
+      consult.mockRestore();
+      expect(await reasons(payoutId)).toEqual(['transfer_not_found']);
+      expect(await alertsOf(payoutId)).toHaveLength(2);
+    });
+
+    it('(3) aceito e sem desfecho há mais de 24 horas: o alerta abre de novo e fica', async () => {
+      const { payoutId, externalRef } = await processing();
+      const start = new Date();
+      await send(payoutId, start);
+      await reconcile(payoutId, new Date(start.getTime() + DAY));
+      expect(await reasons(payoutId)).toEqual([]);
+
+      const late = new Date(start.getTime() + DAY + 1);
+      await reconcile(payoutId, late);
+      expect(await reasons(payoutId)).toEqual(['gateway_unavailable']);
+      await reconcile(payoutId, late);
+      expect(await reasons(payoutId)).toEqual(['gateway_unavailable']);
+      expect((await payout(payoutId)).transferAcceptedAt).toEqual(start);
+
+      expectStatus(
+        await devPaymentEvent({ app, paymentId: externalRef, event: 'payout-paid' }),
+        200,
+      );
+      expect(await reasons(payoutId)).toEqual([]);
+    });
+
+    it('corrida - o Tentar de novo espera o aceite que resolve o alerta, e é recusado', async () => {
+      const { payoutId } = await keyless();
+      const sent = jest.spyOn(worker.get<PaymentGateway>(PAYMENT_GATEWAY), 'sendPixTransfer');
+      const ledger = worker.get<PayoutLedger>(PAYOUT_LEDGER);
+      const resolve = ledger.resolveFailedAlert.bind(ledger);
+      const adminUserId = await admin();
+      // Criado fora da transação do envio, para o clique ter a dele.
+      let click = () => {};
+      const attempt = new Promise<void>((done) => (click = done))
+        .then(() => worker.get(RetryPayout).execute({ payoutId, adminUserId, now: new Date() }))
+        .catch((error: unknown) => error);
+      let early = false;
+      const spy = jest.spyOn(ledger, 'resolveFailedAlert').mockImplementation(async (input) => {
+        await resolve(input);
+        // Com o alerta resolvido e nada gravado ainda, o Admin clica.
+        click();
+        early = await Promise.race([
+          attempt.then(() => true),
+          new Promise<false>((done) => setTimeout(() => done(false), 300)),
+        ]);
+      });
+      try {
+        await send(payoutId);
+        expect(early).toBe(false);
+        expect(await attempt).toBeInstanceOf(PayoutNotFailedError);
+        expect(sent).toHaveBeenCalledTimes(1);
+        expect(await reasons(payoutId)).toEqual([]);
+      } finally {
+        spy.mockRestore();
+        sent.mockRestore();
+      }
+    });
+
+    it('corrida - o Tentar de novo já passou da conferência quando o Pix é aceito: sai um Pix só', async () => {
+      const { payoutId } = await keyless();
+      const gateway = worker.get<PaymentGateway>(PAYMENT_GATEWAY);
+      const sent = jest.spyOn(gateway, 'sendPixTransfer');
+      // A consulta do Admin não acha; antes de ela voltar, a outra tentativa envia.
+      const consult = jest.spyOn(gateway, 'getPixTransfer').mockImplementationOnce(async () => {
+        consult.mockRestore();
+        await send(payoutId);
+        return null;
+      });
+      try {
+        expect(await retry(payoutId)).toBe('pending');
+        await send(payoutId);
+        expect(sent).toHaveBeenCalledTimes(1);
+        expect(await reasons(payoutId)).toEqual([]);
+        expect((await payout(payoutId)).status).toBe('processing');
+      } finally {
+        sent.mockRestore();
+      }
+    });
   });
 
   it('Casos de borda - a conciliação diária: o repasse em processamento sem Pix no gateway fica com o alerta', async () => {

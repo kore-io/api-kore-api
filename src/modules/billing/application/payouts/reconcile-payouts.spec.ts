@@ -9,9 +9,11 @@ import type { PayoutLedger } from '@/modules/billing/application/ports/payout-le
 import { ReconcilePayouts, type SyncPayout } from './payout-transfers.use-cases';
 
 describe('ReconcilePayouts (Repasse, casos de borda; decisão 515(3))', () => {
-  async function run(...errors: Error[]) {
+  async function run(...errors: (Error | null)[]) {
     const getPixTransfer = jest.fn().mockResolvedValue({ status: 'paid' });
-    for (const error of errors) getPixTransfer.mockRejectedValueOnce(error);
+    for (const error of errors)
+      if (error) getPixTransfer.mockRejectedValueOnce(error);
+      else getPixTransfer.mockResolvedValueOnce({ status: 'paid' });
     const reconcile = new ReconcilePayouts(
       { run: (work: () => Promise<unknown>) => work() } as unknown as BackofficeTransaction,
       {
@@ -42,6 +44,14 @@ describe('ReconcilePayouts (Repasse, casos de borda; decisão 515(3))', () => {
     const { tally, getPixTransfer } = await run(...down);
     expect(getPixTransfer).toHaveBeenCalledTimes(5);
     expect(tally).toMatchObject({ paid: 0, stopped: true });
+  });
+
+  it('falhas isoladas que somam cinco não param', async () => {
+    const down = () => new GatewayUnavailableError();
+    const { tally, getPixTransfer } = await run(down(), down(), down(), null, down(), down());
+    expect(getPixTransfer).toHaveBeenCalledTimes(6);
+    expect(tally.paid).toBe(1);
+    expect(tally.stopped).toBeUndefined();
   });
 
   it('a recusa é resposta: não conta como gateway fora', async () => {

@@ -17,6 +17,7 @@ import {
 import { canRetryPayout } from '@/modules/billing/domain/payouts/payout-release';
 import { countGatewayFailure, type GatewayRound } from '../gateway-outage';
 import {
+  ACCEPTED_STALE_AFTER_MS,
   type PayoutStuckReason,
   prevailingStuckReason,
 } from '@/modules/billing/domain/payouts/payout-failure-reason';
@@ -69,18 +70,39 @@ function recordStuck({
   return transaction.run(async () => {
     const payout = await ledger.lock({ payoutId });
     if (payout?.status !== 'processing') return 'unchanged';
-    const reason = prevailingStuckReason({ current: payout.lastError, next });
-    await ledger.markStuck({ payoutId, error: reason, now });
-    await ledger.openFailedAlert({ payoutId, reason });
+    await markStuckWithAlert({ ledger, payout, next, now });
     return 'pending';
   });
+}
+
+/** Com a linha travada: o erro no repasse e o alerta, pelo motivo que prevalece. */
+async function markStuckWithAlert({
+  ledger,
+  payout,
+  next,
+  now,
+}: {
+  ledger: PayoutLedger;
+  payout: LockedPayout;
+  next: PayoutStuckReason;
+  now: Date;
+}): Promise<void> {
+  const reason = prevailingStuckReason({
+    current: payout.lastError,
+    next,
+    accepted: payout.transferAcceptedAt !== null,
+  });
+  await ledger.markStuck({ payoutId: payout.id, error: reason, now });
+  await ledger.openFailedAlert({ payoutId: payout.id, reason });
 }
 
 /**
  * O estado do Pix de saída aplicado ao repasse (Repasse RN05), pela
  * consulta, nunca pelo evento sozinho: pago → paid, as comissões pagas e o
  * "Repasse pago"; falha definitiva → requested e o alerta payout_failed;
- * pendente → nada. Só mexe no repasse em processamento.
+ * pendente → guarda desde quando o Pix foi aceito. O aceito e o pago resolvem o
+ * alerta aberto, na mesma transação; o aceito há mais de 24 horas sem desfecho o
+ * abre de novo (decisão 517). Só mexe no repasse em processamento.
  */
 @Injectable()
 export class SyncPayout {
@@ -114,6 +136,7 @@ export class SyncPayout {
         // o Pix já saiu, e nada daqui desfaz o repasse (Conta RN15; Crivo, C3).
         const recipient = await this.ledger.recipient({ userId: payout.referrerUserId });
         await this.ledger.markPaid({ payoutId, transferId: transfer.gatewayTransferId, now });
+        await this.ledger.resolveFailedAlert({ payoutId, now });
         const { email: to, firstName, accountClosed } = recipient;
         if (to) {
           // Quem já saiu, por qualquer repasse: o e-mail 12, sem botão (499(1)).
@@ -133,6 +156,18 @@ export class SyncPayout {
         await this.ledger.markFailed({ payoutId, reason, now });
         await this.ledger.openFailedAlert({ payoutId, reason });
         return 'failed';
+      }
+      const acceptedAt = payout.transferAcceptedAt ?? now;
+      if (now.getTime() - acceptedAt.getTime() > ACCEPTED_STALE_AFTER_MS)
+        await markStuckWithAlert({
+          ledger: this.ledger,
+          payout,
+          next: 'gateway_unavailable',
+          now,
+        });
+      else {
+        await this.ledger.markAccepted({ payoutId, acceptedAt });
+        await this.ledger.resolveFailedAlert({ payoutId, now });
       }
       return 'pending';
     });
