@@ -9,9 +9,15 @@ import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import { localDate } from '@/shared/kernel/time/local-date';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
-import { expectStatus, payForPublication, publishByPayment } from '../support/factories/payments';
+import {
+  devPaymentEvent,
+  expectStatus,
+  payForPublication,
+  publishByPayment,
+} from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { openSession, signedInUser } from '../support/harness/sessions';
+import { writeBetweenReads } from '../support/harness/write-between-reads';
 import { seedWedding } from '../support/factories/weddings';
 
 const day = (value: string) => new Date(`${value}T00:00:00Z`);
@@ -563,6 +569,79 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
         },
       });
   }
+
+  it.each([
+    {
+      path: '/v1/me/referrer/commissions',
+      available: (body: never) => body['balances']['availableCents'],
+    },
+    { path: '/v1/me/referrer', available: (body: never) => body['balances']['availableCents'] },
+    {
+      path: '/v1/me/weddings',
+      available: (body: never) => body['summary']['commissionAvailableCents'],
+    },
+    {
+      path: '/v1/me/deletion-preview',
+      available: (body: never) => body['payout']['balanceCents'],
+    },
+  ])(
+    'RN02 - o repasse pedido no meio da leitura não separa a comissão do ajuste: $path',
+    async ({ path, available }) => {
+      const juliana = await planner();
+      const { ana, weddingId, referrerId } = await referred(juliana);
+      const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
+      const commission = await db.commission.update({
+        where: { paymentId },
+        data: { status: 'available', availableAt: new Date(Date.now() - 60_000) },
+      });
+      await db.commissionAdjustment.create({
+        data: { id: uuidV7(), referrerId, amountCents: -1_000, reason: 'manual', note: 'Teste' },
+      });
+      const payout = await payoutsOf(referrerId);
+      const read = async () =>
+        (await http().get(path).set('Cookie', juliana.cookie).expect(200)).body as never;
+
+      const before = await read();
+      expect(available(before)).toBe(commission.amountCents - 1_000);
+      const during = await writeBetweenReads({
+        before: /commission_adjustments/,
+        // Como o pedido de repasse: a comissão e o ajuste entram nele juntos.
+        write: async () => {
+          const { id: payoutId } = await payout('requested');
+          await db.$transaction([
+            db.commission.update({ where: { paymentId }, data: { payoutId } }),
+            db.commissionAdjustment.updateMany({ where: { referrerId }, data: { payoutId } }),
+          ]);
+        },
+        read,
+      });
+      expect(during).toEqual(before);
+      expect(await read()).not.toEqual(before);
+    },
+  );
+
+  it('RN08 - a confirmação no meio da leitura do Link de indicação: o status e a comissão são do mesmo instante', async () => {
+    const juliana = await planner();
+    const { ana, weddingId } = await referred(juliana);
+    const created = expectStatus(
+      await payForPublication({ app, cookie: ana.cookie, weddingId, endDate }),
+      201,
+    );
+    const paymentId = created.body.paymentId as string;
+    const read = async () =>
+      (await http().get('/v1/me/referrer/weddings').set('Cookie', juliana.cookie).expect(200))
+        .body as unknown;
+
+    const before = await read();
+    const during = await writeBetweenReads({
+      before: /referred_weddings\(\)/,
+      write: async () =>
+        expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200),
+      read,
+    });
+    expect(during).toEqual(before);
+    expect(await read()).not.toEqual(before);
+  });
 
   it('RN02, RN07 e RN08 (decisão 346) - por casamento, a origem, os pagamentos, o já recebido e o total; nos saldos, o ajuste do Disponível e os repasses pagos', async () => {
     const juliana = await planner();

@@ -88,8 +88,12 @@ export interface AdminPaymentsReader {
   refundState(input: { weddingId: string }): Promise<WeddingRefundState>;
   /** O CSV do período (RN07): os pagos no período e os estornados no período. */
   exportRows(input: { from: Date; to: Date }): Promise<PaymentsCsvRow[]>;
-  /** A aba Cobrança do casamento: os pagamentos (com a comissão) e as cortesias. */
+  /**
+   * A aba Cobrança do casamento: os pagamentos (com a comissão), as cortesias e o que
+   * o Reembolsar olha, tudo do mesmo instante.
+   */
   ofWedding(input: { weddingId: string }): Promise<{
+    refundState: WeddingRefundState;
     /** O que a cortesia olha (decisão 420(7)). */
     wedding: {
       status: string;

@@ -8,6 +8,7 @@ import {
   WeddingNotFoundErrorBody,
 } from '@/modules/access/presentation/dto/access-error.dto';
 import { toHttpError } from '@/modules/access/presentation/errors/access-http-errors';
+import { SnapshotRead } from '@/modules/access/presentation/http/decorators/snapshot-read.decorator';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
 import { GetMyWedding, ListMyWeddings } from '@/modules/planner/application/my-weddings.use-cases';
 import {
@@ -30,6 +31,7 @@ export class MyWeddingsController {
   ) {}
 
   @Get()
+  @SnapshotRead()
   @ApiErrorResponses(...commonErrors({ session: true, validated: true }), ProfileNotOwnedErrorBody)
   async list(
     @CurrentSession() session: AuthenticatedSession,

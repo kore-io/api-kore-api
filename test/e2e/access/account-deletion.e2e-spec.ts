@@ -29,6 +29,7 @@ import { inbox, messageText, waitForInbox } from '../support/harness/mailpit';
 import { expectStatus, payForExtension, publishByPayment } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { seedReferrerWedding, seedWedding } from '../support/factories/weddings';
+import { writeBetweenReads } from '../support/harness/write-between-reads';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
 
 const ORIGIN = 'http://localhost:5173';
@@ -179,6 +180,30 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
     await db.wedding.update({ where: { id: weddingId }, data: { status: 'published' } });
     return { ana, marcos, weddingId };
   }
+
+  it('RN08 - a desistência pedida no meio da prévia: as travas são de um instante só', async () => {
+    const { ana, weddingId } = await soleOwnerWedding();
+    const paymentId = await seedPaidPayment({ weddingId, ownerId: ana.userId });
+    const read = async () => (await preview(ana.cookie).expect(200)).body as unknown;
+
+    const before = await read();
+    expect(before).toMatchObject({ refundOffers: [{ paymentId }] });
+    const during = await writeBetweenReads({
+      before: /"payments"/,
+      write: () =>
+        db.payment.update({
+          where: { id: paymentId },
+          data: {
+            status: 'refund_requested',
+            refundOrigin: 'couple',
+            refundRequestedAt: new Date(),
+          },
+        }),
+      read,
+    });
+    expect(during).toEqual(before);
+    expect(await read()).toMatchObject({ refundOffers: [] });
+  });
 
   describe('o pedido', () => {
     it('RN08 - o e-mail digitado tem de ser o da conta, e a sessão tem de ser recente', async () => {

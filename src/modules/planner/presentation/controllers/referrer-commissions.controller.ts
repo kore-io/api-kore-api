@@ -12,6 +12,7 @@ import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-respons
 import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
 import { ProfileNotOwnedErrorBody } from '@/modules/access/presentation/dto/access-error.dto';
 import { toHttpError } from '@/modules/access/presentation/errors/access-http-errors';
+import { SnapshotRead } from '@/modules/access/presentation/http/decorators/snapshot-read.decorator';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
 import { ListReferrerCommissions } from '@/modules/planner/application/referrer-commissions.use-case';
 import {
@@ -241,6 +242,7 @@ export class ReferrerCommissionsController {
 
   /** A tela Comissões (Comissões do indicador RN02, RN07 e RN10; Contrato de API). */
   @Get()
+  @SnapshotRead()
   @ApiOkResponse({ type: ReferrerCommissionsResponse })
   @ApiErrorResponses(...commonErrors({ session: true, validated: true }), ProfileNotOwnedErrorBody)
   async list(

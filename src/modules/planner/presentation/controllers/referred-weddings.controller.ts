@@ -4,6 +4,7 @@ import { ApiErrorResponses, commonErrors } from '@/shared/http/api-error-respons
 import type { AuthenticatedSession } from '@/modules/access/domain/sessions/authenticated-session';
 import { ProfileNotOwnedErrorBody } from '@/modules/access/presentation/dto/access-error.dto';
 import { toHttpError } from '@/modules/access/presentation/errors/access-http-errors';
+import { SnapshotRead } from '@/modules/access/presentation/http/decorators/snapshot-read.decorator';
 import { CurrentSession } from '@/modules/access/presentation/http/decorators/current-session.decorator';
 import { ListReferredWeddings } from '@/modules/planner/application/referred-weddings.use-case';
 import { MY_WEDDING_STATUSES, type MyWeddingStatus } from '@/modules/planner/domain/my-weddings';
@@ -50,6 +51,7 @@ export class ReferredWeddingsController {
 
   /** Casais que vieram pelo seu link (Link de indicação RN03 a RN05). */
   @Get()
+  @SnapshotRead()
   @ApiErrorResponses(...commonErrors({ session: true }), ProfileNotOwnedErrorBody)
   async list(@CurrentSession() session: AuthenticatedSession): Promise<ReferredWeddingResponse[]> {
     try {

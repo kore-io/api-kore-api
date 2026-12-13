@@ -50,9 +50,10 @@ export class WeddingScope {
 
   /**
    * Uma leitura em que todas as consultas veem o mesmo instante, para a resposta
-   * que junta dados gravados juntos (o pagamento e a data de saída do ar). Antes,
-   * numa transação à parte, confere o vínculo e conta a atividade: essa escrita
-   * dentro do retrato falharia se outra mudasse o casamento. Só para leitura.
+   * que junta dados gravados juntos (o pagamento e a data de saída do ar). Num
+   * casamento, confere o vínculo e conta a atividade antes, numa transação à
+   * parte: essa escrita dentro do retrato falharia se outra mudasse o casamento.
+   * Só para leitura.
    */
   async readSnapshot<T>({
     userId,
@@ -60,10 +61,12 @@ export class WeddingScope {
     work,
   }: {
     userId: string;
-    weddingId: string;
-    work: () => Promise<T>;
+    weddingId?: string;
+    work: ({ role }: { role: MembershipRole | null }) => Promise<T>;
   }): Promise<T> {
-    await this.run({ userId, weddingId, work: () => Promise.resolve() });
-    return this.tenant.run({ userId, weddingId, snapshot: true, work });
+    const role = weddingId
+      ? await this.run({ userId, weddingId, work: (scope) => Promise.resolve(scope.role) })
+      : null;
+    return this.tenant.run({ userId, weddingId, snapshot: true, work: () => work({ role }) });
   }
 }

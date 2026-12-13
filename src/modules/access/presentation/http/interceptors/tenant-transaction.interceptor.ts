@@ -11,6 +11,7 @@ import type { MembershipRole } from '@/modules/access/domain/weddings/wedding-au
 import { toHttpError } from '@/modules/access/presentation/errors/access-http-errors';
 import type { AuthenticatedRequest } from '@/modules/access/presentation/http/authenticated-request';
 import { EVENT_STAFF_ROUTE } from '@/modules/access/presentation/http/decorators/event-staff-route.decorator';
+import { SNAPSHOT_READ } from '@/modules/access/presentation/http/decorators/snapshot-read.decorator';
 import { OWN_TRANSACTIONS } from '@/modules/access/presentation/http/decorators/own-transactions.decorator';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +27,8 @@ export interface WeddingScopedRequest extends AuthenticatedRequest {
  * e a pessoa precisa de vínculo ativo: sem ele, 404 (RN01 de Papéis), para não
  * revelar que o casamento existe. O acesso de um membro conta como atividade
  * do casamento (RN13 de Convites). Nas rotas marcadas com @EventStaffRoute(), a
- * equipe do evento também entra, pelo EventDayActor.
+ * equipe do evento também entra, pelo EventDayActor. Com @SnapshotRead(), a rota
+ * lê tudo no mesmo instante.
  */
 @Injectable()
 export class TenantTransactionInterceptor implements NestInterceptor {
@@ -60,7 +62,9 @@ export class TenantTransactionInterceptor implements NestInterceptor {
     const running =
       staff && weddingId !== undefined
         ? this.eventDay.run({ userId, weddingId, staff, work })
-        : this.scope.run({ userId, weddingId, work });
+        : this.reflector.get<boolean>(SNAPSHOT_READ, context.getHandler())
+          ? this.scope.readSnapshot({ userId, weddingId, work })
+          : this.scope.run({ userId, weddingId, work });
 
     return from(
       running.catch((error: unknown) => {
