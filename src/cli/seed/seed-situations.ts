@@ -299,6 +299,7 @@ async function createSituationPayment({
         amountCents: commission.amountCents,
         status: sample.commission,
         availableAt: new Date(paidAt.getTime() + settings.commissionHoldDays * DAY_MS),
+        receivedAt: paidAt,
         reversedAt:
           sample.commission === 'reversed'
             ? ago({ now, days: sample.refund?.completedDaysAgo ?? 0 })

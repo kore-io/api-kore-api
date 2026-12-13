@@ -104,7 +104,11 @@ describe('Backoffice: ações na cerimonialista (Backoffice - cobrança RN08; ba
         },
       });
       const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-      commissions.push(await db.commission.findUniqueOrThrow({ where: { paymentId } }));
+      commissions.push(
+        await db.commission.findUniqueOrThrow({
+          where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+        }),
+      );
     }
     const cookie = await openSession({ app, userId: seeded.userId });
     let payoutId: string | null = null;
@@ -815,6 +819,29 @@ describe('Backoffice: ações na cerimonialista (Backoffice - cobrança RN08; ba
     expect(
       (await db.commission.findUniqueOrThrow({ where: { id: commission.id } })).status,
     ).toMatch(/^(pending|available)$/);
+  });
+
+  it('524(1) - desbloquear a comissão vencida sem a parcela recebida a devolve a aguardar', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const person = await juliana();
+    const { id, ...rest } = await db.commission.findUniqueOrThrow({
+      where: { id: person.commissions[0].id },
+    });
+    await db.commission.delete({ where: { id } });
+    await db.commission.create({
+      data: {
+        ...rest,
+        id,
+        status: 'blocked',
+        blockReason: 'admin',
+        receivedAt: null,
+        availableAt: new Date(Date.now() - 86_400_000),
+      },
+    });
+    const response = await post(admin.cookie, `/commissions/${id}/unblock`, {
+      reason: 'Análise concluída',
+    }).expect(200);
+    expect(response.body).toEqual({ status: 'pending', weddingBlocked: false });
   });
 
   it('decisão 296(3) - com o casamento ainda bloqueado, a comissão que o Admin desbloqueou durante a disputa segue o desfecho normal quando ela é ganha, sem voltar a blocked', async () => {

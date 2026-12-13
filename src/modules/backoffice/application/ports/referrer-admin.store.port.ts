@@ -13,6 +13,8 @@ export interface LockedCommission {
   status: CommissionStatus;
   amountCents: number;
   availableAt: Date;
+  /** Quando a parcela dela entrou na conta do Kore; sem isso, não libera (524(1)). */
+  receivedAt: Date | null;
   payoutId: string | null;
   /** O estado do repasse dela, travado antes da comissão (G2). */
   payoutStatus: 'requested' | 'held' | 'processing' | 'paid' | 'rejected' | null;

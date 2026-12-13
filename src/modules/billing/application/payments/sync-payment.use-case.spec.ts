@@ -15,6 +15,8 @@ describe('SyncPaymentWithGateway (decisões 511(3), 513 e 516(2))', () => {
     const ledger = {
       lock: jest.fn().mockResolvedValue({ wedding: {}, payment }),
       setUnderReview: jest.fn(),
+      recordInstallments: jest.fn(),
+      resolveLateInstallments: jest.fn(),
     };
     const unused = {} as never;
     const sync = new SyncPaymentWithGateway(
@@ -26,7 +28,11 @@ describe('SyncPaymentWithGateway (decisões 511(3), 513 e 516(2))', () => {
       unused,
       unused,
     );
-    const charge = { gatewayPaymentId: 'gw-1', status: chargeStatus } as GatewayCharge;
+    const charge = {
+      gatewayPaymentId: 'gw-1',
+      status: chargeStatus,
+      installments: [],
+    } as unknown as GatewayCharge;
     expect(await sync.execute({ paymentId: 'p1', charge, now })).toBe('unchanged');
     return ledger.setUnderReview.mock.calls.map(([input]) => input as unknown);
   }

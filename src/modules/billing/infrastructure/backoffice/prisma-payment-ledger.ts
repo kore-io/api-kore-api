@@ -6,6 +6,10 @@ import {
   BLOCKABLE_PAYOUT_STATUSES,
   newCommission,
 } from '@/modules/billing/domain/payouts/commission';
+import {
+  LATE_INSTALLMENT_ENTITY,
+  type PaymentInstallment,
+} from '@/modules/billing/domain/payments/payment-installments';
 import type {
   BillingRecipient,
   LedgerLogEntry,
@@ -68,6 +72,7 @@ export class PrismaPaymentLedger implements PaymentLedger {
         amountCents: true,
         periodStart: true,
         periodEnd: true,
+        paidAt: true,
         appliedAt: true,
         createdByUserId: true,
         gatewayPaymentId: true,
@@ -141,6 +146,64 @@ export class PrismaPaymentLedger implements PaymentLedger {
         ...(input.cardLast4 ? { cardLast4: input.cardLast4 } : {}),
         failureReason: null,
       },
+    });
+  }
+
+  async recordInstallments({
+    paymentId,
+    installments,
+    now,
+  }: {
+    paymentId: string;
+    installments: PaymentInstallment[];
+    now: Date;
+  }): Promise<void> {
+    for (const { number, expectedAt, receivedAt } of installments)
+      await this.db().$executeRaw`
+        INSERT INTO payment_installments AS i
+          (payment_id, installment_number, created_at, updated_at, expected_at, received_at)
+        VALUES (${paymentId}::uuid, ${number}, ${now}, ${now}, ${expectedAt}, ${receivedAt})
+        ON CONFLICT (payment_id, installment_number) DO UPDATE
+        SET expected_at = EXCLUDED.expected_at, received_at = EXCLUDED.received_at,
+            updated_at = EXCLUDED.updated_at
+        WHERE i.received_at IS NULL
+          AND (EXCLUDED.received_at IS NOT NULL OR i.expected_at <> EXCLUDED.expected_at)`;
+  }
+
+  installments({ paymentId }: { paymentId: string }): Promise<PaymentInstallment[]> {
+    return this.db().paymentInstallment.findMany({
+      where: { paymentId },
+      orderBy: { number: 'asc' },
+      select: { number: true, expectedAt: true, receivedAt: true },
+    });
+  }
+
+  async resolveLateInstallments({
+    paymentId,
+    now,
+  }: {
+    paymentId: string;
+    now: Date;
+  }): Promise<void> {
+    const resolved = await this.db().$queryRaw<{ id: string; installment: number }[]>`
+      UPDATE alerts a SET status = 'resolved', resolved_at = ${now}
+      FROM payment_installments i, payments p
+      WHERE i.payment_id = ${paymentId}::uuid AND p.id = i.payment_id
+        AND (i.received_at IS NOT NULL OR p.status = 'refunded')
+        AND a.type = 'installment_late' AND a.entity_type = ${LATE_INSTALLMENT_ENTITY}
+        AND a.entity_id = i.payment_id::text || ':' || i.installment_number
+        AND a.status = 'open'
+      RETURNING a.id::text AS id, i.installment_number::int AS installment`;
+    if (resolved.length === 0) return;
+    await this.db().applicationLog.createMany({
+      data: resolved.map(({ id, installment }) => ({
+        createdAt: now,
+        action: 'alert.resolved',
+        actorKind: 'system' as const,
+        entityType: 'alert',
+        entityId: id,
+        data: { type: 'installment_late', paymentId, installment },
+      })),
     });
   }
 
@@ -565,6 +628,7 @@ export class PrismaPaymentLedger implements PaymentLedger {
           status: commission.status,
           blockReason: commission.blockReason,
           availableAt,
+          receivedAt: paidAt,
         },
       ],
       skipDuplicates: true,
@@ -630,11 +694,12 @@ export class PrismaPaymentLedger implements PaymentLedger {
         where: { id: { in: payoutIds }, status: { in: [...BLOCKABLE_PAYOUT_STATUSES] } },
         data: { status: 'held', holdReason: 'commission_blocked' },
       });
-    // Volta pelo availableAt (RN06): a data no fuso de São Paulo, como a liberação.
+    // Volta pelo availableAt (RN06): a data no fuso de São Paulo, como a liberação, e só com a
+    // parcela recebida (decisão 524(1)).
     await this.db().$executeRaw`
       UPDATE commissions
       SET status = CASE
-            WHEN (available_at AT TIME ZONE 'America/Sao_Paulo')::date
+            WHEN received_at IS NOT NULL AND (available_at AT TIME ZONE 'America/Sao_Paulo')::date
                  <= (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date
               THEN 'available'::commission_status
             ELSE 'pending'::commission_status END,

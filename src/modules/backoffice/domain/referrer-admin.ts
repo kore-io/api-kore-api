@@ -26,15 +26,18 @@ export const isCommissionBlockable = ({
  */
 export const unblockedStatus = ({
   availableAt,
+  receivedAt,
   paymentStatus,
   now,
 }: {
   availableAt: Date;
+  /** Sem a parcela na conta do Kore, continua a aguardar (decisão 524(1)). */
+  receivedAt: Date | null;
   paymentStatus: string;
   now: Date;
 }): 'pending' | 'available' | 'held' => {
   if (paymentStatus === 'disputed' || paymentStatus === 'refund_requested') return 'held';
-  return availableAt.getTime() <= now.getTime() ? 'available' : 'pending';
+  return receivedAt !== null && availableAt.getTime() <= now.getTime() ? 'available' : 'pending';
 };
 
 /**

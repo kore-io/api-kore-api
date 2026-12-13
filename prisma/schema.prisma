@@ -1502,12 +1502,13 @@ model Payment {
   disputeDeadline          DateTime?          @map("dispute_deadline") @db.Date
   disputeResolvedAt        DateTime?          @map("dispute_resolved_at") @db.Timestamptz(3)
 
-  wedding         Wedding     @relation(fields: [weddingId], references: [id])
-  createdBy       User?       @relation("PaymentCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  refundRequester User?       @relation("PaymentRefundRequestedBy", fields: [refundRequestedByUserId], references: [id], onDelete: SetNull)
-  replaces        Payment?    @relation("PaymentReplaces", fields: [replacesPaymentId], references: [id], onDelete: SetNull)
-  replacedBy      Payment[]   @relation("PaymentReplaces")
-  commission      Commission?
+  wedding         Wedding              @relation(fields: [weddingId], references: [id])
+  createdBy       User?                @relation("PaymentCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  refundRequester User?                @relation("PaymentRefundRequestedBy", fields: [refundRequestedByUserId], references: [id], onDelete: SetNull)
+  replaces        Payment?             @relation("PaymentReplaces", fields: [replacesPaymentId], references: [id], onDelete: SetNull)
+  replacedBy      Payment[]            @relation("PaymentReplaces")
+  commissions     Commission[]
+  installmentRows PaymentInstallment[]
 
   @@unique([weddingId, idempotencyKey], map: "uq_payments_wedding_id_idempotency_key")
   @@index([weddingId, createdAt(sort: Desc)], map: "idx_payments_wedding_id_created_at")
@@ -1554,6 +1555,23 @@ model GatewayCustomer {
   @@map("gateway_customers")
 }
 
+// As parcelas do pagamento e quando cada uma entrou na conta do Kore (decisão
+// 521(2)). Só o backoffice e as rotinas leem e gravam.
+model PaymentInstallment {
+  paymentId  String    @map("payment_id") @db.Uuid
+  number     Int       @map("installment_number") @db.SmallInt
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  expectedAt DateTime  @map("expected_at") @db.Timestamptz(3)
+  // Gravado uma vez: o evento repetido ou atrasado não o muda.
+  receivedAt DateTime? @map("received_at") @db.Timestamptz(3)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@id([paymentId, number])
+  @@map("payment_installments")
+}
+
 enum CommissionStatus {
   pending
   available
@@ -1575,27 +1593,32 @@ enum CommissionBlockReason {
   @@map("commission_block_reason")
 }
 
-// Comissão do indicador (Comissões RN01 a RN06): uma por pagamento aplicado,
-// nasce na mesma transação. RLS por referrerId; o kore_app só lê.
+// Comissão do indicador (Comissões RN01 a RN06): uma por parcela do pagamento
+// aplicado (decisão 524(1)), nasce na mesma transação. RLS por referrerId; o kore_app só lê.
 model Commission {
-  id              String                 @id @default(uuid(7)) @db.Uuid
-  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
-  referrerId      String                 @map("referrer_id") @db.Uuid
-  weddingId       String                 @map("wedding_id") @db.Uuid
-  paymentId       String                 @unique(map: "uq_commissions_payment_id") @map("payment_id") @db.Uuid
+  id                String                 @id @default(uuid(7)) @db.Uuid
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  referrerId        String                 @map("referrer_id") @db.Uuid
+  weddingId         String                 @map("wedding_id") @db.Uuid
+  paymentId         String                 @map("payment_id") @db.Uuid
+  // A parte desta parcela (decisão 524(1)): única por pagamento e número.
+  installmentNumber Int                    @default(1) @map("installment_number") @db.SmallInt
+  installmentCount  Int                    @default(1) @map("installment_count") @db.SmallInt
+  // Quando a parcela entrou na conta do Kore: gravado uma vez, em qualquer status.
+  receivedAt        DateTime?              @map("received_at") @db.Timestamptz(3)
   // Valor pago sem os juros do cartão.
-  baseAmountCents Int                    @map("base_amount_cents")
-  ratePercent     Int                    @map("rate_percent") @db.SmallInt
-  amountCents     Int                    @map("amount_cents")
-  status          CommissionStatus
-  blockReason     CommissionBlockReason? @map("block_reason")
-  availableAt     DateTime               @map("available_at") @db.Timestamptz(3)
+  baseAmountCents   Int                    @map("base_amount_cents")
+  ratePercent       Int                    @map("rate_percent") @db.SmallInt
+  amountCents       Int                    @map("amount_cents")
+  status            CommissionStatus
+  blockReason       CommissionBlockReason? @map("block_reason")
+  availableAt       DateTime               @map("available_at") @db.Timestamptz(3)
   // Desde quando está bloqueada; quem grava é o trigger trg_commissions_blocked_at.
-  blockedAt       DateTime?              @map("blocked_at") @db.Timestamptz(3)
-  reversedAt      DateTime?              @map("reversed_at") @db.Timestamptz(3)
-  paidAt          DateTime?              @map("paid_at") @db.Timestamptz(3)
-  payoutId        String?                @map("payout_id") @db.Uuid
+  blockedAt         DateTime?              @map("blocked_at") @db.Timestamptz(3)
+  reversedAt        DateTime?              @map("reversed_at") @db.Timestamptz(3)
+  paidAt            DateTime?              @map("paid_at") @db.Timestamptz(3)
+  payoutId          String?                @map("payout_id") @db.Uuid
 
   referrer    Referrer               @relation(fields: [referrerId], references: [id])
   wedding     Wedding                @relation(fields: [weddingId], references: [id])
@@ -1603,6 +1626,7 @@ model Commission {
   payout      Payout?                @relation(fields: [payoutId], references: [id], onDelete: SetNull)
   adjustments CommissionAdjustment[]
 
+  @@unique([paymentId, installmentNumber], map: "uq_commissions_payment_id_installment_number")
   @@index([referrerId, status, availableAt], map: "idx_commissions_referrer_id_status_available_at")
   @@index([referrerId, createdAt], map: "idx_commissions_referrer_id_created_at")
   @@index([weddingId], map: "idx_commissions_wedding_id")
@@ -1802,6 +1826,8 @@ enum AlertType {
   data_subject_request_by_admin
   data_subject_email_failed
   organization_without_owner
+  // A parcela do cartão 5 dias além da previsão sem entrar (decisão 524(6)).
+  installment_late
 
   @@map("alert_type")
 }

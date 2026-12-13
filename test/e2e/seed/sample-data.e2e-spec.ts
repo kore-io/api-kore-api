@@ -934,7 +934,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       const payment = (slug: string, kind: 'publication' | 'extension' = 'publication') =>
         db.payment.findFirstOrThrow({
           where: { wedding: { slug }, kind },
-          include: { wedding: true, commission: true },
+          include: { wedding: true, commissions: true },
         });
 
       const window = await payment('mariana-e-lucas');
@@ -953,7 +953,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         status: 'disputed',
         disputedAt: expect.any(Date),
         disputeDeadline: expect.any(Date),
-        commission: { status: 'held' },
+        commissions: [expect.objectContaining({ status: 'held' })],
       });
       expect(disputed.disputeDeadline!.getTime()).toBeGreaterThan(Date.now());
       expect(
@@ -966,13 +966,15 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         status: 'refunded',
         refundOrigin: 'couple',
         refundedAt: expect.any(Date),
-        commission: { status: 'reversed', reversedAt: expect.any(Date) },
+        commissions: [
+          expect.objectContaining({ status: 'reversed', reversedAt: expect.any(Date) }),
+        ],
       });
       expect(await payment('gabriela-e-rafael')).toMatchObject({
         status: 'refund_requested',
         refundRequestedAt: expect.any(Date),
         refundedAt: null,
-        commission: { status: 'held' },
+        commissions: [expect.objectContaining({ status: 'held' })],
       });
 
       const blocked = await db.wedding.findUniqueOrThrow({ where: { slug: 'paula-e-diego' } });
@@ -992,7 +994,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       ).toMatchObject({
         status: 'held',
         holdReason: 'dispute',
-        commissions: [expect.objectContaining({ id: disputed.commission!.id })],
+        commissions: [expect.objectContaining({ id: disputed.commissions[0].id })],
       });
       expect(
         await db.payout.findFirstOrThrow({ where: { referrerId: juliana.id, status: 'rejected' } }),

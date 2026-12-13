@@ -242,7 +242,9 @@ class AdminAlertResponse {
    * trocou a chave; decisão 441(1)); `access_email_changed`, `access_email_unlocked` e
    * `data_subject_request_by_admin` `byName` (quem da equipe agiu);
    * `organization_without_owner` `organizationName` (decisão 486);
-   * `webhook_failure` `shortCode` (número); `pix_key_shared` com `source`
+   * `webhook_failure` `shortCode` (número); `installment_late`, um por
+   * parcela, `paymentId`, `shortCode`, `installment` de `installments` e `expectedOn`
+   * (AAAA-MM-DD; decisões 524(6) e 527); `pix_key_shared` com `source`
    * `wedding` `otherCoupleNames`, o outro casal (decisão 437(4); nulo no
    * casamento expurgado ou que não existe; com `source` `referrer`, sem o campo).
    */

@@ -44,6 +44,8 @@ export const MONEY_ALERT_TYPES = [
   'manual_adjustment',
   'pix_key_churn',
   'webhook_failure',
+  // Comissão por parcela (decisão 524(6)).
+  'installment_late',
   // F7: os alertas da chave do casal (decisão 379(b); Chave Pix do casal RN12)
   // e o de volume do código Pix (decisão 381(2)): só do Admin.
   'pix_key_change_canceled',

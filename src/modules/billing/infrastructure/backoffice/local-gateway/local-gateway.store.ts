@@ -28,6 +28,16 @@ export interface LocalChargeRow {
   failure_reason: string | null;
   dispute_deadline: Date | null;
   created_at: Date;
+  updated_at: Date;
+  /** Quando a cobrança foi confirmada: a base da previsão das parcelas. */
+  confirmed_at: Date | null;
+}
+
+/** O que a rota dev mudou numa parcela: adiantada (com a hora) ou atrasada. */
+export interface LocalInstallmentRow {
+  charge_id: string;
+  number: number;
+  received_at: Date | null;
 }
 
 export interface LocalTransferRow {
@@ -65,6 +75,13 @@ CREATE TABLE IF NOT EXISTS ${LOCAL_GATEWAY_SCHEMA}.charges (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE ${LOCAL_GATEWAY_SCHEMA}.charges ADD COLUMN IF NOT EXISTS dispute_deadline date;
+ALTER TABLE ${LOCAL_GATEWAY_SCHEMA}.charges ADD COLUMN IF NOT EXISTS confirmed_at timestamptz;
+CREATE TABLE IF NOT EXISTS ${LOCAL_GATEWAY_SCHEMA}.installments (
+  charge_id text NOT NULL,
+  number integer NOT NULL,
+  received_at timestamptz,
+  PRIMARY KEY (charge_id, number)
+);
 CREATE TABLE IF NOT EXISTS ${LOCAL_GATEWAY_SCHEMA}.transfers (
   id text PRIMARY KEY,
   external_reference text NOT NULL UNIQUE,
@@ -265,6 +282,8 @@ export class LocalGatewayStore {
     await this.db.$executeRawUnsafe(
       `UPDATE ${LOCAL_GATEWAY_SCHEMA}.charges
        SET status = $2,
+           confirmed_at = CASE WHEN $3::integer IS NULL THEN confirmed_at
+                               ELSE COALESCE(confirmed_at, now()) END,
            charged_cents = COALESCE($3, charged_cents),
            fee_cents = COALESCE($4, fee_cents),
            net_cents = COALESCE($3 - $4, net_cents),
@@ -279,6 +298,38 @@ export class LocalGatewayStore {
       failureReason,
       disputeDeadline !== undefined,
       disputeDeadline ?? null,
+    );
+  }
+
+  /** Rota dev: a parcela entra agora (com a hora) ou atrasa (nula); a que entrou não volta. */
+  async markInstallment({
+    chargeId,
+    number,
+    receivedAt,
+  }: {
+    chargeId: string;
+    number: number;
+    receivedAt: Date | null;
+  }): Promise<void> {
+    await this.ensureTables();
+    await this.db.$executeRawUnsafe(
+      `INSERT INTO ${LOCAL_GATEWAY_SCHEMA}.installments AS i (charge_id, number, received_at)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (charge_id, number) DO UPDATE SET received_at = EXCLUDED.received_at
+       WHERE i.received_at IS NULL`,
+      chargeId,
+      number,
+      receivedAt,
+    );
+  }
+
+  async installmentsOf({ chargeIds }: { chargeIds: string[] }): Promise<LocalInstallmentRow[]> {
+    await this.ensureTables();
+    if (chargeIds.length === 0) return [];
+    return this.db.$queryRawUnsafe<LocalInstallmentRow[]>(
+      `SELECT charge_id, number, received_at FROM ${LOCAL_GATEWAY_SCHEMA}.installments
+       WHERE charge_id = ANY($1::text[])`,
+      chargeIds,
     );
   }
 

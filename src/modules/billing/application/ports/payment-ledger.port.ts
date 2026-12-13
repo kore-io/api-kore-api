@@ -1,4 +1,5 @@
 import type { AlertType } from '@/generated/prisma/client';
+import type { PaymentInstallment } from '@/modules/billing/domain/payments/payment-installments';
 import type {
   ConfirmingPayment,
   ConfirmingWedding,
@@ -20,6 +21,7 @@ export interface LedgerPayment extends ConfirmingPayment {
   installments: number;
   periodStart: string;
   periodEnd: string;
+  paidAt: Date | null;
   appliedAt: Date | null;
   createdByUserId: string | null;
   gatewayPaymentId: string | null;
@@ -79,6 +81,22 @@ export interface PaymentLedger {
     gatewayPaymentId: string;
     cardLast4: string | null;
   }): Promise<void>;
+  /**
+   * As parcelas que o gateway informou (decisão 521(2)): a entrada é gravada uma vez, em
+   * qualquer estado do pagamento, e não volta atrás; a previsão acompanha o gateway até lá.
+   */
+  recordInstallments(input: {
+    paymentId: string;
+    installments: PaymentInstallment[];
+    now: Date;
+  }): Promise<void>;
+  /** As parcelas gravadas, com o pagamento já travado (`lock`). */
+  installments(input: { paymentId: string }): Promise<PaymentInstallment[]>;
+  /**
+   * O sistema resolve os `installment_late` abertos do pagamento que perderam o motivo (decisão
+   * 527): o da parcela que entrou e, com o pagamento estornado, todos. Com o log `alert.resolved`.
+   */
+  resolveLateInstallments(input: { paymentId: string; now: Date }): Promise<void>;
   markApplied(input: { paymentId: string; now: Date }): Promise<void>;
   markFailed(input: { paymentId: string; reason: string; gatewayPaymentId: string }): Promise<void>;
   /**

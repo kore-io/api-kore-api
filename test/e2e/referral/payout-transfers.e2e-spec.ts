@@ -133,7 +133,9 @@ describe('Repasse: o Pix de saída (Repasse RN05 e RN08; banco real)', () => {
       },
     });
     const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-    const commission = await db.commission.findUniqueOrThrow({ where: { paymentId } });
+    const commission = await db.commission.findUniqueOrThrow({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+    });
     await worker.get(ReleaseCommissions).execute({
       now: new Date(commission.availableAt.getTime() + 60_000),
       referrerId: referrer.id,

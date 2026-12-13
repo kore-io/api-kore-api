@@ -21,10 +21,31 @@ describe('Ações na cerimonialista (Backoffice - cobrança RN08)', () => {
     const now = new Date('2026-11-14T12:00:00Z');
     const paymentStatus = 'paid';
     expect(
-      unblockedStatus({ availableAt: new Date('2026-11-01T00:00:00Z'), paymentStatus, now }),
+      unblockedStatus({
+        availableAt: new Date('2026-11-01T00:00:00Z'),
+        receivedAt: now,
+        paymentStatus,
+        now,
+      }),
     ).toBe('available');
     expect(
-      unblockedStatus({ availableAt: new Date('2026-12-01T00:00:00Z'), paymentStatus, now }),
+      unblockedStatus({
+        availableAt: new Date('2026-12-01T00:00:00Z'),
+        receivedAt: now,
+        paymentStatus,
+        now,
+      }),
+    ).toBe('pending');
+  });
+
+  it('524(1) - desbloquear sem a parcela recebida: continua a aguardar, mesmo depois do prazo', () => {
+    expect(
+      unblockedStatus({
+        availableAt: new Date('2026-11-01T00:00:00Z'),
+        receivedAt: null,
+        paymentStatus: 'paid',
+        now: new Date('2026-11-14T12:00:00Z'),
+      }),
     ).toBe('pending');
   });
 
@@ -32,7 +53,12 @@ describe('Ações na cerimonialista (Backoffice - cobrança RN08)', () => {
     const now = new Date('2026-11-14T12:00:00Z');
     for (const paymentStatus of ['disputed', 'refund_requested'])
       expect(
-        unblockedStatus({ availableAt: new Date('2026-11-01T00:00:00Z'), paymentStatus, now }),
+        unblockedStatus({
+          availableAt: new Date('2026-11-01T00:00:00Z'),
+          receivedAt: now,
+          paymentStatus,
+          now,
+        }),
       ).toBe('held');
   });
 

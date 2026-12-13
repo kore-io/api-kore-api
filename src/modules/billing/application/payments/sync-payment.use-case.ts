@@ -5,6 +5,7 @@ import {
   PRODUCT_EVENT_RECORDER,
   type ProductEventRecorder,
 } from '@/modules/product-events/application/ports/product-event-recorder.port';
+import { installmentsToRecord } from '@/modules/billing/domain/payments/payment-installments';
 import { decideConfirmation } from '@/modules/billing/domain/payments/payment-confirmation';
 import {
   BILLING_MAILER,
@@ -123,6 +124,14 @@ export class SyncPaymentWithGateway {
       const locked = await this.ledger.lock({ paymentId });
       if (!locked) return 'no_payment';
       const { wedding, payment } = locked;
+      // Antes de toda saída: a parcela entra com o pagamento em qualquer estado, e a comissão
+      // pode ainda não existir (decisão 524(1)).
+      await this.ledger.recordInstallments({
+        paymentId,
+        installments: installmentsToRecord({ payment, charge, now }),
+        now,
+      });
+      await this.ledger.resolveLateInstallments({ paymentId, now });
 
       switch (charge.status) {
         case 'pending':
@@ -490,6 +499,7 @@ export class SyncPaymentWithGateway {
     // Também do `paid`: a abertura pode não ter chegado (a consulta é a fonte).
     if (!['disputed', 'refund_requested', 'paid'].includes(payment.status)) return 'unchanged';
     await this.ledger.markDisputeLost({ paymentId: payment.id, now });
+    await this.ledger.resolveLateInstallments({ paymentId: payment.id, now });
     // Comissões RN05 e RN06: só a do pagamento contestado.
     await this.ledger.reverseCommission({ paymentId: payment.id, now, reason: 'chargeback' });
     await this.ledger.log({
@@ -522,6 +532,7 @@ export class SyncPaymentWithGateway {
     now: Date;
   }): Promise<void> {
     await this.ledger.markRefunded({ paymentId: payment.id, now });
+    await this.ledger.resolveLateInstallments({ paymentId: payment.id, now });
     await this.ledger.log({
       entry: {
         action: 'payment.refunded',

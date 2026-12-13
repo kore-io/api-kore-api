@@ -15,7 +15,12 @@ import { localDate } from '@/shared/kernel/time/local-date';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { inbox, waitForInbox } from '../support/harness/mailpit';
-import { expectStatus, payForPublication, type PayArgs } from '../support/factories/payments';
+import {
+  devPaymentEvent,
+  expectStatus,
+  payForPublication,
+  type PayArgs,
+} from '../support/factories/payments';
 import { signedInUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
 
@@ -362,6 +367,123 @@ describe('Reconciliação e troca do pendente (Publicar e pagar RN07 e RN11; ban
       expect(
         await db.alert.count({ where: { type: 'webhook_failure', entityId: paymentId } }),
       ).toBe(1);
+    });
+
+    describe('as parcelas do cartão (decisões 524(6) e (9) e 527)', () => {
+      const DAY = 24 * 60 * MINUTE;
+
+      async function paidInThree({ delayed = [] }: { delayed?: number[] } = {}) {
+        const { ana, weddingId } = await scenario();
+        const created = expectStatus(
+          await pay({ cookie: ana.cookie, weddingId, installments: 3 }),
+          201,
+        );
+        const paymentId = created.body.paymentId as string;
+        const emit = async (event: string, body: object = {}) =>
+          expectStatus(await devPaymentEvent({ app, paymentId, event, body }), 200);
+        await emit('confirm');
+        for (const installment of delayed) await emit('installment-delayed', { installment });
+        return { weddingId, paymentId, emit };
+      }
+      const lateAlerts = (paymentId: string) =>
+        db.alert.findMany({
+          where: { type: 'installment_late', entityId: { startsWith: paymentId } },
+          orderBy: { entityId: 'asc' },
+        });
+      const openOf = async (paymentId: string) =>
+        (await lateAlerts(paymentId))
+          .filter(({ status }) => status === 'open')
+          .map(({ data }) => (data as { installment: number }).installment);
+
+      it('524(9) - a parcela entra sozinha na data, e a conciliação a grava', async () => {
+        const { weddingId, paymentId } = await paidInThree();
+        const received = async () =>
+          (
+            await db.paymentInstallment.findMany({
+              where: { paymentId, receivedAt: { not: null } },
+              orderBy: { number: 'asc' },
+            })
+          ).map(({ number }) => number);
+        // O gateway local conta os 32 dias da confirmação, no relógio dele.
+        const confirmedDaysAgo = (days: number) =>
+          db.$executeRawUnsafe(
+            'UPDATE local_gateway.charges SET confirmed_at = $2 WHERE external_reference = $1',
+            paymentId,
+            later(-days * DAY),
+          );
+        await confirmedDaysAgo(31);
+        await reconcile.settled({ now: later(0), weddingId });
+        expect(await received()).toEqual([]);
+        await confirmedDaysAgo(33);
+        await reconcile.settled({ now: later(0), weddingId });
+        expect(await received()).toEqual([1]);
+        expect(await openOf(paymentId)).toEqual([]);
+      });
+
+      it('524(6) - passou 5 dias da previsão sem entrar: um alerta, com o número dela', async () => {
+        const { weddingId, paymentId } = await paidInThree({ delayed: [1] });
+        expect(await reconcile.settled({ now: later(36 * DAY), weddingId })).toMatchObject({
+          alerts: 0,
+        });
+        expect(await reconcile.settled({ now: later(38 * DAY), weddingId })).toMatchObject({
+          alerts: 1,
+        });
+        const [alert] = await lateAlerts(paymentId);
+        const { shortCode } = await payment(paymentId);
+        const { expectedAt } = await db.paymentInstallment.findFirstOrThrow({
+          where: { paymentId, number: 1 },
+        });
+        expect(alert.data).toEqual({
+          paymentId,
+          shortCode,
+          installment: 1,
+          installments: 3,
+          expectedOn: localDate({ at: expectedAt, timezone: 'America/Sao_Paulo' }),
+        });
+      });
+
+      it('527 - um por parcela; o da que entra é resolvido pelo sistema, com log, e o da outra fica', async () => {
+        const { weddingId, paymentId, emit } = await paidInThree({ delayed: [1, 2] });
+        await reconcile.settled({ now: later(70 * DAY), weddingId });
+        await reconcile.settled({ now: later(71 * DAY), weddingId });
+        expect(await openOf(paymentId)).toEqual([1, 2]);
+
+        await emit('installment-received', { installment: 1 });
+        expect(await openOf(paymentId)).toEqual([2]);
+        const [first] = await lateAlerts(paymentId);
+        expect(first).toMatchObject({ status: 'resolved', resolvedByUserId: null });
+        const logs = await db.applicationLog.findMany({
+          where: { action: 'alert.resolved', entityId: first.id },
+        });
+        expect(logs).toEqual([
+          expect.objectContaining({
+            actorKind: 'system',
+            actorUserId: null,
+            data: { type: 'installment_late', paymentId, installment: 1 },
+          }),
+        ]);
+      });
+
+      it.each([
+        ['estornado', ['refund']],
+        ['perdido na contestação', ['dispute', 'dispute-lost']],
+      ])('527 - o pagamento %s resolve os alertas das parcelas', async (_, events) => {
+        const { weddingId, paymentId, emit } = await paidInThree({ delayed: [1, 2] });
+        await reconcile.settled({ now: later(70 * DAY), weddingId });
+        expect(await openOf(paymentId)).toEqual([1, 2]);
+        if (events[0] === 'refund')
+          await db.payment.update({
+            where: { id: paymentId },
+            data: {
+              status: 'refund_requested',
+              refundRequestedAt: new Date(),
+              refundOrigin: 'manual',
+            },
+          });
+        for (const event of events) await emit(event);
+        expect((await payment(paymentId)).status).toBe('refunded');
+        expect(await openOf(paymentId)).toEqual([]);
+      });
     });
 
     it('515(1) e (2) - o pago entra até 180 dias, ou 32 por parcela a mais; depois, só no seu dia do mês', async () => {

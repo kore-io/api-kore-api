@@ -626,6 +626,7 @@ describe('Conta: excluir a conta, pedido e cancelar (Conta RN08, RN09, RN14, RN1
               amountCents: commission.amountCents,
               status: commission.status,
               availableAt: commission.availableAt ?? new Date(Date.now() - DAY),
+              receivedAt: new Date(Date.now() - 31 * DAY),
               ...(commission.status === 'blocked'
                 ? { blockReason: 'wedding_blocked' as const }
                 : {}),
