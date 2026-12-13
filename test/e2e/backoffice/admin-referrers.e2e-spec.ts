@@ -104,7 +104,11 @@ describe('Backoffice: ações na cerimonialista (Backoffice - cobrança RN08; ba
         },
       });
       const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-      commissions.push(await db.commission.findUniqueOrThrow({ where: { paymentId } }));
+      commissions.push(
+        await db.commission.findUniqueOrThrow({
+          where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+        }),
+      );
     }
     const cookie = await openSession({ app, userId: seeded.userId });
     let payoutId: string | null = null;

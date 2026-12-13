@@ -422,8 +422,9 @@ describe('Migration da F3 (banco real, usuário kore_api; decisões 230 e 231)',
       const commissionId = uuidV7();
       await client.query(
         `INSERT INTO commissions (id, updated_at, referrer_id, wedding_id, payment_id,
-           base_amount_cents, rate_percent, amount_cents, status, available_at)
-         VALUES ($1, now(), $2, $3, $4, 33710, 20, 6742, 'pending', '2026-09-09T15:00:00Z')`,
+           base_amount_cents, rate_percent, amount_cents, status, available_at, received_at)
+         VALUES ($1, now(), $2, $3, $4, 33710, 20, 6742, 'pending', '2026-09-09T15:00:00Z',
+                 '2026-08-10T15:00:00Z')`,
         [commissionId, juliana.referrerId, weddingId, paymentId],
       );
       const pixKeyId = uuidV7();
@@ -526,20 +527,58 @@ describe('Migration da F3 (banco real, usuário kore_api; decisões 230 e 231)',
       });
     });
 
-    it('Comissões RN01 - uma comissão por pagamento, sempre positiva', async () => {
+    it('Comissões RN01 e decisão 524(1) - uma parte por parcela do pagamento, sempre positiva', async () => {
       await asOwner(async () => {
         const { paymentId } = await seedReferrerData(owner);
-        const commission = (amount: number) =>
+        const part = (amount: number, number: number, count: number) =>
           owner.query(
             `INSERT INTO commissions (id, updated_at, referrer_id, wedding_id, payment_id,
-               base_amount_cents, rate_percent, amount_cents, status, available_at)
-             VALUES ($1, now(), $2, $3, $4, 33710, 0, $5, 'pending', now())`,
-            [uuidV7(), juliana.referrerId, weddingId, paymentId, amount],
+               base_amount_cents, rate_percent, amount_cents, status, available_at,
+               installment_number, installment_count)
+             VALUES ($1, now(), $2, $3, $4, 33710, 0, $5, 'pending', now(), $6, $7)`,
+            [uuidV7(), juliana.referrerId, weddingId, paymentId, amount, number, count],
           );
-        await owner.query('SAVEPOINT s');
-        await expect(commission(0)).rejects.toThrow(CHECK);
-        await owner.query('ROLLBACK TO SAVEPOINT s');
-        await expect(commission(100)).rejects.toThrow(UNIQUE);
+        const refused = async (attempt: () => Promise<unknown>, error: RegExp | string) => {
+          await owner.query('SAVEPOINT s');
+          await expect(attempt()).rejects.toThrow(error);
+          await owner.query('ROLLBACK TO SAVEPOINT s');
+        };
+        await refused(() => part(0, 2, 2), CHECK);
+        await refused(() => part(100, 1, 2), UNIQUE);
+        await refused(() => part(100, 0, 2), CHECK);
+        await refused(() => part(100, 3, 2), CHECK);
+        await part(100, 2, 2);
+      });
+    });
+
+    it('Decisão 524(1) - a parte sem parcela recebida não libera nem é paga, e o recebimento não volta atrás', async () => {
+      await asOwner(async () => {
+        const { paymentId } = await seedReferrerData(owner);
+        const id = uuidV7();
+        await owner.query(
+          `INSERT INTO commissions (id, updated_at, referrer_id, wedding_id, payment_id,
+             base_amount_cents, rate_percent, amount_cents, status, available_at,
+             installment_number, installment_count)
+           VALUES ($1, now(), $2, $3, $4, 1000, 20, 200, 'pending', now(), 2, 2)`,
+          [id, juliana.referrerId, weddingId, paymentId],
+        );
+        const set = (assignment: string) =>
+          owner.query(`UPDATE commissions SET ${assignment} WHERE id = $1`, [id]);
+        for (const assignment of [`status = 'available'`, `status = 'paid', paid_at = now()`]) {
+          await owner.query('SAVEPOINT s');
+          await expect(set(assignment)).rejects.toThrow(CHECK);
+          await owner.query('ROLLBACK TO SAVEPOINT s');
+        }
+        // Retida, a parte guarda o recebimento, e ele não muda nem some depois.
+        await set(`status = 'held'`);
+        await set(`received_at = '2026-09-11T15:00:00Z'`);
+        await set(`received_at = '2026-09-11T15:00:00Z'`);
+        for (const assignment of [`received_at = NULL`, `received_at = '2026-10-11T15:00:00Z'`]) {
+          await owner.query('SAVEPOINT s');
+          await expect(set(assignment)).rejects.toThrow(/received_at/);
+          await owner.query('ROLLBACK TO SAVEPOINT s');
+        }
+        await set(`status = 'available'`);
       });
     });
   });

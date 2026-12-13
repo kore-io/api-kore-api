@@ -157,7 +157,11 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
       });
       weddingIds.push(weddingId);
       const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-      commissions.push(await db.commission.findUniqueOrThrow({ where: { paymentId } }));
+      commissions.push(
+        await db.commission.findUniqueOrThrow({
+          where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+        }),
+      );
     }
     let adjustmentId: string | null = null;
     if (adjustmentCents !== 0)

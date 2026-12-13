@@ -160,7 +160,12 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
         },
       });
       const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-      commissions.push(await db.commission.update({ where: { paymentId }, data: { amountCents } }));
+      commissions.push(
+        await db.commission.update({
+          where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+          data: { amountCents },
+        }),
+      );
     }
     if (release && commissions.length > 0)
       await worker.get(ReleaseCommissions).execute({
@@ -1227,7 +1232,10 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       },
     });
     const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-    await db.commission.update({ where: { paymentId }, data: { amountCents: 2500 } });
+    await db.commission.update({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+      data: { amountCents: 2500 },
+    });
     await db.commissionAdjustment.create({
       data: { referrerId: referrer.id, amountCents: -500, reason: 'manual' },
     });

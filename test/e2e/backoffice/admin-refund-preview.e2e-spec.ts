@@ -119,6 +119,7 @@ describe('Backoffice: a prévia do Reembolsar (decisão 420; banco real)', () =>
         amountCents: 1740,
         status: 'pending',
         availableAt: new Date(),
+        receivedAt: new Date(),
       },
     });
 
@@ -183,7 +184,7 @@ describe('Backoffice: a prévia do Reembolsar (decisão 420; banco real)', () =>
     });
     // O casamento foi reatribuído: as extensões rendem comissão a outro indicador.
     const julianaCommission = await db.commission.update({
-      where: { paymentId: base.paymentId },
+      where: { paymentId_installmentNumber: { paymentId: base.paymentId, installmentNumber: 1 } },
       data: { status: 'paid', paidAt: new Date() },
     });
     await commissionFor(first, base.weddingId, bruno.id);

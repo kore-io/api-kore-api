@@ -92,7 +92,9 @@ describe('Repasse: o pedido e as retenções (Repasse RN04 e RN06; decisão 247;
       },
     });
     const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-    const commission = await db.commission.findUniqueOrThrow({ where: { paymentId } });
+    const commission = await db.commission.findUniqueOrThrow({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+    });
     await worker.get(ReleaseCommissions).execute({
       now: new Date(commission.availableAt.getTime() + 60_000),
       referrerId: referrer.id,

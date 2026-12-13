@@ -102,6 +102,7 @@ describe('Retenção e expurgo do casamento (RN02, RN03 e RN05; banco real)', ()
         amountCents: 1740,
         status: 'available',
         availableAt: new Date('2026-11-21T15:00:00Z'),
+        receivedAt: new Date('2026-11-14T15:00:00Z'),
       },
     });
     await db.wedding.update({

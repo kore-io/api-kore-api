@@ -56,7 +56,9 @@ describe('A ordem das travas G2 no reembolso e na contestação (decisão 275; b
       },
     });
     const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-    await db.commission.findUniqueOrThrow({ where: { paymentId } });
+    await db.commission.findUniqueOrThrow({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+    });
     return { ana, weddingId, paymentId, referrerId: referrer.id };
   }
 
@@ -103,7 +105,11 @@ describe('A ordem das travas G2 no reembolso e na contestação (decisão 275; b
     );
     expect(finishedWhileLocked).toBe(false);
     expect(value.status).toBe(202);
-    expect(await db.commission.findUniqueOrThrow({ where: { paymentId } })).toMatchObject({
+    expect(
+      await db.commission.findUniqueOrThrow({
+        where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+      }),
+    ).toMatchObject({
       status: 'held',
     });
   });
@@ -115,14 +121,24 @@ describe('A ordem das travas G2 no reembolso e na contestação (decisão 275; b
     );
     expect(disputed.finishedWhileLocked).toBe(false);
     expect(disputed.value.status).toBe(200);
-    expect((await db.commission.findUniqueOrThrow({ where: { paymentId } })).status).toBe('held');
+    expect(
+      (
+        await db.commission.findUniqueOrThrow({
+          where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+        })
+      ).status,
+    ).toBe('held');
 
     const lost = await whileReferrerLocked(referrerId, () =>
       devPaymentEvent({ app, paymentId, event: 'dispute-lost' }),
     );
     expect(lost.finishedWhileLocked).toBe(false);
-    expect((await db.commission.findUniqueOrThrow({ where: { paymentId } })).status).toBe(
-      'reversed',
-    );
+    expect(
+      (
+        await db.commission.findUniqueOrThrow({
+          where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+        })
+      ).status,
+    ).toBe('reversed');
   });
 });

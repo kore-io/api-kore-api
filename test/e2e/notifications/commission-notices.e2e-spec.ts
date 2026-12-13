@@ -75,7 +75,9 @@ describe('Comissão disponível: central, push e e-mail (Comissões RN09; decis�
       },
     });
     const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-    const commission = await db.commission.findUniqueOrThrow({ where: { paymentId } });
+    const commission = await db.commission.findUniqueOrThrow({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+    });
     const now = new Date(commission.availableAt.getTime() + 60_000);
     await worker.get(ReleaseCommissions).execute({ now, referrerId: referrer.id });
     return { ...juliana, address: address!, weddingId, commission, now };

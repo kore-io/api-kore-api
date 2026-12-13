@@ -111,7 +111,11 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
         },
       });
       const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-      commissions.push(await db.commission.findUniqueOrThrow({ where: { paymentId } }));
+      commissions.push(
+        await db.commission.findUniqueOrThrow({
+          where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+        }),
+      );
     }
     await worker.get(ReleaseCommissions).execute({
       now: new Date(Math.max(...commissions.map((c) => c.availableAt.getTime())) + 60_000),

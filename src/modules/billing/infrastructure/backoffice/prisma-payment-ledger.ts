@@ -565,6 +565,7 @@ export class PrismaPaymentLedger implements PaymentLedger {
           status: commission.status,
           blockReason: commission.blockReason,
           availableAt,
+          receivedAt: paidAt,
         },
       ],
       skipDuplicates: true,
