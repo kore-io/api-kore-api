@@ -200,16 +200,22 @@ describe('Comissões do indicador (Comissões RN01 a RN06; banco real)', () => {
     expect(await commissionOf(paymentId)).toMatchObject({ status: 'available' });
     expect(await logActionsOf(paymentId)).toEqual(['commission.available', 'commission.created']);
     const referrer = await db.referrer.findUniqueOrThrow({ where: { id: referrerId! } });
-    const [notice] = await db.notification.findMany({
+    // Os dois avisos da rodada têm o mesmo createdAt: cada um pelo seu groupKey, sem contar com a
+    // ordem do banco.
+    const notices = await db.notification.findMany({
       where: { userId: referrer.userId, type: 'commission' },
     });
-    expect(notice).toMatchObject({ weddingId, groupKey: `commission:${commission.id}` });
-    expect(notice.payload).toEqual([
-      expect.objectContaining({
-        amountCents: commission.amountCents,
-        partnerNames: ['Ana', 'Marcos'],
-      }),
-    ]);
+    expect(notices).toHaveLength(2);
+    const noticeOf = (groupKey: string) => notices.find((row) => row.groupKey === groupKey);
+    expect(noticeOf(`commission:${commission.id}`)).toMatchObject({
+      weddingId,
+      payload: [{ amountCents: commission.amountCents, partnerNames: ['Ana', 'Marcos'] }],
+    });
+    // 524(5): a comissão sozinha já passa do mínimo do repasse.
+    expect(noticeOf(`commission-minimum:${commission.id}`)).toMatchObject({
+      weddingId,
+      payload: [{ kind: 'payout_minimum', amountCents: commission.amountCents }],
+    });
     expect(await release.execute({ now: at4am, referrerId: referrerId! })).toEqual({ released: 0 });
   });
 
@@ -220,7 +226,7 @@ describe('Comissões do indicador (Comissões RN01 a RN06; banco real)', () => {
   async function withoutReceipt(data: { availableAt?: Date } = {}) {
     const scene = await published({ installments: 2 });
     const where = { paymentId: scene.paymentId };
-    const parts = await db.commission.findMany({ where });
+    const parts = await db.commission.findMany({ where, orderBy: { installmentNumber: 'asc' } });
     const { paidAt } = await db.payment.findUniqueOrThrow({ where: { id: scene.paymentId } });
     await db.commission.deleteMany({ where });
     await db.commission.create({
