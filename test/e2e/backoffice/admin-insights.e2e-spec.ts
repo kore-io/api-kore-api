@@ -266,14 +266,15 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       201,
     );
     const paymentId = created.body.paymentId as string;
-    const now = new Date();
+    expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200);
+    // Um mês antigo e sorteado: o de hoje mudaria com outra suíte ao lado.
+    const now = new Date(Date.UTC(1980 + randomInt(30), 4 + randomInt(5), 15, 15));
     const read = () => reader.overview({ role: 'admin', now });
 
     const before = await read();
     const during = await writeBetweenReads({
       before: /to_char\(m.*amount_cents/s,
-      write: async () =>
-        expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200),
+      write: () => db.payment.update({ where: { id: paymentId }, data: { appliedAt: now } }),
       read,
     });
     expect(during).toEqual(before);

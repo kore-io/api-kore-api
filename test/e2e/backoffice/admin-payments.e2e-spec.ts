@@ -170,12 +170,16 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
       201,
     );
     const paymentId = created.body.paymentId as string;
+    // Um instante só deste caso, pela criação: ao confirmar, a data passa a ser a do pagamento
+    // (RN03), e ele sai do período. A lista inteira mudaria com outra suíte ao lado.
+    const createdAt = new Date(Date.UTC(2001, 0, 1) + randomInt(10 * 365 * 86_400) * 1000);
+    await db.payment.update({ where: { id: paymentId }, data: { createdAt } });
+    const period = { from: createdAt.toISOString(), to: createdAt.toISOString() };
     const read = async () =>
-      (await get(admin.cookie, '/payments', { status: 'paid' }).expect(200)).body as {
-        total: number;
-      };
+      (await get(admin.cookie, '/payments', period).expect(200)).body as { total: number };
 
     const before = await read();
+    expect(before).toMatchObject({ total: 1, items: [{ id: paymentId }] });
     const during = await writeBetweenReads({
       before: /SELECT id FROM payments WHERE/,
       write: async () =>
@@ -183,7 +187,7 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
       read,
     });
     expect(during).toEqual(before);
-    expect((await read()).total).toBe(before.total + 1);
+    expect(await read()).toMatchObject({ total: 0, items: [] });
   });
 
   it('RN05 - o Admin reembolsa a qualquer momento: integral, o site volta a rascunho, o motivo no log e o estorno pelo job', async () => {

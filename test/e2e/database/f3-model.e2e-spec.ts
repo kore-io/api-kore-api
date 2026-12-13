@@ -657,6 +657,30 @@ describe('Migration da F3 (banco real, usuário kore_api; decisões 230 e 231)',
         });
       });
 
+      it('a parte não muda para um pagamento que tem outro total', async () => {
+        await asOwner(async () => {
+          const one = await seedReferrerData(owner);
+          const other = uuidV7();
+          await insertPayment(owner, {
+            id: other,
+            kind: 'extension',
+            status: 'paid',
+            paidAt: '2026-08-10T15:00:00Z',
+            appliedAt: '2026-08-10T15:00:00Z',
+          });
+          const move = () =>
+            owner.query('UPDATE commissions SET payment_id = $1 WHERE id = $2', [
+              other,
+              one.commissionId,
+            ]);
+          await owner.query('SAVEPOINT s');
+          await addPart({ client: owner, paymentId: other, number: 2, count: 2 });
+          await expect(move()).rejects.toThrow(SAME_COUNT);
+          await owner.query('ROLLBACK TO SAVEPOINT s');
+          await move();
+        });
+      });
+
       it('duas gravações ao mesmo tempo: a segunda espera a primeira e é recusada', async () => {
         // As duas conexões precisam ver o mesmo pagamento: ele fica confirmado e sai no fim.
         const paymentId = uuidV7();
