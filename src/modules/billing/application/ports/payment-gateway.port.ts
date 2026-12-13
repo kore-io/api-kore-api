@@ -118,12 +118,36 @@ export class GatewayUnavailableError extends Error {
   }
 }
 
+/**
+ * O gateway entendeu e recusou o pedido: nada foi feito, e repetir igual não
+ * resolve. Quem cobra responde como gateway fora do ar e avisa o Admin.
+ */
+export class GatewayRefusedError extends GatewayUnavailableError {
+  constructor(
+    /** Só os códigos do gateway, nunca a descrição. */
+    readonly codes: string[],
+    message = 'O gateway de pagamento recusou o pedido.',
+  ) {
+    super(message);
+    this.name = 'GatewayRefusedError';
+  }
+}
+
+/** A cobrança Pix existe, mas o copia e cola não veio: o id precisa ser gravado. */
+export class PixCodeUnavailableError extends GatewayUnavailableError {
+  constructor(readonly charge: { gatewayPaymentId: string; dueAt: Date }) {
+    super('A cobrança Pix existe, mas o código não veio.');
+    this.name = 'PixCodeUnavailableError';
+  }
+}
+
 export interface PaymentGateway {
   readonly name: 'local' | 'asaas';
 
   /** O cliente do pagador (B2-11). O CPF inteiro só vai ao gateway (RN02). */
   createCustomer(input: { name: string; taxId: string }): Promise<{ customerId: string }>;
 
+  /** PixCodeUnavailableError quando a cobrança existe e só o código faltou. */
   chargePix(input: {
     customerId: string;
     externalReference: string;
@@ -152,6 +176,14 @@ export interface PaymentGateway {
 
   /** A consulta pela referência do Kore, que vale mesmo sem o id do gateway (B2-1). */
   getCharge(input: { externalReference: string }): Promise<GatewayCharge | null>;
+
+  /**
+   * O copia e cola de uma cobrança que já existe, quando ele não veio na
+   * criação (RN03, passo 3). `expiresAt` só quando o gateway diz.
+   */
+  getPixCode(input: {
+    gatewayPaymentId: string;
+  }): Promise<{ pixCopyPaste: string; expiresAt: Date | null } | null>;
 
   /** As cobranças criadas no período, para a reconciliação diária (RN11). */
   listCharges(input: { from: Date; to: Date }): Promise<GatewayCharge[]>;

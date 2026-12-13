@@ -231,4 +231,72 @@ describe('Pix pelo Asaas (Publicar e pagar RN03, RN09 e RN11; banco e Redis reai
     expect(charge.deleted).toBe(false);
     expect(await alerts(paymentId)).toBe(1);
   });
+
+  it('RN03 - cobrança criada, copia e cola em falha e busca atrasada: repetir com a mesma chave não cria a segunda', async () => {
+    const { cookie, weddingId } = await scenario();
+    const key = randomUUID();
+    asaas.failNext = { path: '/pixQrCode', status: 500 };
+    asaas.listingLags = true;
+    let code: request.Response;
+    try {
+      expect((await pay({ cookie, weddingId, key })).status).toBe(503);
+      // O id já foi gravado, sem o código.
+      expect(await db.payment.findFirstOrThrow({ where: { weddingId } })).toMatchObject({
+        status: 'pending',
+        gatewayPaymentId: expect.any(String),
+        pixCopyPaste: null,
+      });
+      asaas.failNext = { path: '/pixQrCode', status: 404 };
+      expect((await pay({ cookie, weddingId, key })).status).toBe(503);
+      code = await pay({ cookie, weddingId, key });
+    } finally {
+      asaas.listingLags = false;
+    }
+    const { id } = await db.payment.findFirstOrThrow({ where: { weddingId } });
+    const charges = asaas.payments.filter((row) => row.externalReference === id);
+    expect(charges).toHaveLength(1);
+    expect(code.status).toBe(201);
+    expect(code.body).toMatchObject({ paymentId: id, pix: { copyPaste: `pix-${charges[0].id}` } });
+  });
+
+  it.each(['/v3/customers', '/v3/payments'])(
+    'RN03 - o Asaas recusa %s: 503, o pagamento segue pendente e o Admin recebe um alerta sem dado pessoal',
+    async (path) => {
+      const { cookie, weddingId } = await scenario();
+      const key = randomUUID();
+      const body = { errors: [{ code: 'invalid_value', description: 'CPF 529.982.247-25' }] };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        asaas.failNext = { method: 'POST', path, status: 400, body };
+        const response = await pay({ cookie, weddingId, key });
+        expect(response.status).toBe(503);
+        expect(response.body).toMatchObject({ error: 'GATEWAY_UNAVAILABLE' });
+      }
+      const payment = await db.payment.findFirstOrThrow({ where: { weddingId } });
+      expect(payment).toMatchObject({ status: 'pending', gatewayPaymentId: null });
+      const found = await db.alert.findMany({ where: { entityId: payment.id } });
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({
+        type: 'webhook_failure',
+        weddingId,
+        data: { reason: 'charge_refused', paymentStatus: 'pending', codes: ['invalid_value'] },
+      });
+      expect(JSON.stringify(found)).not.toContain('529');
+      // Corrigido o motivo, o mesmo pedido cobra.
+      expect((await pay({ cookie, weddingId, key })).status).toBe(201);
+    },
+  );
+
+  it('RN03 - quem perdeu a trava por prazo não solta a do outro', async () => {
+    const redis = app.get<Redis>(REDIS_CLIENT);
+    const lock = new RedisChargeLock(redis, { appEnv: 'test' });
+    const reference = randomUUID();
+    const key = `kore:test:asaas_charge:${reference}`;
+    const first = await lock.acquire({ reference });
+    await redis.del(key);
+    const second = await lock.acquire({ reference });
+    await first!.release();
+    expect(await lock.acquire({ reference })).toBeNull();
+    await second!.release();
+    expect(await redis.exists(key)).toBe(0);
+  });
 });

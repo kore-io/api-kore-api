@@ -1,5 +1,8 @@
 import { Logger } from '@nestjs/common';
-import { GatewayUnavailableError } from '@/modules/billing/application/ports/payment-gateway.port';
+import {
+  GatewayRefusedError,
+  GatewayUnavailableError,
+} from '@/modules/billing/application/ports/payment-gateway.port';
 
 /** Só o sandbox, até o estorno e a contestação entrarem (decisão 511(6)). */
 export const ASAAS_SANDBOX_URL = 'https://api-sandbox.asaas.com';
@@ -11,12 +14,13 @@ const TIMEOUT_MS = 10_000;
 export type AsaasFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 /** O Asaas entendeu e recusou o pedido (400, 404): repetir igual não resolve. */
-export class AsaasRequestError extends Error {
+export class AsaasRequestError extends GatewayRefusedError {
   constructor(
     readonly status: number,
-    readonly codes: string[],
+    codes: string[],
   ) {
     super(
+      codes,
       `O Asaas recusou o pedido (HTTP ${status}${codes.length ? `: ${codes.join(', ')}` : ''}).`,
     );
     this.name = 'AsaasRequestError';

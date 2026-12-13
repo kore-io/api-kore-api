@@ -8,6 +8,7 @@ import {
   type GatewayTransfer,
   GatewayUnavailableError,
   type PaymentGateway,
+  PixCodeUnavailableError,
   type WebhookVerification,
 } from '@/modules/billing/application/ports/payment-gateway.port';
 import {
@@ -90,9 +91,10 @@ export class AsaasPaymentGateway implements PaymentGateway {
 
   /**
    * Cria a cobrança uma vez só por referência. O Asaas não deduplica: antes de
-   * criar, procura a que já existe, com uma trava entre processos. Se a criação
-   * fica sem resposta, a trava não é solta: a cobrança pode existir e ainda não
-   * aparecer na busca, então a próxima tentativa espera a trava vencer.
+   * criar, procura a que já existe, com uma trava entre processos. A trava só é
+   * solta quando achou a existente ou quando o Asaas recusou. Depois de criar,
+   * com ou sem resposta, ela vence sozinha: a cobrança pode existir e ainda não
+   * aparecer na busca, e o id só é gravado depois deste método.
    */
   async chargePix(input: {
     customerId: string;
@@ -104,7 +106,11 @@ export class AsaasPaymentGateway implements PaymentGateway {
     const payment = await this.findOrCreate(input);
     const status = chargeStatusOf(payment);
     const waiting = status === 'pending' || status === 'overdue';
-    const pix = waiting ? await this.pixCode({ id: payment.id }) : null;
+    const pix = waiting
+      ? await this.pixCode({ id: payment.id }).catch(() => {
+          throw new PixCodeUnavailableError({ gatewayPaymentId: payment.id, dueAt: input.dueAt });
+        })
+      : null;
     return {
       gatewayPaymentId: payment.id,
       // O já pago também sai como pendente: quem publica é a consulta (RN04).
@@ -150,6 +156,11 @@ export class AsaasPaymentGateway implements PaymentGateway {
 
   async getCharge({ externalReference }: { externalReference: string }) {
     return toGatewayCharge(await this.byReference({ externalReference }));
+  }
+
+  async getPixCode({ gatewayPaymentId }: { gatewayPaymentId: string }) {
+    const { payload, expiresAt } = await this.pixCode({ id: gatewayPaymentId });
+    return { pixCopyPaste: payload, expiresAt };
   }
 
   /** O filtro do Asaas é por dia; a janela pega o dia inteiro das duas pontas. */
@@ -204,11 +215,13 @@ export class AsaasPaymentGateway implements PaymentGateway {
       this.logger.warn(`Cobrança ${input.externalReference} já está sendo criada.`);
       throw new GatewayUnavailableError();
     }
-    let inconclusive = false;
+    // A partir do POST, a cobrança pode existir.
+    let maybeCreated = false;
     try {
       const existing = await this.byReference({ externalReference: input.externalReference });
       const current = toGatewayCharge(existing);
       if (current) return existing.find(({ id }) => id === current.gatewayPaymentId)!;
+      maybeCreated = true;
       try {
         const body = await this.http.post({
           path: '/v3/payments',
@@ -223,11 +236,11 @@ export class AsaasPaymentGateway implements PaymentGateway {
         });
         return parseAsaasPayment(body);
       } catch (error) {
-        inconclusive = !(error instanceof AsaasRequestError);
+        if (error instanceof AsaasRequestError) maybeCreated = false;
         throw error;
       }
     } finally {
-      if (!inconclusive) await lock.release();
+      if (!maybeCreated) await lock.release();
     }
   }
 

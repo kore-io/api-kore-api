@@ -24,6 +24,10 @@ export class FakeAsaas {
   readonly calls: { method: string; path: string; headers: Record<string, string> }[] = [];
   /** A próxima chamada que combinar cria a cobrança e fica sem resposta. */
   timeoutAfter: string | null = null;
+  /** A cobrança criada ainda não aparece na listagem. */
+  listingLags = false;
+  /** A próxima chamada cujo caminho termina assim responde com esse status. */
+  failNext: { method?: string; path: string; status: number; body?: object } | null = null;
   /** Removida, a cobrança some da listagem. */
   hidesDeleted = false;
   expirationDate = '2030-01-01 23:59:59';
@@ -32,6 +36,15 @@ export class FakeAsaas {
     const { pathname, searchParams } = new URL(url);
     const method = init.method ?? 'GET';
     this.calls.push({ method, path: pathname, headers: init.headers as Record<string, string> });
+    if (
+      this.failNext &&
+      pathname.endsWith(this.failNext.path) &&
+      (this.failNext.method ?? method) === method
+    ) {
+      const { status, body } = this.failNext;
+      this.failNext = null;
+      return new Response(JSON.stringify(body ?? {}), { status });
+    }
     const answer = this.route({
       method,
       pathname,
@@ -98,6 +111,7 @@ export class FakeAsaas {
       const found = this.payments.filter(
         (payment) =>
           (reference === null || payment.externalReference === reference) &&
+          !this.listingLags &&
           !(this.hidesDeleted && payment.deleted),
       );
       const offset = Number(query.get('offset'));

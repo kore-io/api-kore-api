@@ -1,5 +1,8 @@
 import { Logger } from '@nestjs/common';
-import { GatewayUnavailableError } from '@/modules/billing/application/ports/payment-gateway.port';
+import {
+  GatewayUnavailableError,
+  PixCodeUnavailableError,
+} from '@/modules/billing/application/ports/payment-gateway.port';
 import { FakeAsaas, FakeChargeLock } from '../../../../../../test/e2e/support/harness/fake-asaas';
 import type { AsaasFetch } from './asaas-http';
 import { AsaasPaymentGateway } from './asaas-payment-gateway';
@@ -104,7 +107,8 @@ describe('AsaasPaymentGateway (Publicar e pagar RN14; decisão 511)', () => {
         pixCopyPaste: `pix-${asaas.payments[0].id}`,
         dueAt: pix.dueAt,
       });
-      expect(chargeLock.held.size).toBe(0);
+      // Criada, a trava vence sozinha: o id ainda nem foi gravado.
+      expect(chargeLock.held.size).toBe(1);
     });
 
     it('o código que vence antes das 24 h (conta sem chave Pix) encurta o prazo', async () => {
@@ -114,9 +118,26 @@ describe('AsaasPaymentGateway (Publicar e pagar RN14; decisão 511)', () => {
     });
 
     it('a mesma referência de novo: a mesma cobrança, sem criar outra', async () => {
-      const { asaas, gateway } = build();
+      const { asaas, gateway, chargeLock } = build();
       const first = await gateway.chargePix(pix);
+      chargeLock.held.clear();
       expect(await gateway.chargePix(pix)).toEqual(first);
+      expect(posts(asaas)).toBe(1);
+      // Achou a existente: não há o que esperar.
+      expect(chargeLock.held.size).toBe(0);
+    });
+
+    it('criada, com o copia e cola em falha e a busca atrasada: repetir não cria a segunda', async () => {
+      const { asaas, gateway } = build();
+      asaas.listingLags = true;
+      asaas.failNext = { path: '/pixQrCode', status: 500 };
+      const error = await gateway.chargePix(pix).catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(PixCodeUnavailableError);
+      expect((error as PixCodeUnavailableError).charge).toEqual({
+        gatewayPaymentId: asaas.payments[0].id,
+        dueAt: pix.dueAt,
+      });
+      await expect(gateway.chargePix(pix)).rejects.toThrow(GatewayUnavailableError);
       expect(posts(asaas)).toBe(1);
     });
 
@@ -233,6 +254,27 @@ describe('AsaasPaymentGateway (Publicar e pagar RN14; decisão 511)', () => {
         chargedCents: 67_420,
       });
       expect(logs.join()).toContain('Cobrança duplicada');
+    });
+
+    it.each([
+      ['CONFIRMED', 'under_review'],
+      ['ESTADO_NOVO', 'unknown'],
+    ])('duplicada em aberto não esconde a outra em %s', async (status, expected) => {
+      const { asaas, gateway } = build();
+      asaas.add({ externalReference: 'pay-1' });
+      asaas.add({ externalReference: 'pay-1', status });
+      expect(await gateway.getCharge({ externalReference: 'pay-1' })).toMatchObject({
+        status: expected,
+      });
+    });
+
+    it('a lista que não termina não passa por completa: gateway fora do ar', async () => {
+      const fetch = jest.fn(() => Promise.resolve(Response.json({ hasMore: true, data: [] })));
+      const { gateway } = build({ fetch });
+      await expect(gateway.getCharge({ externalReference: 'pay-1' })).rejects.toThrow(
+        GatewayUnavailableError,
+      );
+      expect(fetch).toHaveBeenCalledTimes(200);
     });
 
     it.each([
