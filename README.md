@@ -240,7 +240,7 @@ A infraestrutura, as contas e os papéis estão no `tool-kore-infra`. Aqui ficam
 | `production` | publica as imagens e mostra os digests no resumo. **O deploy é do PO, com MFA** |
 
 - **Vem desligado.** Sem a variável que liga o ambiente, nada é publicado nem enviado.
-- A imagem é identificada pelo **digest**, não pela etiqueta, que pode ser regravada. Os digests de cada versão ficam no resumo do CI dela: guarde-os para o rollback.
+- A imagem é identificada pelo **digest**, não pela etiqueta, que pode ser regravada. Os digests de cada versão ficam no resumo do CI dela: o rollback da homologação pede os dois.
 - O log é público: mostra só a situação. O detalhe fica na máquina e no SSM.
 - `scripts/deploy/check-image.sh` confere a imagem inteira e barra `.env`, chave, credencial, mapa de código ou arquivo fora do previsto em `/app`.
 
@@ -254,10 +254,20 @@ A infraestrutura, as contas e os papéis estão no `tool-kore-infra`. Aqui ficam
 4. No GHCR, deixar `api-kore-api` e `api-kore-api-migrate` públicos, e rodar o CI de novo.
 5. Só quando a produção existir, criar a variável `PRODUCTION_IMAGES_ENABLED` com `true`. Ela só libera a publicação das imagens.
 
-**Produção**, no terminal do PO (com Docker), com o sha e os digests do resumo do CI da `production`:
+**Produção**, no terminal do PO (com Docker), por uma cópia do comando instalada fora do repositório, com o sha do resumo do CI da `production`:
 
 ```bash
-scripts/deploy/deploy-production.sh <sha> <digest da API> <digest da migrate>
+scripts/deploy/deploy-production.sh --install    # uma vez
+~/.local/share/kore-api/deploy <sha>
 ```
 
-**Rollback:** em produção, o mesmo comando com a versão anterior. Em homologação, o workflow **Rollback da homologação**, na branch `homolog`. O banco não volta.
+O comando, nesta ordem:
+
+1. Se o da `production` mudou, mostra a diferença. Só troca a cópia se você digitar `atualizar`; com Enter, segue com a sua.
+2. Confere se o commit foi a ponta da `production` e busca os digests das duas imagens na corrida verde do CI dele. **Não aceita digest de fora** (decisão 525(4)): a etiqueta da imagem não prova de onde ela veio.
+3. Lista **todos os commits** que entram e os que saem, com aviso em destaque se for volta de versão ou se mudou algo em `scripts/deploy` ou `.github`. **Leia antes de confirmar.**
+4. Pede a confirmação e só então o MFA.
+
+**Limite (decisão 525(3)):** hoje os agentes e o PO usam a mesma conta do GitHub e o mesmo usuário da máquina. A cópia evita acidente, não má-fé: quem usa o mesmo usuário pode alterá-la. Antes do primeiro deploy, o recomendado é uma conta do GitHub só do PO, que aprova os PRs da `production`, e rodar o comando num usuário do computador que os agentes não usam.
+
+**Rollback:** em produção, o mesmo comando com o sha da versão anterior. Os digests ficam guardados por 90 dias: depois disso, o comando recusa aquela versão. Em homologação, o workflow **Rollback da homologação**, na branch `homolog`. O banco não volta.
