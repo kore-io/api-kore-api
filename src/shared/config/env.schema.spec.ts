@@ -54,6 +54,7 @@ describe('validateEnv', () => {
       TRUST_PROXY_HOPS: 0,
       PORT: 3000,
       SMTP_PORT: 1025,
+      EMAIL_REPLY_TO: 'suporte@kore.com.br',
       OTEL_EXPORTER: 'none',
       LOG_LEVEL: 'info',
       TERMS_VERSION: '2026-09',
@@ -121,6 +122,40 @@ describe('validateEnv', () => {
     expect(() =>
       validateEnv({ config: { ...validConfig, KMS_LOCAL_MASTER_KEY: undefined } }),
     ).toThrow(/KMS_LOCAL_MASTER_KEY: obrigatória/);
+  });
+
+  describe('EMAIL_PROVIDER (ADR-35)', () => {
+    const sesConfig = {
+      ...validConfig,
+      EMAIL_PROVIDER: 'ses',
+      SMTP_HOST: undefined,
+      SMTP_PORT: undefined,
+      SES_REGION: 'sa-east-1',
+      AWS_ACCESS_KEY_ID: 'AKIAEXEMPLO',
+      AWS_SECRET_ACCESS_KEY: 'segredo-de-teste',
+    };
+
+    it('com ses, dispensa o SMTP, e a resposta vai ao suporte', () => {
+      expect(validateEnv({ config: sesConfig })).toMatchObject({
+        EMAIL_PROVIDER: 'ses',
+        EMAIL_REPLY_TO: 'suporte@kore.com.br',
+      });
+    });
+
+    it.each(['SES_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'])(
+      'com ses e sem %s, recusa e diz qual falta',
+      (key) => {
+        expect(() => validateEnv({ config: { ...sesConfig, [key]: undefined } })).toThrow(
+          `${key}: obrigatória com EMAIL_PROVIDER=ses`,
+        );
+      },
+    );
+
+    it.each(['SMTP_HOST', 'SMTP_PORT'])('com smtp e sem %s, recusa', (key) => {
+      expect(() => validateEnv({ config: { ...validConfig, [key]: undefined } })).toThrow(
+        `${key}: obrigatória com EMAIL_PROVIDER=smtp`,
+      );
+    });
   });
 
   describe('KMS_PROVIDER=aws (ADR-32)', () => {

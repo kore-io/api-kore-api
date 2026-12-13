@@ -71,10 +71,9 @@ import { PAYMENT_GATEWAY_PROVIDERS } from './infrastructure/backoffice/payment-g
 import { PAYMENT_PROCESSING_PROVIDERS } from './infrastructure/providers/payment-processing.providers';
 import { AppConfigService } from '@/shared/config/app-config.service';
 import { EMAIL_OUTBOX } from '@/shared/email/application/email-outbox.port';
-import { EMAIL_SENDER } from '@/shared/email/application/email-sender.port';
 import { EmailQueuesModule } from '@/shared/email/email-queues.module';
 import { BullmqEmailOutbox } from '@/shared/email/infrastructure/bullmq-email-outbox';
-import { SmtpEmailSender } from '@/shared/email/infrastructure/smtp-email-sender';
+import { emailSenderProvider } from '@/shared/email/infrastructure/email-sender.provider';
 import { PRODUCT_EVENT_RECORDER } from '@/modules/product-events/application/ports/product-event-recorder.port';
 import { PrismaProductEventRecorder } from '@/modules/product-events/infrastructure/persistence/prisma-product-event-recorder';
 import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/providers/wedding-pseudonymizer';
@@ -101,7 +100,7 @@ import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/pr
   providers: [
     ...PAYMENT_GATEWAY_PROVIDERS,
     ...PAYMENT_PROCESSING_PROVIDERS,
-    { provide: EMAIL_SENDER, useClass: SmtpEmailSender },
+    emailSenderProvider,
     { provide: EMAIL_OUTBOX, useClass: BullmqEmailOutbox },
     {
       provide: WeddingPseudonymizer,

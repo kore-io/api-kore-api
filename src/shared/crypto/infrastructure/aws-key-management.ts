@@ -5,6 +5,7 @@ import {
   type KMSClientConfig,
 } from '@aws-sdk/client-kms';
 import type { OnModuleDestroy } from '@nestjs/common';
+import { awsErrorType } from '@/shared/aws/aws-error-type';
 import {
   awsKmsKeyRegion,
   LOCAL_ENCRYPTED_KEY_BYTES,
@@ -152,7 +153,7 @@ export class AwsKeyManagement implements KeyManagement, OnModuleDestroy {
     try {
       return await send(AbortSignal.timeout(TOTAL_TIMEOUT_MS));
     } catch (error) {
-      throw new KeyManagementError({ operation, reason: errorType(error) });
+      throw new KeyManagementError({ operation, reason: awsErrorType({ error }) });
     }
   }
 
@@ -170,10 +171,4 @@ export class AwsKeyManagement implements KeyManagement, OnModuleDestroy {
     plaintext.fill(0);
     throw new KeyManagementError({ operation, reason: 'resposta inesperada' });
   }
-}
-
-/** Só o nome da classe do erro (AccessDeniedException, TimeoutError), nunca a mensagem. */
-function errorType(error: unknown): string {
-  const name = error instanceof Error ? error.name : '';
-  return /^[A-Za-z]{1,60}$/.test(name) ? name : 'erro desconhecido';
 }
