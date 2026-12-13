@@ -29,10 +29,8 @@ export class PaymentReconciliationProcessor extends WorkerHost {
   async process(job: Job): Promise<unknown> {
     const now = new Date();
     const daily = job.name === PAYMENT_RECONCILIATION_DAILY_SCHEDULER_ID;
-    const tally = daily
-      ? await this.reconcile.daily({ now })
-      : await this.reconcile.pending({ now });
-    // Os repasses em processamento, na rodada diária (decisão 230, risco 5).
+    // Os repasses em processamento, na rodada diária (decisão 230, risco 5):
+    // antes dos pagos, que podem gastar a cota e parar a rodada (decisão 515).
     if (daily) {
       const payouts = await this.payouts.execute({ now });
       if (payouts.paid || payouts.failed || payouts.pending)
@@ -40,6 +38,14 @@ export class PaymentReconciliationProcessor extends WorkerHost {
           `Repasses em processamento: ${payouts.paid} pagos, ${payouts.failed} falhos, ` +
             `${payouts.pending} sem resposta.`,
         );
+    }
+    const tally = daily
+      ? await this.reconcile.daily({ now })
+      : await this.reconcile.pending({ now });
+    // A cota acabou: nenhuma chamada a mais até a próxima rodada (decisão 515(3)).
+    if (!daily && !tally.stopped) {
+      const { alerts } = await this.reconcile.webhooks();
+      if (alerts) logger.error('A fila de webhooks do gateway está parada.');
     }
     if (tally.changed || tally.alerts || tally.errors)
       logger.log(

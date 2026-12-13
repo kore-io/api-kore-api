@@ -141,6 +141,17 @@ export class PixCodeUnavailableError extends GatewayUnavailableError {
   }
 }
 
+/**
+ * A cota do gateway acabou (429): repetir agora só piora. Quem faz muitas
+ * chamadas para a rodada e continua depois (decisão 515(3)).
+ */
+export class GatewayRateLimitedError extends GatewayUnavailableError {
+  constructor() {
+    super('O gateway de pagamento recusou por excesso de chamadas.');
+    this.name = 'GatewayRateLimitedError';
+  }
+}
+
 export interface PaymentGateway {
   readonly name: 'local' | 'asaas';
 
@@ -184,6 +195,9 @@ export interface PaymentGateway {
   getPixCode(input: {
     gatewayPaymentId: string;
   }): Promise<{ pixCopyPaste: string; expiresAt: Date | null } | null>;
+
+  /** As filas de webhook que o gateway parou por falhas de entrega (RN09). */
+  interruptedWebhooks(): Promise<{ id: string }[]>;
 
   /** As cobranças criadas no período, para a reconciliação diária (RN11). */
   listCharges(input: { from: Date; to: Date }): Promise<GatewayCharge[]>;

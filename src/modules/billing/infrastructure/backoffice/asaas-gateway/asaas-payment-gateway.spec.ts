@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import {
+  GatewayRateLimitedError,
   GatewayUnavailableError,
   PixCodeUnavailableError,
 } from '@/modules/billing/application/ports/payment-gateway.port';
@@ -365,7 +366,7 @@ describe('AsaasPaymentGateway (Publicar e pagar RN14; decisão 511)', () => {
   it.each([
     [401, true],
     [403, true],
-    [429, false],
+    [429, true],
     [500, false],
     [302, false],
   ])('HTTP %s: gateway fora do ar, sem repetir nem registrar o corpo', async (status, isError) => {
@@ -396,5 +397,46 @@ describe('AsaasPaymentGateway (Publicar e pagar RN14; decisão 511)', () => {
     const { asaas, gateway } = build();
     expect(await gateway.testConnection()).toEqual({ ok: true });
     expect(asaas.calls[0].path).toBe('/v3/myAccount/status/');
+  });
+
+  it.each([
+    [429, {}, true],
+    [403, { 'Retry-After': '3600' }, true],
+    [403, {}, false],
+    [503, {}, false],
+  ] as const)(
+    '515(3) - HTTP %s com %j: cota esgotada: %s, sem repetir a chamada',
+    async (status, headers, limited) => {
+      const fetch = jest
+        .fn()
+        .mockImplementation(() => Promise.resolve(new Response('{}', { status, headers })));
+      const { gateway } = build({ fetch });
+      const error: unknown = await gateway
+        .getCharge({ externalReference: 'pay-1' })
+        .catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(GatewayUnavailableError);
+      expect(error instanceof GatewayRateLimitedError).toBe(limited);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('RN09 - só a fila ligada e interrompida conta como parada', async () => {
+    const { asaas, gateway } = build();
+    asaas.webhooks.push(
+      { id: 'ok', enabled: true, interrupted: false },
+      { id: 'parada', enabled: true, interrupted: true },
+      { id: 'desligada', enabled: false, interrupted: true },
+    );
+    expect(await gateway.interruptedWebhooks()).toEqual([{ id: 'parada' }]);
+  });
+
+  it('RN03 - o copia e cola de uma cobrança que já existe, com o prazo em Brasília', async () => {
+    const { asaas, gateway } = build();
+    const { id } = asaas.add();
+    expect(await gateway.getPixCode({ gatewayPaymentId: id })).toEqual({
+      pixCopyPaste: `pix-${id}`,
+      expiresAt: new Date('2030-01-02T02:59:59Z'),
+    });
+    expect(posts(asaas)).toBe(0);
   });
 });

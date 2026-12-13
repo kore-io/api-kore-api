@@ -1,6 +1,7 @@
 import type { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
 import {
   type GatewayCharge,
+  GatewayRateLimitedError,
   GatewayUnavailableError,
   type PaymentGateway,
 } from '@/modules/billing/application/ports/payment-gateway.port';
@@ -9,6 +10,7 @@ import type {
   PaymentReconciliationReader,
   ReconcilingPayment,
 } from '@/modules/billing/application/ports/payment-reconciliation.reader.port';
+import type { ReconciliationProgressState } from '@/modules/billing/application/ports/reconciliation-progress.port';
 import { ReconcilePayments } from './reconcile-payments.use-case';
 import type { SyncPaymentWithGateway } from './sync-payment.use-case';
 
@@ -21,6 +23,10 @@ function pending(id: string, overrides: Partial<ReconcilingPayment> = {}): Recon
     kind: 'publication',
     method: 'pix',
     status: 'pending',
+    shortCode: 4821,
+    amountCents: 33710,
+    gatewayChargedCents: null,
+    pixCopyPaste: `pix-${id}`,
     // Vencido: criado há mais de 24 h, vencimento ontem.
     dueAt: new Date('2026-08-11T18:20:00Z'),
     createdAt: new Date('2026-08-10T18:20:00Z'),
@@ -47,9 +53,11 @@ function charge(id: string, status: GatewayCharge['status']): GatewayCharge {
 function build({
   payments,
   gateway,
+  state = null,
 }: {
   payments: Partial<PaymentReconciliationReader>;
   gateway: Partial<PaymentGateway>;
+  state?: ReconciliationProgressState | null;
 }) {
   const sync = {
     execute: jest
@@ -59,20 +67,28 @@ function build({
       ),
     cancelWithoutCharge: jest.fn().mockResolvedValue('canceled'),
   };
-  const ledger = { openAlert: jest.fn().mockResolvedValue(undefined) };
+  const ledger = {
+    openAlert: jest.fn().mockResolvedValue(undefined),
+    recordPixCode: jest.fn().mockResolvedValue(true),
+  };
+  const progress = {
+    load: jest.fn().mockResolvedValue(state),
+    save: jest.fn().mockResolvedValue(undefined),
+  };
   const transaction = { run: (work: () => Promise<unknown>) => work() };
   const useCase = new ReconcilePayments(
     {
       refundsNeverAttempted: jest.fn().mockResolvedValue([]),
       ...payments,
     } as PaymentReconciliationReader,
-    gateway as PaymentGateway,
+    { name: 'asaas', listCharges: jest.fn().mockResolvedValue([]), ...gateway } as PaymentGateway,
     ledger as unknown as PaymentLedger,
     transaction as unknown as BackofficeTransaction,
     sync as unknown as SyncPaymentWithGateway,
     { enqueue: jest.fn().mockResolvedValue(undefined), enqueueCancel: jest.fn() },
+    progress,
   );
-  return { useCase, sync, ledger };
+  return { useCase, sync, ledger, progress };
 }
 
 describe('ReconcilePayments (Publicar e pagar RN11)', () => {
@@ -223,5 +239,184 @@ describe('ReconcilePayments (Publicar e pagar RN11)', () => {
         data: expect.objectContaining({ reason: 'refund_not_concluded' }),
       }),
     );
+  });
+
+  it('RN03 - a resposta da cobrança se perdeu: o pendente no prazo ganha o copia e cola e o prazo do código', async () => {
+    const lost = pending('p1', {
+      pixCopyPaste: null,
+      dueAt: null,
+      createdAt: new Date('2026-08-11T18:20:00Z'),
+    });
+    const getPixCode = jest
+      .fn()
+      .mockResolvedValueOnce({
+        pixCopyPaste: 'pix-1',
+        expiresAt: new Date('2026-08-12T02:59:59Z'),
+      })
+      .mockResolvedValueOnce({ pixCopyPaste: 'pix-1', expiresAt: null });
+    const { useCase, sync, ledger } = build({
+      payments: { stalePending: jest.fn().mockResolvedValue([lost]) },
+      gateway: { getCharge: jest.fn().mockResolvedValue(charge('p1', 'pending')), getPixCode },
+    });
+    sync.execute.mockResolvedValue('unchanged');
+    expect(await useCase.pending({ now })).toMatchObject({ changed: 1, errors: 0 });
+    expect(ledger.recordPixCode).toHaveBeenLastCalledWith({
+      paymentId: 'p1',
+      gatewayPaymentId: 'gw-p1',
+      pixCopyPaste: 'pix-1',
+      dueAt: new Date('2026-08-12T02:59:59Z'),
+    });
+    await useCase.pending({ now });
+    expect(ledger.recordPixCode).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dueAt: new Date('2026-08-12T18:20:00Z') }),
+    );
+  });
+
+  it.each([
+    [67_420, 1],
+    [33_710, 0],
+    [20_000, 0],
+  ])(
+    'RN09 - o pago de 33710 que o gateway diz ter recebido %s: alertas de valor: %s',
+    async (chargedCents, alerts) => {
+      const { useCase, sync, ledger } = build({
+        payments: {
+          settled: jest
+            .fn()
+            .mockResolvedValue([pending('p1', { status: 'paid', gatewayChargedCents: 33_710 })]),
+        },
+        gateway: {
+          getCharge: jest.fn().mockResolvedValue({ ...charge('p1', 'confirmed'), chargedCents }),
+        },
+      });
+      sync.execute.mockResolvedValue('already_confirmed');
+      expect(await useCase.settled({ now })).toMatchObject({ checked: 1, alerts });
+      expect(ledger.openAlert).toHaveBeenCalledTimes(alerts);
+      if (alerts)
+        expect(ledger.openAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'gateway_amount_mismatch',
+            entityId: 'p1',
+            data: { shortCode: 4821, chargedCents, amountCents: 33_710, applied: true },
+          }),
+        );
+    },
+  );
+
+  it('RN09 - a fila de webhooks parada abre um alerta por fila', async () => {
+    const { useCase, ledger } = build({
+      payments: {},
+      gateway: { interruptedWebhooks: jest.fn().mockResolvedValue([{ id: 'wh-1' }]) },
+    });
+    expect(await useCase.webhooks()).toMatchObject({ alerts: 1, errors: 0 });
+    expect(ledger.openAlert).toHaveBeenCalledWith({
+      type: 'webhook_failure',
+      weddingId: null,
+      entityType: 'gateway_webhook',
+      entityId: 'wh-1',
+      data: { reason: 'webhook_interrupted' },
+    });
+  });
+
+  describe('a cota do gateway (decisão 515(3))', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    /** A leitura de verdade em memória: depois de afterId, até untilId. */
+    const settled = jest.fn(
+      ({ afterId, untilId }: { afterId: string | null; untilId?: string | null }) =>
+        Promise.resolve(
+          ids
+            .filter((id) => (!afterId || id > afterId) && (!untilId || id <= untilId))
+            .map((id) => pending(id, { status: 'paid' })),
+        ),
+    );
+    beforeEach(() => settled.mockClear());
+    /** Atende `quota` consultas e depois recusa. */
+    const limited = (quota: number) => {
+      const checked: string[] = [];
+      const getCharge = jest.fn(({ externalReference }: { externalReference: string }) => {
+        if (checked.length >= quota) return Promise.reject(new GatewayRateLimitedError());
+        checked.push(externalReference);
+        return Promise.resolve(charge(externalReference, 'confirmed'));
+      });
+      return { checked, getCharge };
+    };
+    const run = async (quota: number, state: ReconciliationProgressState | null) => {
+      const { checked, getCharge } = limited(quota);
+      const built = build({ payments: { settled }, gateway: { getCharge }, state });
+      built.sync.execute.mockResolvedValue('already_confirmed');
+      const tally = await built.useCase.daily({ now });
+      return { ...built, checked, getCharge, tally };
+    };
+
+    it('para na hora, grava onde parou sem fechar o dia e alerta', async () => {
+      const { checked, getCharge, progress, ledger, tally } = await run(2, null);
+      expect(checked).toEqual(['a', 'b']);
+      expect(getCharge).toHaveBeenCalledTimes(3);
+      expect(tally).toMatchObject({ stopped: true, alerts: 1 });
+      expect(progress.save).toHaveBeenCalledWith({ completedDay: '2026-08-10', afterId: 'b' });
+      expect(ledger.openAlert).toHaveBeenCalledWith({
+        type: 'webhook_failure',
+        weddingId: null,
+        entityType: 'gateway_reconciliation',
+        entityId: 'asaas',
+        data: { reason: 'reconciliation_incomplete', round: 'daily', checked: 3 },
+      });
+    });
+
+    it('a seguinte continua dali, dá a volta, inclui os dias que faltaram e fecha o dia', async () => {
+      const state = { completedDay: '2026-08-09', afterId: 'b' };
+      const { checked, progress, ledger } = await run(10, state);
+      expect(checked).toEqual(['c', 'd', 'a', 'b']);
+      expect(settled.mock.calls[0][0]).toMatchObject({ monthDays: [10, 11] });
+      expect(progress.save).toHaveBeenCalledWith({ completedDay: '2026-08-11', afterId: null });
+      expect(ledger.openAlert).not.toHaveBeenCalled();
+    });
+
+    it('parada de novo depois da volta: o ponto novo, e o dia continua aberto', async () => {
+      const state = { completedDay: '2026-08-09', afterId: 'b' };
+      const { progress } = await run(3, state);
+      expect(progress.save).toHaveBeenCalledWith({ completedDay: '2026-08-09', afterId: 'a' });
+    });
+
+    it('sem cota já na lista: não consulta pagamento nem perde o ponto', async () => {
+      const state = { completedDay: '2026-08-09', afterId: 'b' };
+      const getCharge = jest.fn();
+      const { useCase, progress } = build({
+        payments: { settled },
+        gateway: {
+          getCharge,
+          listCharges: jest.fn().mockRejectedValue(new GatewayRateLimitedError()),
+        },
+        state,
+      });
+      expect(await useCase.daily({ now })).toMatchObject({ stopped: true });
+      expect(getCharge).not.toHaveBeenCalled();
+      expect(progress.save).toHaveBeenCalledWith(state);
+    });
+
+    it('a lista fora do ar não impede os pagos', async () => {
+      const { checked, getCharge } = limited(10);
+      const { useCase, progress } = build({
+        payments: { settled },
+        gateway: {
+          getCharge,
+          listCharges: jest.fn().mockRejectedValue(new GatewayUnavailableError()),
+        },
+      });
+      expect(await useCase.daily({ now })).toMatchObject({ errors: 1 });
+      expect(checked).toEqual(ids);
+      expect(progress.save).toHaveBeenCalledWith({ completedDay: '2026-08-11', afterId: null });
+    });
+
+    it('a rodada dos pendentes também para e alerta', async () => {
+      const { getCharge } = limited(0);
+      const { useCase, ledger } = build({
+        payments: { stalePending: jest.fn().mockResolvedValue([pending('p1'), pending('p2')]) },
+        gateway: { getCharge },
+      });
+      expect(await useCase.pending({ now })).toMatchObject({ checked: 1, stopped: true });
+      expect(getCharge).toHaveBeenCalledTimes(1);
+      expect(ledger.openAlert).toHaveBeenCalledTimes(1);
+    });
   });
 });

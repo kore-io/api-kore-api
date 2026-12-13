@@ -277,11 +277,12 @@ describe('Pix pelo Asaas (Publicar e pagar RN03, RN09 e RN11; banco e Redis reai
   it('RN03 - o código só entra no Pix pendente, sem código e com o mesmo id do gateway', async () => {
     const { paymentId, charge } = await pending();
     const ledger = worker.get<PaymentLedger>(PAYMENT_LEDGER);
+    const dueAt = new Date('2030-01-02T03:04:05Z');
     const record = (gatewayPaymentId: string) =>
       worker
         .get(BackofficeTransaction)
         .run(() =>
-          ledger.recordPixCode({ paymentId, gatewayPaymentId, pixCopyPaste: 'novo', dueAt: null }),
+          ledger.recordPixCode({ paymentId, gatewayPaymentId, pixCopyPaste: 'novo', dueAt }),
         );
     const set = (data: object) => db.payment.update({ where: { id: paymentId }, data });
 
@@ -291,7 +292,22 @@ describe('Pix pelo Asaas (Publicar e pagar RN03, RN09 e RN11; banco e Redis reai
     await set({ status: 'canceled', canceledAt: new Date() });
     expect(await record(charge.id)).toBe(false);
     await set({ status: 'pending', canceledAt: null });
+    // No cartão não há desconto do Pix (CHECK do banco).
+    const { pixDiscountCents, amountCents } = await db.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+    });
+    await set({
+      method: 'card',
+      pixDiscountCents: 0,
+      amountCents: amountCents + pixDiscountCents,
+    });
+    expect(await record(charge.id)).toBe(false);
+    await set({ method: 'pix', pixDiscountCents, amountCents });
     expect(await record(charge.id)).toBe(true);
+    expect(await db.payment.findUniqueOrThrow({ where: { id: paymentId } })).toMatchObject({
+      pixCopyPaste: 'novo',
+      dueAt,
+    });
   });
 
   it.each(['/v3/customers', '/v3/payments'])(
@@ -333,5 +349,76 @@ describe('Pix pelo Asaas (Publicar e pagar RN03, RN09 e RN11; banco e Redis reai
     expect(await lock.acquire({ reference })).toBeNull();
     await second!.release();
     expect(await redis.exists(key)).toBe(0);
+  });
+
+  it.each([
+    ['só o código se perdeu, com o id já gravado', false],
+    ['a resposta inteira se perdeu, sem o id', true],
+  ])(
+    'RN03 e RN11 - %s: a rodada de 10 minutos completa o pendente',
+    async (_name, lostResponse) => {
+      const { cookie, weddingId } = await scenario();
+      if (lostResponse) asaas.timeoutAfter = 'POST /v3/payments';
+      else asaas.failNext = { path: '/pixQrCode', status: 500 };
+      expect((await pay({ cookie, weddingId })).status).toBe(503);
+      const before = await db.payment.findFirstOrThrow({ where: { weddingId } });
+      expect(before.gatewayPaymentId === null).toBe(lostResponse);
+      expect(before.pixCopyPaste).toBeNull();
+
+      await reconcile({ weddingId, now: new Date(Date.now() + 10 * 60_000) });
+      const charges = asaas.payments.filter((row) => row.externalReference === before.id);
+      expect(charges).toHaveLength(1);
+      const after = await db.payment.findUniqueOrThrow({ where: { id: before.id } });
+      expect(after).toMatchObject({
+        status: 'pending',
+        gatewayPaymentId: charges[0].id,
+        pixCopyPaste: `pix-${charges[0].id}`,
+      });
+      // O prazo é o da criação, não o da rodada.
+      const due = before.dueAt ?? new Date(before.createdAt.getTime() + 24 * 60 * 60_000);
+      expect(after.dueAt).toEqual(due);
+    },
+  );
+
+  it.each([
+    ['estado novo', { status: 'ESTADO_NOVO' }],
+    ['estorno em aberto', { refunds: [{ status: 'PENDING', value: 1 }] }],
+  ])(
+    'RN11 - o pago que o Asaas passa a mostrar com %s: nada muda, e a diária alerta',
+    async (_name, change) => {
+      const { weddingId, paymentId, charge } = await pending();
+      charge.status = 'RECEIVED';
+      await webhook({ event: 'PAYMENT_RECEIVED', payment: charge });
+      Object.assign(charge, change);
+      await worker.get(ReconcilePayments).settled({ now: new Date(), weddingId });
+      const alert = await db.alert.findFirstOrThrow({ where: { entityId: paymentId } });
+      expect(alert).toMatchObject({
+        type: 'webhook_failure',
+        data: { reason: 'state_mismatch', paymentStatus: 'paid', gatewayStatus: 'unknown' },
+      });
+      expect(await state({ weddingId, paymentId })).toEqual({
+        wedding: 'published',
+        payment: 'paid',
+      });
+    },
+  );
+
+  it('RN09 e RN11 - segunda cobrança paga depois de publicar: a diária abre um alerta de valor só', async () => {
+    const { weddingId, paymentId, charge } = await pending();
+    charge.status = 'RECEIVED';
+    await webhook({ event: 'PAYMENT_RECEIVED', payment: charge });
+    const settled = () => worker.get(ReconcilePayments).settled({ now: new Date(), weddingId });
+    expect(await settled()).toMatchObject({ checked: 1, alerts: 0 });
+
+    asaas.add({ externalReference: paymentId, value: charge.value, status: 'RECEIVED' });
+    await settled();
+    await settled();
+    const found = await db.alert.findMany({
+      where: { type: 'gateway_amount_mismatch', entityId: paymentId },
+    });
+    expect(found).toHaveLength(1);
+    const { amountCents } = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    expect(found[0].data).toMatchObject({ chargedCents: amountCents * 2, amountCents });
+    expect((await state({ weddingId, paymentId })).payment).toBe('paid');
   });
 });

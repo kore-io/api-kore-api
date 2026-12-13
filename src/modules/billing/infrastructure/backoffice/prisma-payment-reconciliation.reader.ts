@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import type {
   PaymentReconciliationReader,
@@ -11,11 +12,20 @@ const SELECT = {
   kind: true,
   method: true,
   status: true,
+  shortCode: true,
+  amountCents: true,
+  gatewayChargedCents: true,
+  pixCopyPaste: true,
   dueAt: true,
   createdAt: true,
   refundRequestedAt: true,
   refundFailedAt: true,
 } as const;
+
+/** O prazo da contestação (Pagamentos e arrependimento RN06; decisão 515(1)). */
+const CHECK_DAYS = 180;
+/** No parcelado, o gateway recebe uma parcela a cada 32 dias (decisão 515(1)). */
+const INSTALLMENT_DAYS = 32;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -46,23 +56,40 @@ export class PrismaPaymentReconciliationReader implements PaymentReconciliationR
     });
   }
 
-  settled({
+  async settled({
+    now,
+    monthDays,
     afterId,
+    untilId,
     weddingId,
     limit,
   }: {
+    now: Date;
+    monthDays: number[];
     afterId: string | null;
+    untilId?: string | null;
     weddingId?: string;
     limit: number;
   }): Promise<ReconcilingPayment[]> {
+    // O fim do id v7 é sorteado: os 4 últimos dígitos espalham os dias 1 a 28.
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT p.id FROM payments p
+      WHERE (p.status IN ('refund_requested', 'disputed')
+          OR (p.status = 'paid' AND (
+            p.paid_at IS NULL
+            OR p.paid_at + make_interval(days => ${CHECK_DAYS}::int
+                 + CASE WHEN p.installments > 1
+                        THEN p.installments * ${INSTALLMENT_DAYS}::int ELSE 0 END) >= ${now}
+            OR ('x' || right(p.id::text, 4))::bit(16)::int % 28 + 1 = ANY(${monthDays}::int[]))))
+        ${afterId ? Prisma.sql`AND p.id > ${afterId}::uuid` : Prisma.empty}
+        ${untilId ? Prisma.sql`AND p.id <= ${untilId}::uuid` : Prisma.empty}
+        ${weddingId ? Prisma.sql`AND p.wedding_id = ${weddingId}::uuid` : Prisma.empty}
+      ORDER BY p.id
+      LIMIT ${limit}`;
+    if (rows.length === 0) return [];
     return this.db.payment.findMany({
-      where: {
-        status: { in: ['paid', 'refund_requested', 'disputed'] },
-        ...(afterId ? { id: { gt: afterId } } : {}),
-        ...(weddingId ? { weddingId } : {}),
-      },
+      where: { id: { in: rows.map((row) => row.id) } },
       orderBy: { id: 'asc' },
-      take: limit,
       select: SELECT,
     });
   }

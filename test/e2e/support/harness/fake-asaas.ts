@@ -28,6 +28,7 @@ export class FakeAsaas {
   listingLags = false;
   /** A próxima chamada cujo caminho termina assim responde com esse status. */
   failNext: { method?: string; path: string; status: number; body?: object } | null = null;
+  readonly webhooks: { id: string; enabled: boolean; interrupted: boolean }[] = [];
   /** Removida, a cobrança some da listagem. */
   hidesDeleted = false;
   expirationDate = '2030-01-01 23:59:59';
@@ -93,6 +94,7 @@ export class FakeAsaas {
       this.customers.push(body);
       return { body: { id: `cus_${this.customers.length}` } };
     }
+    if (pathname === '/v3/webhooks') return { body: { hasMore: false, data: this.webhooks } };
     if (pathname === '/v3/myAccount/status/') return { body: { general: 'APPROVED' } };
     if (pathname === '/v3/payments' && method === 'POST') {
       const value = body.value as number;
