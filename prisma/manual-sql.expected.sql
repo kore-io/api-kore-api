@@ -8,9 +8,6 @@ CASE
     ELSE round(((100.0 * ((confirmed + declined))::numeric) / (guests_total)::numeric), 2)
 END;
 
--- CreateIndex
-CREATE INDEX "idx_guests_party_id_joined_party_at" ON "public"."guests"("party_id" ASC, "joined_party_at" ASC, "id" ASC);
-
 -- AddForeignKey
 ALTER TABLE "public"."declared_gifts" ADD CONSTRAINT "declared_gifts_gift_fkey" FOREIGN KEY ("wedding_id", "gift_id") REFERENCES "public"."gifts"("wedding_id", "id") ON DELETE SET NULL ON UPDATE NO ACTION;
 
