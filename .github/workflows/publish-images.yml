@@ -40,3 +40,17 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ github.token }}
         run: scripts/deploy/publish-images.sh "$VERSION"
+      # O comando do PO lê os digests daqui, e não do que alguém lhe passar (decisão 525(4)).
+      # A etiqueta da imagem não prova a origem: qualquer workflow pode publicar com ela.
+      - name: Guardar os digests
+        env:
+          VERSION: ${{ inputs.version }}
+          API_DIGEST: ${{ steps.images.outputs.api_digest }}
+          MIGRATE_DIGEST: ${{ steps.images.outputs.migrate_digest }}
+        run: echo "$VERSION $API_DIGEST $MIGRATE_DIGEST" > "$RUNNER_TEMP/images.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-digests
+          path: ${{ runner.temp }}/images.txt
+          retention-days: 90
+          if-no-files-found: error

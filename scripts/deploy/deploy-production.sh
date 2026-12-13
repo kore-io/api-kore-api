@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Deploy e rollback da produção, só pelo PO (decisões 510 e 525). Pede o código do MFA. O sha
-# e os digests estão no resumo do CI da branch production, no GitHub. Precisa de git, gh (com
-# login), curl, Docker e AWS CLI.
+# está no resumo do CI da branch production, no GitHub; os digests, o comando busca na corrida
+# dele. Precisa de git, gh (com login), curl, unzip, Docker e AWS CLI.
 # Instalar a cópia, uma vez:  scripts/deploy/deploy-production.sh --install
-# Uso, pela cópia:  ~/.local/share/kore-api/deploy <sha completo> <digest da API> <digest da migrate>
+# Uso, pela cópia:  ~/.local/share/kore-api/deploy <sha completo>
 set -euo pipefail
-usage() { sed -n '2,6p' "$0" >&2; exit 2; }
+usage() { sed -n '2,7p' "$0" >&2; exit 2; }
 fail() { echo "$1" >&2; exit 1; }
 
 repository=kore-io/api-kore-api
@@ -41,7 +41,7 @@ if [[ "${1:-}" == --install ]]; then
   exit 0
 fi
 
-[[ $# -eq 3 ]] || usage
+[[ $# -eq 1 ]] || usage
 version="$1"
 [[ "$version" =~ ^[0-9a-f]{40}$ ]] || usage
 [[ "$(readlink -f "$0")" == "$(readlink -f "$home/tool/${tool[0]}")" ]] ||
@@ -67,8 +67,29 @@ fi
 # tag chamada production fariam um resumo falso.
 tips="$(gh api --paginate "repos/$repository/activity?ref=$production&per_page=100" --jq '.[].after')"
 grep -qxF "$version" <<<"$tips" || fail "o commit $version nunca foi a ponta da production"
-# Pega o digest trocado ou de outra versão antes de pedir o MFA. Precisa de Docker.
-GIT_DIR="$home/repo.git" "$here/validate-version.sh" "$@" "$production"
+
+# Os digests só valem se vierem da corrida verde do CI deste commit (decisão 525(4)). O pacote
+# mais novo: pode haver mais de uma corrida, e o "Re-run all jobs" deixa dois na mesma.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+runs="$(gh api "repos/$repository/actions/workflows/ci.yml/runs?head_sha=$version&branch=production&event=push&status=success" \
+  --jq '.workflow_runs[].id')"
+[[ -n "$runs" ]] || fail "o CI da production não está verde para $version"
+artifact='' zip_digest=''
+for run in $runs; do
+  found="$(gh api "repos/$repository/actions/runs/$run/artifacts?name=image-digests" \
+    --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last // empty | "\(.id) \(.digest)"')"
+  [[ -n "$found" ]] || continue
+  read -r artifact zip_digest <<<"$found"
+  break
+done
+[[ -n "$artifact" ]] || fail "o CI de $version não guardou os digests: as imagens de produção estão desligadas, ou já passaram os 90 dias"
+gh api "repos/$repository/actions/artifacts/$artifact/zip" > "$work/digests.zip"
+echo "${zip_digest#sha256:}  $work/digests.zip" | sha256sum --check --status || fail "o arquivo dos digests não confere"
+read -r built api_digest migrate_digest <<<"$(unzip -p "$work/digests.zip" images.txt)"
+[[ "$built" == "$version" ]] || fail "os digests guardados não são de $version"
+# Confere que as imagens existem no registro e são deste commit. Precisa de Docker.
+GIT_DIR="$home/repo.git" "$here/validate-version.sh" "$version" "$api_digest" "$migrate_digest" "$production"
 
 # Tudo o que entra e o que sai em relação ao que está no ar (decisão 525(1)). O cabeçalho vem
 # do Caddy (tool-kore-infra) e aparece também no 503.
@@ -94,11 +115,11 @@ now="$(curl -sS --max-time 10 -o /dev/null -D - https://api.kore.com.br/health 2
 echo "PRODUÇÃO vai para $(code log -1 --format='%h de %cs, %s' "$version" | plain)"
 echo "  https://api.kore.com.br: ${now:-versão desconhecida} -> $version"
 show_changes "$now"
-echo "  API:     $2"
-echo "  migrate: $3"
+echo "  API:     $api_digest"
+echo "  migrate: $migrate_digest"
 read -rp "Digite production para continuar: " answer
 [[ "$answer" == production ]] || fail "nada foi feito"
 # O perfil está no README do tool-kore-infra. A credencial vale uma hora, só neste script.
 credentials="$(aws configure export-credentials --profile "${KORE_DEPLOY_PROFILE:-kore-deploy}" --format env)"
 eval "$credentials"
-exec "$here/send-deploy.sh" production "$@"
+"$here/send-deploy.sh" production "$version" "$api_digest" "$migrate_digest"

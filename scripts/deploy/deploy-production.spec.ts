@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   cpSync,
@@ -11,7 +12,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const DIGEST = `sha256:${'a'.repeat(64)}`;
+const API = `sha256:${'a'.repeat(64)}`;
+const MIGRATE = `sha256:${'b'.repeat(64)}`;
 
 /** O comando do PO (decisões 510 e 525), com o GitHub, o Docker, a AWS e a rede simulados. */
 describe('deploy-production.sh', () => {
@@ -48,7 +50,17 @@ describe('deploy-production.sh', () => {
     const tips = join(base, 'tips');
     write('tips', `${sha}\n${existsSync(tips) ? readFileSync(tips, 'utf8') : ''}`);
     write('revision', sha);
+    keepDigests(`${sha} ${API} ${MIGRATE}`);
     return sha;
+  };
+  /** O artefato que a corrida do CI guarda. */
+  const keepDigests = (content: string) => {
+    write('images.txt', `${content}\n`);
+    const zip =
+      'import sys,zipfile; zipfile.ZipFile(sys.argv[1], "w").write(sys.argv[2], "images.txt")';
+    execFileSync('python3', ['-c', zip, join(base, 'digests.zip'), join(base, 'images.txt')]);
+    const bytes = readFileSync(join(base, 'digests.zip'));
+    write('zip-digest', createHash('sha256').update(bytes).digest('hex'));
   };
   const run = (command: string, args: string[], input: string) => {
     const result = spawnSync(command, args, {
@@ -65,7 +77,7 @@ describe('deploy-production.sh', () => {
     return { status: result.status, output: result.stdout + result.stderr, sent };
   };
   const deploy = (sha: string, input = 'production\n') =>
-    run(join(base, '.local/share/kore-api/deploy'), [sha, DIGEST, DIGEST], input);
+    run(join(base, '.local/share/kore-api/deploy'), [sha], input);
 
   beforeEach(() => {
     base = mkdtempSync(join(tmpdir(), 'kore-deploy-'));
@@ -76,7 +88,16 @@ describe('deploy-production.sh', () => {
     execFileSync('git', ['init', '-q', '--bare', '-b', 'production', join(base, 'origin.git')]);
     version = release({ message: 'versão' });
     write('live', version);
-    tool('gh', `case "$*" in *'/activity?ref=refs/heads/production&'*) cat ${base}/tips ;; esac`);
+    write('run', '78\n77');
+    tool(
+      'gh',
+      `case "$*" in
+        *'/activity?ref=refs/heads/production&'*) cat ${base}/tips ;;
+        *'workflows/ci.yml/runs?head_sha='*'&branch=production&event=push&status=success'*) cat ${base}/run ;;
+        *'/runs/77/artifacts?name=image-digests'*) echo "5 sha256:$(cat ${base}/zip-digest)" ;;
+        */artifacts/5/zip*) cat ${base}/digests.zip ;;
+      esac`,
+    );
     tool('docker', `[[ "$1" == pull ]] || cat ${base}/revision`);
     tool('curl', `printf 'HTTP/2 503\\r\\nX-Kore-Version: %s\\r\\n' "$(cat ${base}/live)"`);
     tool(
@@ -96,7 +117,7 @@ describe('deploy-production.sh', () => {
     const { status, sent } = deploy(next);
     expect(status).toBe(0);
     expect(sent).toContain('sessao ssm send-command --document-name kore-production-deploy');
-    expect(sent).toContain(`version=${next},apiDigest=${DIGEST}`);
+    expect(sent).toContain(`version=${next},apiDigest=${API},migrateDigest=${MIGRATE}`);
   });
 
   it('recusa commit que nunca foi a ponta, mesmo com uma tag chamada production', () => {
@@ -108,9 +129,35 @@ describe('deploy-production.sh', () => {
     expect({ status, sent }).toEqual({ status: 1, sent: '' });
   });
 
-  it('recusa digest de outro commit', () => {
-    write('revision', 'b'.repeat(40));
-    expect(deploy(version)).toMatchObject({ status: 1, sent: '' });
+  it('decisão 525(4): imagem com a etiqueta certa, mas de fora da corrida do CI, não entra', () => {
+    // No registro, qualquer digest responde com a etiqueta deste commit.
+    const outside = `sha256:${'c'.repeat(64)}`;
+    const command = join(base, '.local/share/kore-api/deploy');
+    expect(run(command, [version, outside, outside], 'production\n')).toMatchObject({
+      status: 2,
+      sent: '',
+    });
+    const { status, sent } = deploy(version);
+    expect(status).toBe(0);
+    expect(sent).toContain(`apiDigest=${API},migrateDigest=${MIGRATE}`);
+    expect(sent).not.toContain(outside);
+  });
+
+  it.each([
+    ['CI que não está verde', () => write('run', ''), 'não está verde'],
+    ['corrida sem os digests', () => write('run', '78'), 'não guardou os digests'],
+    ['arquivo trocado', () => write('zip-digest', '0'.repeat(64)), 'não confere'],
+    [
+      'digests de outro commit',
+      () => keepDigests(`${'d'.repeat(40)} ${API} ${MIGRATE}`),
+      'não são de',
+    ],
+    ['imagem de outro commit', () => write('revision', 'b'.repeat(40)), 'commit'],
+  ])('recusa %s', (_, change, message) => {
+    change();
+    const { status, output, sent } = deploy(version);
+    expect(output).toContain(message);
+    expect({ status, sent }).toEqual({ status: 1, sent: '' });
   });
 
   it('decisão 525(1): lista todos os commits e destaca o que mexe na publicação', () => {
@@ -126,6 +173,7 @@ describe('deploy-production.sh', () => {
   it('decisão 525(1): destaca a volta de versão e a versão desconhecida', () => {
     write('live', release({ message: 'a que sai' }));
     write('revision', version);
+    keepDigests(`${version} ${API} ${MIGRATE}`);
     expect(deploy(version, 'não\n').output).toMatch(/VOLTA DE VERSÃO[^]*- .* t: a que sai/);
     write('live', '');
     expect(deploy(version, 'não\n').output).toContain('não sei que versão está no ar');
@@ -145,7 +193,7 @@ describe('deploy-production.sh', () => {
   });
 
   it('decisão 525(2): de dentro do repositório, só instala', () => {
-    const { status, output } = run(join(repo, script), [version, DIGEST, DIGEST], 'production\n');
+    const { status, output } = run(join(repo, script), [version], 'production\n');
     expect(output).toContain('rode a cópia instalada');
     expect(status).toBe(1);
   });
