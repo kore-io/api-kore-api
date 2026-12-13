@@ -331,7 +331,9 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
       },
     });
     const stored = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
-    const commission = await db.commission.findUniqueOrThrow({ where: { paymentId } });
+    const commission = await db.commission.findUniqueOrThrow({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+    });
 
     const detail = (await get(admin.cookie, `/payments/${paymentId}`).expect(200)).body;
     expect(detail).toMatchObject({

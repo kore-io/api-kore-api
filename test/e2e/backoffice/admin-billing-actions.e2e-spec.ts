@@ -198,7 +198,13 @@ describe('Backoffice: ações da Cobrança (decisão 420; banco real)', () => {
       refundedAt: expect.any(Date),
     });
     expect(
-      (await db.commission.findUniqueOrThrow({ where: { paymentId: failed.paymentId } })).status,
+      (
+        await db.commission.findUniqueOrThrow({
+          where: {
+            paymentId_installmentNumber: { paymentId: failed.paymentId, installmentNumber: 1 },
+          },
+        })
+      ).status,
     ).toBe('reversed');
     expect(
       (

@@ -153,7 +153,8 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
         refundedOutsideGateway: true,
         disputedAt: true,
         disputeDeadline: true,
-        commission: {
+        commissions: {
+          orderBy: { installmentNumber: 'asc' },
           select: {
             amountCents: true,
             ratePercent: true,
@@ -199,7 +200,8 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
             )?.data as { reason?: string } | null
           )?.reason ?? null)
         : null;
-    const referrer = payment.commission?.referrer ?? payment.wedding.referrer;
+    const [commission] = payment.commissions;
+    const referrer = commission?.referrer ?? payment.wedding.referrer;
     return {
       ...toRow(payment),
       periodStart: day(payment.periodStart) ?? '',
@@ -219,11 +221,11 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       referrer: referrer
         ? { id: referrer.id, name: referrerName(referrer), accountDeleted: isDeleted(referrer) }
         : null,
-      commission: payment.commission
+      commission: commission
         ? {
-            amountCents: payment.commission.amountCents,
-            ratePercent: payment.commission.ratePercent,
-            status: payment.commission.status,
+            amountCents: commission.amountCents,
+            ratePercent: commission.ratePercent,
+            status: commission.status,
           }
         : null,
       refund: {
@@ -274,7 +276,8 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
             previousEndDate: true,
             refundRequestedAt: true,
             disputeDeadline: true,
-            commission: {
+            commissions: {
+              orderBy: { installmentNumber: 'asc' },
               select: {
                 referrerId: true,
                 amountCents: true,
@@ -325,21 +328,17 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
         refundRequestedAt: payment.refundRequestedAt,
         disputeDeadline: day(payment.disputeDeadline),
       })),
-      commissions: wedding.payments.flatMap(({ id, commission }) =>
-        commission
-          ? [
-              {
-                paymentId: id,
-                referrerId: commission.referrerId,
-                referrerName: referrerName(commission.referrer),
-                referrerNameAccountDeleted: isDeleted(commission.referrer),
-                amountCents: commission.amountCents,
-                status: commission.status,
-                payoutStatus: commission.payout?.status ?? null,
-                adjusted: commission.adjustments.length > 0,
-              },
-            ]
-          : [],
+      commissions: wedding.payments.flatMap(({ id, commissions }) =>
+        commissions.map((commission) => ({
+          paymentId: id,
+          referrerId: commission.referrerId,
+          referrerName: referrerName(commission.referrer),
+          referrerNameAccountDeleted: isDeleted(commission.referrer),
+          amountCents: commission.amountCents,
+          status: commission.status,
+          payoutStatus: commission.payout?.status ?? null,
+          adjusted: commission.adjustments.length > 0,
+        })),
       ),
       mismatches: alerts.flatMap(({ entityId, status, data }) => {
         const received = (data as { chargedCents?: unknown } | null)?.chargedCents;
@@ -428,7 +427,8 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
           ...ROW_SELECT,
-          commission: {
+          commissions: {
+            orderBy: { installmentNumber: 'asc' },
             select: {
               amountCents: true,
               status: true,
@@ -462,17 +462,20 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
         eventDate: day(wedding.eventDate),
         timezone: wedding.timezone,
       },
-      payments: payments.map((payment) => ({
-        ...toRow(payment),
-        commission: payment.commission
-          ? {
-              amountCents: payment.commission.amountCents,
-              status: payment.commission.status,
-              referrerName: referrerName(payment.commission.referrer),
-              referrerNameAccountDeleted: isDeleted(payment.commission.referrer),
-            }
-          : null,
-      })),
+      payments: payments.map((payment) => {
+        const [commission] = payment.commissions;
+        return {
+          ...toRow(payment),
+          commission: commission
+            ? {
+                amountCents: commission.amountCents,
+                status: commission.status,
+                referrerName: referrerName(commission.referrer),
+                referrerNameAccountDeleted: isDeleted(commission.referrer),
+              }
+            : null,
+        };
+      }),
       courtesies: courtesies.map((courtesy) => ({
         id: courtesy.id,
         months: courtesy.months,

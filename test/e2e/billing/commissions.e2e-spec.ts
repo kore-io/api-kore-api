@@ -94,7 +94,10 @@ describe('Comissões do indicador (Comissões RN01 a RN06; banco real)', () => {
     return { ana, weddingId, paymentId, referrerId };
   }
 
-  const commissionOf = (paymentId: string) => db.commission.findUnique({ where: { paymentId } });
+  const commissionOf = (paymentId: string) =>
+    db.commission.findUnique({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+    });
   /** As ações do log da comissão, na ordem (Mudanças no modelo de dados; decisão 275). */
   const logActionsOf = async (paymentId: string) => {
     const commission = await commissionOf(paymentId);
@@ -265,7 +268,7 @@ describe('Comissões do indicador (Comissões RN01 a RN06; banco real)', () => {
   it('RN06 - a contestação ganha depois da data de liberação devolve a comissão a disponível', async () => {
     const { paymentId } = await published();
     await db.commission.update({
-      where: { paymentId },
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
       data: { availableAt: new Date(Date.now() - 2 * DAY) },
     });
     await dispute(paymentId, 'dispute');

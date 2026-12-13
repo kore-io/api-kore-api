@@ -195,13 +195,19 @@ describe('Dados para receber: CPF ou CNPJ e chave Pix (Repasse RN02 e RN03; banc
       endDate: addMonths({ day: eventDate, months: 3 }),
       payerTaxId: cpf,
     });
-    expect(await db.commission.findUniqueOrThrow({ where: { paymentId } })).toMatchObject({
+    expect(
+      await db.commission.findUniqueOrThrow({
+        where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+      }),
+    ).toMatchObject({
       status: 'pending',
     });
 
     await setTaxId(person.cookie, { taxIdType: 'cpf', taxId: cpf }).expect(200);
 
-    const commission = await db.commission.findUniqueOrThrow({ where: { paymentId } });
+    const commission = await db.commission.findUniqueOrThrow({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+    });
     expect(commission).toMatchObject({ status: 'blocked', blockReason: 'self_referral' });
     // Comissões, log: a checagem do CPF grava o commission.blocked (sonda do DoD).
     const lines = await db.applicationLog.findMany({

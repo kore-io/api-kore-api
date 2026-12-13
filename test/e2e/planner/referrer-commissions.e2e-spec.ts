@@ -77,7 +77,9 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
     const juliana = await planner();
     const { ana, weddingId, referrerId } = await referred(juliana);
     const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-    const commission = await db.commission.findUniqueOrThrow({ where: { paymentId } });
+    const commission = await db.commission.findUniqueOrThrow({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+    });
 
     const before = await http()
       .get('/v1/me/referrer/commissions')
@@ -180,11 +182,11 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
     const soon = new Date('2099-09-10T02:30:00Z');
     const later = new Date('2099-10-20T15:00:00Z');
     await db.commission.update({
-      where: { paymentId: secondPayment },
+      where: { paymentId_installmentNumber: { paymentId: secondPayment, installmentNumber: 1 } },
       data: { availableAt: soon },
     });
     await db.commission.update({
-      where: { paymentId: firstPayment },
+      where: { paymentId_installmentNumber: { paymentId: firstPayment, installmentNumber: 1 } },
       data: { availableAt: later },
     });
     const read = async () => {
@@ -206,7 +208,7 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
 
     // A pending bloqueada não libera: não conta.
     await db.commission.update({
-      where: { paymentId: firstPayment },
+      where: { paymentId_installmentNumber: { paymentId: firstPayment, installmentNumber: 1 } },
       data: { status: 'blocked', blockReason: 'admin' },
     });
     expect(await read()).toBeNull();
@@ -334,7 +336,9 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
       endDate,
     });
     const unpaid = await referred(juliana);
-    const commission = await db.commission.findUniqueOrThrow({ where: { paymentId } });
+    const commission = await db.commission.findUniqueOrThrow({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+    });
 
     const link = await http()
       .get('/v1/me/referrer/weddings')
@@ -421,7 +425,11 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
         weddingId: wedding.weddingId,
         endDate,
       });
-      return (await db.commission.findUniqueOrThrow({ where: { paymentId } })).id;
+      return (
+        await db.commission.findUniqueOrThrow({
+          where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+        })
+      ).id;
     };
     const [refunded, disputed, open] = [await published(), await published(), await published()];
     const hold = async (commissionId: string, payment: Prisma.PaymentUpdateInput) => {
@@ -459,7 +467,7 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
       const { ana, weddingId } = await referred(juliana);
       const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
       const commission = await db.commission.update({
-        where: { paymentId },
+        where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
         data: { status: 'held' },
       });
       await db.payment.update({
@@ -494,7 +502,7 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
     const { ana, weddingId, referrerId } = await referred(juliana);
     const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
     const commission = await db.commission.update({
-      where: { paymentId },
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
       data: { status: 'blocked', blockReason: 'admin' },
     });
     const adjustment = await db.commissionAdjustment.create({
@@ -591,7 +599,7 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
       const { ana, weddingId, referrerId } = await referred(juliana);
       const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
       const commission = await db.commission.update({
-        where: { paymentId },
+        where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
         data: { status: 'available', availableAt: new Date(Date.now() - 60_000) },
       });
       await db.commissionAdjustment.create({
@@ -609,7 +617,10 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
         write: async () => {
           const { id: payoutId } = await payout('requested');
           await db.$transaction([
-            db.commission.update({ where: { paymentId }, data: { payoutId } }),
+            db.commission.update({
+              where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+              data: { payoutId },
+            }),
             db.commissionAdjustment.updateMany({ where: { referrerId }, data: { payoutId } }),
           ]);
         },
@@ -653,7 +664,7 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
     const openPayout = await payout('requested');
     // A comissão da publicação foi paga num repasse.
     const paid = await db.commission.update({
-      where: { paymentId },
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
       data: { status: 'paid', paidAt: new Date(), payoutId: paidPayout.id },
     });
     await db.commissionAdjustment.createMany({
@@ -712,7 +723,9 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
     const juliana = await planner();
     const { ana, weddingId, referrerId } = await referred(juliana);
     const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-    const commission = await db.commission.findUniqueOrThrow({ where: { paymentId } });
+    const commission = await db.commission.findUniqueOrThrow({
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+    });
     const refund = await db.commissionAdjustment.create({
       data: {
         id: uuidV7(),
@@ -777,7 +790,7 @@ describe('Comissões: a leitura da indicadora (Comissões RN07, RN08 e RN10; ban
     const paidPayout = await payout('paid');
     const openPayout = await payout('requested');
     const paid = await db.commission.update({
-      where: { paymentId },
+      where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
       data: { status: 'paid', paidAt: new Date(), payoutId: paidPayout.id },
     });
     const refund = { referrerId, commissionId: paid.id, reason: 'refund' as const };

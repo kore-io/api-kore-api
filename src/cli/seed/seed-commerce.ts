@@ -189,9 +189,9 @@ async function clearCommerce({
         ),
       },
     },
-    select: { id: true, commission: { select: { id: true } } },
+    select: { id: true, commissions: { select: { id: true } } },
   });
-  const commissionIds = payments.flatMap(({ commission }) => (commission ? [commission.id] : []));
+  const commissionIds = payments.flatMap(({ commissions }) => commissions.map(({ id }) => id));
   const adjustments = await tx.commissionAdjustment.findMany({
     where: { OR: [{ referrerId: { in: owners } }, { commissionId: { in: commissionIds } }] },
     select: { id: true },
@@ -303,9 +303,9 @@ async function upsertPayment({
 }): Promise<string | null> {
   const existing = await tx.payment.findFirst({
     where: { weddingId, idempotencyKey: sample.idempotencyKey },
-    select: { id: true, commission: { select: { id: true } } },
+    select: { id: true, commissions: { select: { id: true } } },
   });
-  if (existing) return existing.commission?.id ?? null;
+  if (existing) return existing.commissions[0]?.id ?? null;
 
   // A data de saída do ar do casamento é o fim do período pago, e os meses saem dela,
   // como na cotação (Publicar e pagar; Preço e cotação RN01).
@@ -403,6 +403,7 @@ async function upsertPayment({
       status,
       blockReason: blockedByWedding ? 'wedding_blocked' : commission.blockReason,
       availableAt,
+      receivedAt: paidAt,
     },
     select: { id: true },
   });
