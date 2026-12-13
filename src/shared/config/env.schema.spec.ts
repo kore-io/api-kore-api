@@ -54,6 +54,7 @@ describe('validateEnv', () => {
       TRUST_PROXY_HOPS: 0,
       PORT: 3000,
       SMTP_PORT: 1025,
+      EMAIL_REPLY_TO: 'suporte@kore.com.br',
       OTEL_EXPORTER: 'none',
       LOG_LEVEL: 'info',
       TERMS_VERSION: '2026-09',
@@ -121,6 +122,118 @@ describe('validateEnv', () => {
     expect(() =>
       validateEnv({ config: { ...validConfig, KMS_LOCAL_MASTER_KEY: undefined } }),
     ).toThrow(/KMS_LOCAL_MASTER_KEY: obrigatória/);
+  });
+
+  describe('EMAIL_PROVIDER (ADR-35)', () => {
+    const sesConfig = {
+      ...validConfig,
+      EMAIL_PROVIDER: 'ses',
+      SMTP_HOST: undefined,
+      SMTP_PORT: undefined,
+      SES_REGION: 'sa-east-1',
+      SES_CONFIGURATION_SET: 'kore-teste',
+      SES_FEEDBACK_QUEUE_URL: 'https://sqs.sa-east-1.amazonaws.com/111122223333/kore-teste',
+      AWS_ACCESS_KEY_ID: 'AKIAEXEMPLO',
+      AWS_SECRET_ACCESS_KEY: 'segredo-de-teste',
+    };
+
+    it('com ses, dispensa o SMTP, e a resposta vai ao suporte', () => {
+      expect(validateEnv({ config: sesConfig })).toMatchObject({
+        EMAIL_PROVIDER: 'ses',
+        EMAIL_REPLY_TO: 'suporte@kore.com.br',
+      });
+    });
+
+    it.each(['homolog', 'production'])('com APP_ENV %s, recusa o SMTP e aceita o SES', (appEnv) => {
+      expect(() => validateEnv({ config: { ...validConfig, APP_ENV: appEnv } })).toThrow(
+        /EMAIL_PROVIDER: o SMTP só é aceito/,
+      );
+      expect(() => validateEnv({ config: { ...sesConfig, APP_ENV: appEnv } })).toThrow(
+        expect.objectContaining({
+          message: expect.not.stringMatching(/EMAIL_|SMTP_|SES_|AWS_/) as string,
+        }),
+      );
+    });
+
+    it('recusa uma fila fora do SQS', () => {
+      const config = { ...sesConfig, SES_FEEDBACK_QUEUE_URL: 'https://fila.example/1/kore' };
+      expect(() => validateEnv({ config })).toThrow(/SES_FEEDBACK_QUEUE_URL: precisa ser a URL/);
+    });
+
+    it.each([
+      'SES_REGION',
+      'SES_CONFIGURATION_SET',
+      'SES_FEEDBACK_QUEUE_URL',
+      'AWS_ACCESS_KEY_ID',
+      'AWS_SECRET_ACCESS_KEY',
+    ])('com ses e sem %s, recusa e diz qual falta', (key) => {
+      expect(() => validateEnv({ config: { ...sesConfig, [key]: undefined } })).toThrow(
+        `${key}: obrigatória com EMAIL_PROVIDER=ses`,
+      );
+    });
+
+    it.each(['SMTP_HOST', 'SMTP_PORT'])('com smtp e sem %s, recusa', (key) => {
+      expect(() => validateEnv({ config: { ...validConfig, [key]: undefined } })).toThrow(
+        `${key}: obrigatória com EMAIL_PROVIDER=smtp`,
+      );
+    });
+  });
+
+  describe('KMS_PROVIDER=aws (ADR-32)', () => {
+    const awsConfig = {
+      ...validConfig,
+      KMS_PROVIDER: 'aws',
+      KMS_LOCAL_MASTER_KEY: undefined,
+      KMS_KEY_ARN: 'arn:aws:kms:sa-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab',
+      AWS_ACCESS_KEY_ID: 'AKIAEXEMPLO',
+      AWS_SECRET_ACCESS_KEY: 'segredo-de-teste',
+      // O tamanho de uma chave cifrada pelo AWS KMS; a da chave local tem 60 bytes.
+      TAX_ID_HASH_KEY_ENCRYPTED: randomBytes(184).toString('base64'),
+    };
+
+    it('com tudo preenchido, valida', () => {
+      expect(validateEnv({ config: awsConfig }).KMS_PROVIDER).toBe('aws');
+    });
+
+    it.each(['homolog', 'production'])('com APP_ENV %s, o KMS não é recusado', (appEnv) => {
+      expect(() => validateEnv({ config: { ...awsConfig, APP_ENV: appEnv } })).toThrow(
+        expect.objectContaining({ message: expect.not.stringContaining('KMS_') as string }),
+      );
+    });
+
+    it.each(['KMS_KEY_ARN', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'])(
+      'sem %s, recusa e diz qual falta',
+      (key) => {
+        expect(() => validateEnv({ config: { ...awsConfig, [key]: undefined } })).toThrow(
+          `${key}: obrigatória com KMS_PROVIDER=aws`,
+        );
+      },
+    );
+
+    it.each([
+      'alias/kore',
+      '1234abcd-12ab-34cd-56ef-1234567890ab',
+      'arn:aws:kms:sa-east-1:111122223333:alias/kore',
+    ])('recusa %s no lugar do ARN da chave', (arn) => {
+      expect(() => validateEnv({ config: { ...awsConfig, KMS_KEY_ARN: arn } })).toThrow(
+        /KMS_KEY_ARN: precisa ser o ARN completo/,
+      );
+    });
+
+    it('recusa a chave local junto: ela não é reserva do KMS', () => {
+      const config = { ...awsConfig, KMS_LOCAL_MASTER_KEY: validConfig.KMS_LOCAL_MASTER_KEY };
+      expect(() => validateEnv({ config })).toThrow(/KMS_LOCAL_MASTER_KEY: não pode existir/);
+    });
+
+    it('recusa a chave do HMAC cifrada pela chave local', () => {
+      const config = {
+        ...awsConfig,
+        TAX_ID_HASH_KEY_ENCRYPTED: validConfig.TAX_ID_HASH_KEY_ENCRYPTED,
+      };
+      expect(() => validateEnv({ config })).toThrow(
+        /TAX_ID_HASH_KEY_ENCRYPTED: não foi cifrada pelo AWS KMS/,
+      );
+    });
   });
 
   it('dada uma origem com caminho, quando valida, então recusa', () => {

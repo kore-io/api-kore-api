@@ -1206,7 +1206,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       });
 
       expect(await counts()).toEqual(before);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Sem KMS neste ambiente'));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('O seed só cifra com o KMS local'));
     } finally {
       warn.mockRestore();
     }

@@ -3,19 +3,23 @@ import { FieldCipher, FieldCipherContext } from '@/shared/crypto/application/fie
 import {
   KEY_MANAGEMENT,
   type KeyManagement,
+  type KeyManagementProvider,
 } from '@/shared/crypto/application/key-management.port';
 import { aesGcmDecrypt, aesGcmEncrypt } from './aes-gcm';
 import { DataKeyCache } from './data-key-cache';
 
-const FORMAT_VERSION = 'v1';
+// A versão diz quem cifrou a chave de dados: um provedor nunca tenta abrir o
+// envelope do outro.
+const FORMAT_VERSION: Record<KeyManagementProvider, string> = { local: 'v1', aws: 'v1-aws' };
 const DATA_KEY_CACHE_TTL_MS = 5 * 60 * 1000;
 const DATA_KEY_CACHE_MAX_ENTRIES = 1_000;
 
 /**
  * Criptografia de envelope (ADR da chave Pix e do CPF-CNPJ): cada valor é
  * cifrado com uma chave de dados nova; a chave de dados vai junto, cifrada pela
- * chave mestra. Formato: v1.<chave de dados cifrada>.<iv|tag|texto cifrado>,
- * em base64url. O contexto (tabela, coluna, casamento) é o AAD do GCM.
+ * chave mestra. Formato: <versão>.<chave de dados cifrada>.<iv|tag|texto cifrado>,
+ * em base64url. A versão e o contexto (tabela, coluna, casamento) são o AAD
+ * do GCM.
  */
 @Injectable()
 export class EnvelopeFieldCipher implements FieldCipher {
@@ -24,7 +28,11 @@ export class EnvelopeFieldCipher implements FieldCipher {
     maxEntries: DATA_KEY_CACHE_MAX_ENTRIES,
   });
 
-  constructor(@Inject(KEY_MANAGEMENT) private readonly kms: KeyManagement) {}
+  private readonly version: string;
+
+  constructor(@Inject(KEY_MANAGEMENT) private readonly kms: KeyManagement) {
+    this.version = FORMAT_VERSION[kms.provider];
+  }
 
   async encrypt({
     plaintext,
@@ -33,15 +41,15 @@ export class EnvelopeFieldCipher implements FieldCipher {
     plaintext: string;
     context: FieldCipherContext;
   }): Promise<string> {
-    const dataKey = await this.kms.generateDataKey();
+    const dataKey = await this.kms.generateDataKey({ purpose: purposeOf({ context }) });
     const payload = aesGcmEncrypt({
       key: dataKey.plaintext,
       plaintext: Buffer.from(plaintext),
-      aad: toAad({ context }),
+      aad: toAad({ version: this.version, context }),
     });
     dataKey.plaintext.fill(0);
     return [
-      FORMAT_VERSION,
+      this.version,
       dataKey.encrypted.toString('base64url'),
       payload.toString('base64url'),
     ].join('.');
@@ -55,15 +63,18 @@ export class EnvelopeFieldCipher implements FieldCipher {
     context: FieldCipherContext;
   }): Promise<string> {
     const [version, encryptedKey, payload, ...rest] = ciphertext.split('.');
-    if (version !== FORMAT_VERSION || !encryptedKey || !payload || rest.length > 0) {
+    if (version !== this.version && Object.values(FORMAT_VERSION).includes(version)) {
+      throw new Error('Envelope cifrado por outro provedor de chaves (KMS_PROVIDER).');
+    }
+    if (version !== this.version || !encryptedKey || !payload || rest.length > 0) {
       throw new Error('Envelope em formato desconhecido.');
     }
-    const key = await this.dataKey({ encryptedKey });
+    const key = await this.dataKey({ encryptedKey, context });
     try {
       return aesGcmDecrypt({
         key,
         payload: Buffer.from(payload, 'base64url'),
-        aad: toAad({ context }),
+        aad: toAad({ version, context }),
       }).toString();
     } finally {
       // A chave aberta deste decrypt é uma cópia: zera ao terminar.
@@ -71,27 +82,33 @@ export class EnvelopeFieldCipher implements FieldCipher {
     }
   }
 
-  private async dataKey({ encryptedKey }: { encryptedKey: string }): Promise<Buffer> {
+  private async dataKey({
+    encryptedKey,
+    context,
+  }: {
+    encryptedKey: string;
+    context: FieldCipherContext;
+  }): Promise<Buffer> {
     const cached = this.dataKeys.get({ id: encryptedKey });
     if (cached) return cached;
 
     const key = await this.kms.decryptDataKey({
       encrypted: Buffer.from(encryptedKey, 'base64url'),
+      purpose: purposeOf({ context }),
     });
     this.dataKeys.set({ id: encryptedKey, key });
     return key;
   }
 }
 
+/** Sem o casamento: o uso da chave aparece no CloudTrail; o casamento fica só no AAD. */
+function purposeOf({ context }: { context: FieldCipherContext }): string {
+  return `${context.table}.${context.column}`;
+}
+
 // Serialização sem ambiguidade (lista JSON), com prefixo de versão do formato.
-function toAad({ context }: { context: FieldCipherContext }): Buffer {
+function toAad({ version, context }: { version: string; context: FieldCipherContext }): Buffer {
   return Buffer.from(
-    JSON.stringify([
-      'kore',
-      FORMAT_VERSION,
-      context.table,
-      context.column,
-      context.weddingId ?? null,
-    ]),
+    JSON.stringify(['kore', version, context.table, context.column, context.weddingId ?? null]),
   );
 }

@@ -49,7 +49,7 @@ export class PrismaCommissionEmailStore implements CommissionEmailStore {
         const [user, preference, newest] = await Promise.all([
           tx.user.findUniqueOrThrow({
             where: { id: userId },
-            select: { email: true, name: true, status: true },
+            select: { email: true, name: true, status: true, emailIssue: true },
           }),
           tx.notificationPreference.findFirst({
             where: { userId, weddingId: null, type: 'commission' },
@@ -67,6 +67,9 @@ export class PrismaCommissionEmailStore implements CommissionEmailStore {
         ]);
         // A conta excluída não recebe e-mail, nem esperando a lápide (Conta RN10).
         if (user.status === 'deleted') return;
+        // O e-mail devolveu ou reclamou (decisão 509(4)): o cursor não anda, e o envio
+        // retoma quando a marca sai.
+        if (user.emailIssue) return;
         const cursor = await work({
           email: activeEmail(user),
           firstName: user.name?.trim().split(/\s+/)[0] || null,

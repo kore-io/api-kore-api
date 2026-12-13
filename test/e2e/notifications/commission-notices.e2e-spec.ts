@@ -159,6 +159,20 @@ describe('Comissão disponível: central, push e e-mail (Comissões RN09; decis�
     expect(await inbox({ to: off.address })).toHaveLength(0);
   });
 
+  it('decisão 509(4) - com o e-mail marcado, a comissão espera; sem a marca, sai', async () => {
+    const juliana = await released();
+    const emails = worker.get(CommissionEmails);
+    const mark = (data: { emailIssue: 'bounce' | null; emailIssueAt: Date | null }) =>
+      db.user.update({ where: { id: juliana.userId }, data });
+
+    await mark({ emailIssue: 'bounce', emailIssueAt: new Date() });
+    expect(await emails.send({ userId: juliana.userId, mode: 'daily' })).toBe(false);
+
+    await mark({ emailIssue: null, emailIssueAt: null });
+    expect(await emails.send({ userId: juliana.userId, mode: 'daily' })).toBe(true);
+    expect(await waitForInbox({ to: juliana.address })).toHaveLength(1);
+  });
+
   it('RN09 - o push sem valor, que abre Comissões', async () => {
     const juliana = await released();
     await db.notificationPreference.create({

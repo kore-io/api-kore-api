@@ -5,6 +5,8 @@ export interface DataExportContent {
     name: string | null;
     createdAt: Date;
     lastLoginAt: Date | null;
+    emailIssue: 'bounce' | 'complaint' | null;
+    emailIssueAt: Date | null;
     termsVersion: string | null;
     termsAcceptedAt: Date | null;
     eventStaffTermsVersion: string | null;

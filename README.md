@@ -89,6 +89,7 @@ cp .env.example .env
 pnpm db:setup          # aplica as migrations e cria o usuário local kore_api
 pnpm storage:setup     # cria os buckets do MinIO (privado dos originais e público das versões)
 pnpm db:migrate:dev    # nova migration (--create-only): revise o SQL antes de aplicar
+pnpm db:check-migrations  # aplica tudo num banco vazio e compara com o schema.prisma (CI)
 pnpm db:seed           # Dados de exemplo do Kore (local, test e homolog; recusa produção)
 ```
 
@@ -122,14 +123,56 @@ migrations rodam com o dono do schema (`DATABASE_MIGRATION_URL`).
 | Porta (`application/`) | Adaptador local (`infrastructure/`)                                            | Depois, com a infra |
 | ---------------------- | ------------------------------------------------------------------------------ | ------------------- |
 | `EmailOutbox`          | fila BullMQ (`emails-login`, prioritária, e `emails`); sem Redis, envio direto | —                   |
-| `EmailSender`          | SMTP no Mailpit (usado pelo worker)                                            | Amazon SES          |
-| `KeyManagement`        | chave mestra local (só `local`/`test`)                                         | AWS KMS             |
+| `EmailSender`          | SMTP no Mailpit (usado pelo worker)                                            | Amazon SES (pronto) |
+| `KeyManagement`        | chave mestra local (só `local`/`test`)                                         | AWS KMS (pronto)    |
 | `FieldCipher`          | envelope AES-256-GCM sobre o `KeyManagement`                                   | —                   |
 
 Observabilidade: OpenTelemetry com exportador de console (`OTEL_EXPORTER=console`)
 e logs do `pino` com `traceId`. Só sai o que está na lista fechada
 (`src/shared/observability/allowed-attributes.ts`): método, molde da rota, status e
 IDs; URL real, query, cabeçalhos, SQL e dado pessoal são descartados.
+
+### Chaves no AWS KMS
+
+Com `KMS_PROVIDER=aws` (homolog e production; ADR-32), a chave mestra fica no AWS
+KMS. Cada ambiente tem a sua chave (`KMS_KEY_ARN`, o ARN completo) e o seu usuário
+da AWS (`AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`), que só pode
+`kms:GenerateDataKey` e `kms:Decrypt` nessa chave.
+
+- O contexto de criptografia é `app=kore`, `env=<APP_ENV>` e `purpose=<tabela>.<coluna>`.
+  Aparece no CloudTrail e não leva dado pessoal. Mudar `APP_ENV` ou o nome da coluna
+  impede de abrir o que já foi gravado.
+- Se o KMS não responder, a operação falha. Nada é gravado em claro, e a chave local
+  não é reserva: a API não sobe com as duas.
+- O que foi cifrado pela chave local (`v1.`) não é lido com o KMS (`v1-aws.`), nem o contrário.
+- A API e o worker decifram a `TAX_ID_HASH_KEY_ENCRYPTED` na subida: sem o KMS, não sobem.
+
+A `TAX_ID_HASH_KEY_ENCRYPTED` é gerada uma vez por ambiente, por quem administra a
+conta, sem a chave aberta passar pelo terminal. **Trocá-la invalida os hashes já gravados.**
+
+```bash
+aws kms generate-data-key-without-plaintext --key-id "$KMS_KEY_ARN" --key-spec AES_256 \
+  --encryption-context "app=kore,env=$APP_ENV,purpose=tax-id-hash" \
+  --query CiphertextBlob --output text
+```
+
+### E-mail no Amazon SES
+
+Com `EMAIL_PROVIDER=ses` (homolog e production; ADR-35), o envio sai pelo SES na
+`SES_REGION`, com o mesmo usuário da AWS do KMS. Ele precisa de `ses:SendEmail` na
+identidade do Kore e de `ses:GetAccount` (o Testar conexão do Backoffice).
+
+O SDK não repete o envio: sem resposta, o SES pode já ter aceitado o e-mail. Quem
+repete é a fila, até 5 vezes, como no SMTP.
+
+**Devoluções e reclamações** (decisão 509): o `SES_CONFIGURATION_SET` publica os
+eventos no SNS, que os põe na fila SQS `SES_FEEDBACK_QUEUE_URL`, e o worker lê a
+fila. A devolução permanente e a reclamação marcam a conta (`users.email_issue`):
+param os resumos e avisos de rotina; login, segurança e dinheiro continuam. A marca
+sai quando o e-mail muda e, na devolução, também no login com o código recebido.
+
+O configuration set precisa ter a **supressão da conta desligada**: com ela, o SES
+aceita o e-mail para quem já devolveu e não entrega, sem erro, inclusive o do login.
 
 ## Worker e rotinas
 

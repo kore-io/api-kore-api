@@ -25,7 +25,11 @@ export interface UserAccounts {
     provider: 'email' | 'google';
     providerSubject: string;
   }): Promise<void>;
-  recordLogin({ userId, now }: { userId: string; now: Date }): Promise<void>;
+  /**
+   * Com `emailProven` (o código ou o botão recebido no e-mail), tira a marca de
+   * devolução, que a entrega desmente; a de reclamação fica (decisão 509(5)).
+   */
+  recordLogin(input: { userId: string; now: Date; emailProven: boolean }): Promise<void>;
   /**
    * Sob a trava do e-mail, confere que a conta ainda é a deste e-mail. Se uma
    * troca valeu entre a leitura da conta e a sessão, derruba esta sessão e o

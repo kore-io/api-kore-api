@@ -122,6 +122,28 @@ describe('E-mails das respostas (worker)', () => {
     expect(scheduler?.next ?? 0).toBeGreaterThanOrEqual(Date.parse('2100-01-01T00:00:00Z'));
   });
 
+  it('decisão 509(4) - com o e-mail marcado, a resposta espera; sem a marca, sai', async () => {
+    const { email, userId, weddingId, moreira, entry, notify } = await scenario({
+      frequency: 'immediate',
+    });
+    const now = new Date();
+    await notify([entry(moreira.id, 'Família Moreira', new Date(now.getTime() - MINUTE))]);
+    const send = () => emails.send({ userId, weddingId, mode: 'immediate', now });
+
+    await db.user.update({
+      where: { id: userId },
+      data: { emailIssue: 'bounce', emailIssueAt: now },
+    });
+    expect(await send()).toEqual({ kind: 'skipped' });
+
+    await db.user.update({
+      where: { id: userId },
+      data: { emailIssue: null, emailIssueAt: null },
+    });
+    expect(await send()).toEqual({ kind: 'sent' });
+    expect(await waitForInbox({ to: email })).toHaveLength(1);
+  });
+
   it('RN02 e RN03 - "Na hora": um e-mail com o que chegou; no intervalo de 15 minutos, espera; depois, só o que é novo', async () => {
     const { email, userId, weddingId, moreira, duarte, entry, notify } = await scenario({
       frequency: 'immediate',
