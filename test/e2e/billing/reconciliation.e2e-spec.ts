@@ -1,9 +1,14 @@
 import { INestApplication } from '@nestjs/common';
+import type { Prisma } from '@/generated/prisma/client';
 import type { TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { ReconcilePayments } from '@/modules/billing/application/payments/reconcile-payments.use-case';
 import { addMonths } from '@/modules/billing/domain/payments/pricing';
+import { PAYMENT_RECONCILIATION_READER } from '@/modules/billing/application/ports/payment-reconciliation.reader.port';
+import type { PaymentReconciliationReader } from '@/modules/billing/application/ports/payment-reconciliation.reader.port';
+import { RECONCILIATION_PROGRESS } from '@/modules/billing/application/ports/reconciliation-progress.port';
+import type { ReconciliationProgress } from '@/modules/billing/application/ports/reconciliation-progress.port';
 import { LocalGatewayStore } from '@/modules/billing/infrastructure/backoffice/local-gateway/local-gateway.store';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { localDate } from '@/shared/kernel/time/local-date';
@@ -357,6 +362,59 @@ describe('Reconciliação e troca do pendente (Publicar e pagar RN07 e RN11; ban
       expect(
         await db.alert.count({ where: { type: 'webhook_failure', entityId: paymentId } }),
       ).toBe(1);
+    });
+
+    it('515(1) e (2) - o pago entra até 180 dias, ou 32 por parcela a mais; depois, só no seu dia do mês', async () => {
+      const { ana, weddingId } = await scenario();
+      const created = expectStatus(await pay({ cookie: ana.cookie, weddingId }), 201);
+      const paymentId = created.body.paymentId as string;
+      const reader = worker.get<PaymentReconciliationReader>(PAYMENT_RECONCILIATION_READER);
+      const now = new Date();
+      const monthDay = (parseInt(paymentId.slice(-4), 16) % 28) + 1;
+      const otherDays = Array.from({ length: 28 }, (_, index) => index + 1).filter(
+        (day) => day !== monthDay,
+      );
+      const included = async (monthDays: number[] = otherDays) =>
+        (await reader.settled({ now, monthDays, afterId: null, weddingId, limit: 10 })).length;
+      const paid = (days: number, installments: number) =>
+        db.payment.update({
+          where: { id: paymentId },
+          data: {
+            status: 'paid',
+            installments,
+            paidAt: new Date(now.getTime() - days * 24 * HOUR),
+          },
+        });
+
+      await paid(179, 1);
+      expect(await included()).toBe(1);
+      await paid(181, 1);
+      expect(await included()).toBe(0);
+      expect(await included([])).toBe(0);
+      expect(await included([monthDay])).toBe(1);
+      await paid(243, 2);
+      expect(await included()).toBe(1);
+      await paid(245, 2);
+      expect(await included()).toBe(0);
+      // O estorno pedido e a contestação não têm corte.
+      const set = (data: Prisma.PaymentUpdateInput) =>
+        db.payment.update({ where: { id: paymentId }, data });
+      await set({ status: 'disputed', disputedAt: now });
+      expect(await included([])).toBe(1);
+      await set({ status: 'refund_requested', refundOrigin: 'admin', refundRequestedAt: now });
+      expect(await included([])).toBe(1);
+      const page = { now, monthDays: [], weddingId, limit: 10 };
+      expect(await reader.settled({ ...page, afterId: paymentId })).toEqual([]);
+      expect(await reader.settled({ ...page, afterId: null, untilId: paymentId })).toHaveLength(1);
+    });
+
+    it('515(3) - o ponto da rodada vai e volta do Redis', async () => {
+      const progress = worker.get<ReconciliationProgress>(RECONCILIATION_PROGRESS);
+      const state = { completedDay: '2026-12-12', afterId: randomUUID() };
+      await progress.save(state);
+      expect(await progress.load()).toEqual(state);
+      await progress.save({ completedDay: today, afterId: null });
+      expect(await progress.load()).toEqual({ completedDay: today, afterId: null });
     });
 
     it('RN11 (B2-8) - a cobrança do gateway sem Payment: alerta', async () => {

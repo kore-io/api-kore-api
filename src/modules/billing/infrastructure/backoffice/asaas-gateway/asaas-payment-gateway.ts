@@ -41,6 +41,12 @@ const pixQrCodeSchema = z.object({
   payload: z.string().min(1),
   expirationDate: z.string().nullish(),
 });
+const webhooksSchema = z.object({
+  hasMore: z.boolean(),
+  data: z.array(
+    z.object({ id: z.string().min(1), enabled: z.boolean(), interrupted: z.boolean() }),
+  ),
+});
 const deletedSchema = z.object({ deleted: z.boolean() });
 
 /**
@@ -161,6 +167,19 @@ export class AsaasPaymentGateway implements PaymentGateway {
   async getPixCode({ gatewayPaymentId }: { gatewayPaymentId: string }) {
     const { payload, expiresAt } = await this.pixCode({ id: gatewayPaymentId });
     return { pixCopyPaste: payload, expiresAt };
+  }
+
+  /** A fila para depois de 15 falhas, e os eventos se perdem em 14 dias. */
+  async interruptedWebhooks() {
+    const body = await this.http.get({
+      path: '/v3/webhooks',
+      query: { limit: String(PAGE_SIZE), offset: '0' },
+    });
+    const { data, hasMore } = parse({ schema: webhooksSchema, body });
+    if (hasMore) this.logger.warn('Mais de 100 webhooks na conta do Asaas: só os primeiros.');
+    return data
+      .filter((webhook) => webhook.enabled && webhook.interrupted)
+      .map(({ id }) => ({ id }));
   }
 
   /** O filtro do Asaas é por dia; a janela pega o dia inteiro das duas pontas. */

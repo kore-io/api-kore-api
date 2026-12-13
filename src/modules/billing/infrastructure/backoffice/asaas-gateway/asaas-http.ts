@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import {
+  GatewayRateLimitedError,
   GatewayRefusedError,
   GatewayUnavailableError,
 } from '@/modules/billing/application/ports/payment-gateway.port';
@@ -32,7 +33,11 @@ export class AsaasRequestError extends GatewayRefusedError {
  * status e os códigos saem daqui, nunca a descrição, a chave ou o corpo.
  *
  * Só o 400 e o 404 são recusa certa. Rede, prazo e qualquer outro status viram
- * GatewayUnavailableError, e quem chama decide. O cliente nunca repete sozinho: o Asaas não tem chave de
+ * GatewayUnavailableError, e quem chama decide. O 429, e o 403 com
+ * `Retry-After` (o bloqueio por excesso), viram GatewayRateLimitedError, que
+ * para as rodadas (decisão 515(3)).
+ *
+ * O cliente nunca repete sozinho: o Asaas não tem chave de
  * idempotência, e o prazo esgotado não diz se a operação foi feita.
  */
 export class AsaasHttp {
@@ -65,6 +70,7 @@ export class AsaasHttp {
     const send = this.options.fetch ?? fetch;
     let status: number;
     let text: string;
+    let blocked: boolean;
     try {
       const response = await send(`${this.options.baseUrl}${path}`, {
         method,
@@ -80,6 +86,7 @@ export class AsaasHttp {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       status = response.status;
+      blocked = status === 429 || (status === 403 && response.headers.has('retry-after'));
       text = await response.text();
     } catch (error) {
       this.logger.warn(`Sem resposta do Asaas em ${method} (${(error as Error).name}).`);
@@ -95,6 +102,10 @@ export class AsaasHttp {
       }
     }
     const codes = errorCodes(text);
+    if (blocked) {
+      this.logger.error(`A cota do Asaas acabou em ${method} (HTTP ${status}).`);
+      throw new GatewayRateLimitedError();
+    }
     if (status === 401 || status === 403) {
       // A chave, a permissão ou o IP: precisa de alguém, não de outra tentativa.
       this.logger.error(`O Asaas recusou o acesso (HTTP ${status}).`);

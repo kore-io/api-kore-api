@@ -34,6 +34,8 @@ import { GATEWAY_EVENT_STORE } from './application/ports/gateway-event.store.por
 import { ProcessGatewayEvent } from './application/payments/process-gateway-event.use-case';
 import { RequeueGatewayEvents } from './application/payments/requeue-gateway-events.use-case';
 import { PAYMENT_RECONCILIATION_READER } from './application/ports/payment-reconciliation.reader.port';
+import { RECONCILIATION_PROGRESS } from './application/ports/reconciliation-progress.port';
+import { RedisReconciliationProgress } from './infrastructure/backoffice/redis-reconciliation-progress';
 import { ReconcilePayments } from './application/payments/reconcile-payments.use-case';
 import { ProcessRefund } from './application/refunds/process-refund.use-case';
 import { AdvanceWeddingLifecycle } from './application/wedding-lifecycle/advance-wedding-lifecycle.use-case';
@@ -117,6 +119,7 @@ import { WeddingPseudonymizer } from '@/modules/product-events/infrastructure/pr
     GatewayEventsProcessor,
     GatewayEventsRequeueScheduler,
     { provide: PAYMENT_RECONCILIATION_READER, useClass: PrismaPaymentReconciliationReader },
+    { provide: RECONCILIATION_PROGRESS, useClass: RedisReconciliationProgress },
     ReconcilePayments,
     PaymentReconciliationProcessor,
     PaymentReconciliationScheduler,

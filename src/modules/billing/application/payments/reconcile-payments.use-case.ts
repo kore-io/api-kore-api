@@ -1,7 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
+import { DEFAULT_TIMEZONE, localDate } from '@/shared/kernel/time/local-date';
 import {
   type GatewayCharge,
+  GatewayRateLimitedError,
   PAYMENT_GATEWAY,
   type PaymentGateway,
 } from '@/modules/billing/application/ports/payment-gateway.port';
@@ -18,6 +20,14 @@ import {
   type PaymentReconciliationReader,
   type ReconcilingPayment,
 } from '@/modules/billing/application/ports/payment-reconciliation.reader.port';
+import {
+  RECONCILIATION_PROGRESS,
+  type ReconciliationProgress,
+} from '@/modules/billing/application/ports/reconciliation-progress.port';
+import {
+  previousDay,
+  reconciliationMonthDays,
+} from '@/modules/billing/domain/payments/reconciliation-days';
 import { type SyncResult, SyncPaymentWithGateway } from './sync-payment.use-case';
 
 const logger = new Logger('PaymentReconciliation');
@@ -43,6 +53,8 @@ export interface ReconciliationTally {
   changed: number;
   alerts: number;
   errors: number;
+  /** A cota do gateway acabou no meio: a rodada parou (decisão 515(3)). */
+  stopped?: boolean;
 }
 
 /** Os resultados que a reconciliação não resolve num pagamento já pago (RN11). */
@@ -59,13 +71,19 @@ const UNRESOLVED: SyncResult[] = ['unchanged', 'not_handled', 'no_payment'];
  *   o pendente vira `canceled` (o pedido caiu entre os passos 1 e 2). O Pix
  *   vencido é consultado antes de cancelar: pago, aplica; senão, cancela no
  *   gateway e passa a `canceled`, com o e-mail "O código Pix venceu".
+ *   O Pix sem o copia e cola o recebe, com ou sem o id gravado (RN03, passo 3).
  *   Também repõe na fila o estorno pedido que nunca tentou (RN04).
  * - `settled` e `gatewayList` (às 4h): os `paid`, `refund_requested` e
  *   `disputed`, e a lista das cobranças do gateway nas últimas 48 h, com
  *   `Alert` para a cobrança sem `Payment` e para a confirmação que chegou a um
  *   `Payment` cancelado ou recusado sem o webhook. A diferença que não se
  *   resolve vira o `Alert` `webhook_failure`, como o estorno pedido há mais de
- *   7 dias que o gateway ainda não fez.
+ *   7 dias que o gateway ainda não fez. O pago que passou a ter mais dinheiro no
+ *   gateway do que o gravado vira `gateway_amount_mismatch` (RN09).
+ * - `webhooks` (a cada 10 minutos): a fila de webhooks parada vira alerta.
+ *
+ * A cota do gateway para a rodada e abre um alerta (decisão 515(3)). A diária
+ * seguinte continua de onde parou, dá a volta e inclui os dias que faltaram.
  */
 @Injectable()
 export class ReconcilePayments {
@@ -76,6 +94,7 @@ export class ReconcilePayments {
     private readonly transaction: BackofficeTransaction,
     private readonly sync: SyncPaymentWithGateway,
     @Inject(REFUND_QUEUE) private readonly refunds: RefundQueue,
+    @Inject(RECONCILIATION_PROGRESS) private readonly progress: ReconciliationProgress,
   ) {}
 
   /** A rodada de 10 minutos. */
@@ -98,6 +117,10 @@ export class ReconcilePayments {
         const result = await this.reconcilePending({ tally, payment, now });
         if (result !== 'unchanged') tally.changed++;
       });
+      if (tally.stopped) {
+        await this.stoppedAlert({ round: 'pending', tally });
+        break;
+      }
     }
     // O estorno pedido que não entrou na fila (Pagamentos e arrependimento
     // RN04): volta como a 1ª tentativa; o id fixo do job não duplica.
@@ -116,68 +139,177 @@ export class ReconcilePayments {
     return tally;
   }
 
-  /** A rodada diária: os pagos e a lista do gateway. */
-  async daily({ now }: { now: Date }): Promise<ReconciliationTally> {
-    const settled = await this.settled({ now });
-    const listed = await this.gatewayList({ now });
-    return {
-      checked: settled.checked + listed.checked,
-      changed: settled.changed + listed.changed,
-      alerts: settled.alerts + listed.alerts,
-      errors: settled.errors + listed.errors,
-    };
+  /** A fila de webhooks parada (RN09): os eventos se acumulam e depois se perdem. */
+  async webhooks(): Promise<ReconciliationTally> {
+    const tally = emptyTally();
+    await this.guarded(tally, 'webhooks', async () => {
+      for (const { id } of await this.gateway.interruptedWebhooks()) {
+        tally.checked++;
+        await this.transaction.run(() =>
+          this.ledger.openAlert({
+            type: 'webhook_failure',
+            weddingId: null,
+            entityType: 'gateway_webhook',
+            entityId: id,
+            data: { reason: 'webhook_interrupted' },
+          }),
+        );
+        tally.alerts++;
+      }
+    });
+    return tally;
   }
 
-  /** Os `paid`, `refund_requested` e `disputed`: o gateway ainda diz o mesmo? */
+  /**
+   * A rodada diária: a lista do gateway, de poucas chamadas, e depois os pagos,
+   * uma chamada cada.
+   */
+  async daily({ now }: { now: Date }): Promise<ReconciliationTally> {
+    const today = localDate({ at: now, timezone: DEFAULT_TIMEZONE });
+    const state = await this.progress.load();
+    const completedDay = state?.completedDay ?? previousDay(today);
+    const tally = emptyTally();
+    await this.guarded(tally, 'lista', async () => {
+      add(tally, await this.gatewayList({ now }));
+    });
+
+    let afterId = state?.afterId ?? null;
+    if (!tally.stopped) {
+      const settled = await this.settled({
+        now,
+        afterId,
+        monthDays: reconciliationMonthDays({ completedDay, today }),
+      });
+      add(tally, settled);
+      afterId = settled.afterId;
+    }
+    if (tally.stopped) {
+      await this.progress.save({ completedDay, afterId });
+      await this.stoppedAlert({ round: 'daily', tally });
+    } else await this.progress.save({ completedDay: today, afterId: null });
+    return tally;
+  }
+
+  /**
+   * Os `paid`, `refund_requested` e `disputed`: o gateway ainda diz o mesmo?
+   * Começa depois de `afterId` e dá a volta até ele; devolve o último conferido.
+   */
   async settled({
     now,
     weddingId,
+    afterId: start = null,
+    monthDays = [],
   }: {
     now: Date;
     weddingId?: string;
-  }): Promise<ReconciliationTally> {
+    afterId?: string | null;
+    /** Os dias do mês cujos pagos antigos entram (decisão 515(2)). */
+    monthDays?: number[];
+  }): Promise<ReconciliationTally & { afterId: string | null }> {
     const tally = emptyTally();
-    let afterId: string | null = null;
-    for (;;) {
-      const page = await this.payments.settled({ afterId, weddingId, limit: BATCH });
-      for (const payment of page) {
-        tally.checked++;
-        await this.guarded(tally, payment.id, async () => {
-          const charge = await this.gateway.getCharge({ externalReference: payment.id });
-          if (!charge) {
-            await this.alert(tally, payment, {
-              reason: 'charge_not_found',
-              paymentStatus: payment.status,
-            });
-            return;
-          }
-          const result = await this.sync.execute({ paymentId: payment.id, charge, now });
-          // O estorno recusado segue o fluxo do estorno (RN05), que já alerta.
-          const refundFlow =
-            payment.status === 'refund_requested' && charge.status === 'refund_failed';
-          if (UNRESOLVED.includes(result) && !refundFlow) {
-            await this.alert(tally, payment, {
-              reason: 'state_mismatch',
-              paymentStatus: payment.status,
-              gatewayStatus: charge.status,
-            });
-          } else if (result !== 'already_confirmed' && result !== 'dispute_open' && !refundFlow)
-            tally.changed++;
-          else if (refundStuck({ payment, now })) {
-            // Pagamentos e arrependimento RN05: o estorno pedido e nunca concluído.
-            await this.alert(tally, payment, {
-              reason: 'refund_not_concluded',
-              paymentStatus: payment.status,
-              gatewayStatus: charge.status,
-              refundRequestedAt: payment.refundRequestedAt?.toISOString() ?? null,
-            });
-          }
+    let last = start;
+    const stretches = start
+      ? [
+          { afterId: start, untilId: null },
+          { afterId: null, untilId: start },
+        ]
+      : [{ afterId: null, untilId: null }];
+    for (const stretch of stretches) {
+      let afterId: string | null = stretch.afterId;
+      for (;;) {
+        const page = await this.payments.settled({
+          now,
+          monthDays,
+          afterId,
+          untilId: stretch.untilId,
+          weddingId,
+          limit: BATCH,
         });
+        for (const payment of page) {
+          await this.reconcileSettled({ tally, payment, now });
+          if (tally.stopped) return { ...tally, afterId: last };
+          last = payment.id;
+        }
+        if (page.length < BATCH) break;
+        afterId = page[page.length - 1].id;
       }
-      if (page.length < BATCH) break;
-      afterId = page[page.length - 1].id;
     }
-    return tally;
+    return { ...tally, afterId: last };
+  }
+
+  private async reconcileSettled({
+    tally,
+    payment,
+    now,
+  }: {
+    tally: ReconciliationTally;
+    payment: ReconcilingPayment;
+    now: Date;
+  }): Promise<void> {
+    tally.checked++;
+    await this.guarded(tally, payment.id, async () => {
+      const charge = await this.gateway.getCharge({ externalReference: payment.id });
+      if (!charge) {
+        await this.alert(tally, payment, {
+          reason: 'charge_not_found',
+          paymentStatus: payment.status,
+        });
+        return;
+      }
+      const result = await this.sync.execute({ paymentId: payment.id, charge, now });
+      // O estorno recusado segue o fluxo do estorno (RN05), que já alerta.
+      const refundFlow = payment.status === 'refund_requested' && charge.status === 'refund_failed';
+      if (UNRESOLVED.includes(result) && !refundFlow) {
+        await this.alert(tally, payment, {
+          reason: 'state_mismatch',
+          paymentStatus: payment.status,
+          gatewayStatus: charge.status,
+        });
+      } else if (result !== 'already_confirmed' && result !== 'dispute_open' && !refundFlow)
+        tally.changed++;
+      else if (refundStuck({ payment, now })) {
+        // Pagamentos e arrependimento RN05: o estorno pedido e nunca concluído.
+        await this.alert(tally, payment, {
+          reason: 'refund_not_concluded',
+          paymentStatus: payment.status,
+          gatewayStatus: charge.status,
+          refundRequestedAt: payment.refundRequestedAt?.toISOString() ?? null,
+        });
+      } else if (payment.status === 'paid') await this.overcharged({ tally, payment, charge });
+    });
+  }
+
+  /**
+   * Uma segunda cobrança da mesma referência paga depois da confirmação: o
+   * gateway passa a somar mais do que o gravado (RN09). Só alerta.
+   */
+  private async overcharged({
+    tally,
+    payment,
+    charge,
+  }: {
+    tally: ReconciliationTally;
+    payment: ReconcilingPayment;
+    charge: GatewayCharge;
+  }): Promise<void> {
+    const { gatewayChargedCents: recorded } = payment;
+    const { chargedCents } = charge;
+    if (recorded === null || chargedCents === null || chargedCents <= recorded) return;
+    await this.transaction.run(() =>
+      this.ledger.openAlert({
+        type: 'gateway_amount_mismatch',
+        weddingId: payment.weddingId,
+        entityType: 'payment',
+        entityId: payment.id,
+        data: {
+          shortCode: payment.shortCode,
+          chargedCents,
+          amountCents: payment.amountCents,
+          applied: true,
+        },
+      }),
+    );
+    tally.alerts++;
   }
 
   /**
@@ -249,8 +381,10 @@ export class ReconcilePayments {
       return 'unchanged';
     }
     const waiting = charge.status === 'pending' || charge.status === 'overdue';
-    if (!waiting || !pixExpired({ payment, now }))
-      return this.sync.execute({ paymentId: payment.id, charge, now });
+    const expired = pixExpired({ payment, now });
+    if (waiting && !expired && payment.method === 'pix' && !payment.pixCopyPaste)
+      await this.recoverPixCode({ tally, payment, charge });
+    if (!waiting || !expired) return this.sync.execute({ paymentId: payment.id, charge, now });
 
     // Pix vencido e não pago na consulta: cancela no gateway e aplica o que ele diz depois.
     const before = charge;
@@ -264,6 +398,54 @@ export class ReconcilePayments {
       charge = { ...before, status: 'canceled' };
     }
     return this.sync.execute({ paymentId: payment.id, charge, now, cancelReason: 'pix_expired' });
+  }
+
+  /** RN03, passo 3: a cobrança saiu, mas o copia e cola não ficou gravado. */
+  private async recoverPixCode({
+    tally,
+    payment,
+    charge,
+  }: {
+    tally: ReconciliationTally;
+    payment: ReconcilingPayment;
+    charge: GatewayCharge;
+  }): Promise<void> {
+    const { gatewayPaymentId } = charge;
+    const code = await this.gateway.getPixCode({ gatewayPaymentId });
+    if (!code) return;
+    // O código que vence antes das 24 h manda, como na criação.
+    const due = payment.dueAt?.getTime() ?? payment.createdAt.getTime() + PIX_VALIDITY_MS;
+    const dueAt = new Date(Math.min(due, code.expiresAt?.getTime() ?? due));
+    const recorded = await this.transaction.run(() =>
+      this.ledger.recordPixCode({
+        paymentId: payment.id,
+        gatewayPaymentId,
+        pixCopyPaste: code.pixCopyPaste,
+        dueAt,
+      }),
+    );
+    if (recorded) tally.changed++;
+  }
+
+  /** A rodada não terminou por falta de cota: um alerta aberto por vez (515(3)). */
+  private async stoppedAlert({
+    round,
+    tally,
+  }: {
+    round: 'pending' | 'daily';
+    tally: ReconciliationTally;
+  }): Promise<void> {
+    logger.error(`A cota do gateway acabou: rodada parada com ${tally.checked} conferidos.`);
+    await this.transaction.run(() =>
+      this.ledger.openAlert({
+        type: 'webhook_failure',
+        weddingId: null,
+        entityType: 'gateway_reconciliation',
+        entityId: this.gateway.name,
+        data: { reason: 'reconciliation_incomplete', round, checked: tally.checked },
+      }),
+    );
+    tally.alerts++;
   }
 
   private async alert(
@@ -310,6 +492,7 @@ export class ReconcilePayments {
       await work();
     } catch (error) {
       tally.errors++;
+      if (error instanceof GatewayRateLimitedError) tally.stopped = true;
       // O nome e o começo da mensagem (sem dado pessoal: ids e códigos do banco).
       const { name, message } = error as Error;
       logger.warn(`Reconciliação de ${id} falhou: ${name}: ${String(message).slice(0, 300)}`);
@@ -319,6 +502,14 @@ export class ReconcilePayments {
 
 function emptyTally(): ReconciliationTally {
   return { checked: 0, changed: 0, alerts: 0, errors: 0 };
+}
+
+function add(total: ReconciliationTally, part: ReconciliationTally): void {
+  total.checked += part.checked;
+  total.changed += part.changed;
+  total.alerts += part.alerts;
+  total.errors += part.errors;
+  if (part.stopped) total.stopped = true;
 }
 
 /** O Pix venceu? Sem o passo 3 da RN03, o vencimento conta da criação. */

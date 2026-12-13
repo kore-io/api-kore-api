@@ -5,6 +5,12 @@ export interface ReconcilingPayment {
   kind: 'publication' | 'extension';
   method: 'pix' | 'card';
   status: 'pending' | 'paid' | 'failed' | 'canceled' | 'refund_requested' | 'refunded' | 'disputed';
+  shortCode: number;
+  amountCents: number;
+  /** O que o Kore gravou como cobrado na confirmação; nulo antes dela. */
+  gatewayChargedCents: number | null;
+  /** Nulo no Pix cujo código não veio na criação (RN03, passo 3). */
+  pixCopyPaste: string | null;
   dueAt: Date | null;
   createdAt: Date;
   refundRequestedAt: Date | null;
@@ -23,9 +29,17 @@ export interface PaymentReconciliationReader {
     weddingId?: string;
     limit: number;
   }): Promise<ReconcilingPayment[]>;
-  /** Os `paid`, `refund_requested` e `disputed`, em páginas pelo id. */
+  /**
+   * Os `refund_requested` e `disputed`, sem corte, e os `paid` (decisão 515):
+   * até 180 dias do pagamento ou, no parcelado, da última parcela; os mais
+   * antigos só no seu dia do mês, de 1 a 28, tirado do id. Em páginas pelo id,
+   * depois de `afterId` e até `untilId`, inclusive.
+   */
   settled(input: {
+    now: Date;
+    monthDays: number[];
     afterId: string | null;
+    untilId?: string | null;
     weddingId?: string;
     limit: number;
   }): Promise<ReconcilingPayment[]>;

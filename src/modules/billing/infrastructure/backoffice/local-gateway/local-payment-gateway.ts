@@ -138,6 +138,11 @@ export class LocalPaymentGateway implements PaymentGateway {
       : null;
   }
 
+  /** O local não entrega webhook por fila própria. */
+  interruptedWebhooks(): Promise<{ id: string }[]> {
+    return Promise.resolve([]);
+  }
+
   async listCharges({ from, to }: { from: Date; to: Date }): Promise<GatewayCharge[]> {
     await this.call();
     return (await this.store.chargesCreatedBetween({ from, to })).map((row) => this.toCharge(row));
