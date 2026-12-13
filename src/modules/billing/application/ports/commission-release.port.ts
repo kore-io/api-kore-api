@@ -22,7 +22,12 @@ export interface CommissionNotice {
  * vencidas cujo casamento ou indicador estava ocupado; a próxima rodada as libera.
  */
 export interface CommissionRelease {
-  release(input: { now: Date; referrerId?: string }): Promise<{
+  release(input: {
+    now: Date;
+    referrerId?: string;
+    /** Libera o que está livre de um indicador que tem outra comissão ocupada; senão, ele espera inteiro. */
+    partial: boolean;
+  }): Promise<{
     released: ReleasedCommission[];
     notices: CommissionNotice[];
     skipped: string[];

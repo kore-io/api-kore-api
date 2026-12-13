@@ -32,9 +32,11 @@ export class PrismaCommissionRelease implements CommissionRelease {
   release({
     now,
     referrerId,
+    partial,
   }: {
     now: Date;
     referrerId?: string;
+    partial: boolean;
   }): ReturnType<CommissionRelease['release']> {
     const only = referrerId ? Prisma.sql`AND c.referrer_id = ${referrerId}::uuid` : Prisma.empty;
     return this.prisma.$transaction(async (tx) => {
@@ -66,7 +68,12 @@ export class PrismaCommissionRelease implements CommissionRelease {
         WHERE r.id = ANY(${[...new Set(candidates.map(({ referrer }) => referrer))]}::uuid[])
         ORDER BY r.id FOR UPDATE OF r SKIP LOCKED`;
       const locked = new Set([...weddings, ...referrers].map(({ id }) => id));
-      const free = candidates.filter((c) => locked.has(c.wedding) && locked.has(c.referrer));
+      const unlocked = candidates.filter((c) => locked.has(c.wedding) && locked.has(c.referrer));
+      const waiting = new Set(
+        candidates.filter((c) => !unlocked.includes(c)).map(({ referrer }) => referrer),
+      );
+      // Dividir um indicador em duas tentativas daria o aviso do mínimo com o saldo pela metade.
+      const free = partial ? unlocked : unlocked.filter((c) => !waiting.has(c.referrer));
       const skipped = candidates.filter((c) => !free.includes(c)).map(({ id }) => id);
       if (free.length === 0) return { released: [], notices: [], skipped };
       const chosen = Prisma.sql`AND c.id = ANY(${free.map(({ id }) => id)}::uuid[])`;

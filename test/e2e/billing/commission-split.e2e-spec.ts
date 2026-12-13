@@ -1,11 +1,21 @@
 import { INestApplication } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
+import { Client } from 'pg';
 import request from 'supertest';
+import {
+  COMMISSION_RELEASE,
+  type CommissionRelease,
+} from '@/modules/billing/application/ports/commission-release.port';
+import {
+  PAYMENT_LEDGER,
+  type PaymentLedger,
+} from '@/modules/billing/application/ports/payment-ledger.port';
 import { SyncPaymentWithGateway } from '@/modules/billing/application/payments/sync-payment.use-case';
 import { ReleaseCommissions } from '@/modules/billing/application/payouts/release-commissions.use-case';
 import { addMonths } from '@/modules/billing/domain/payments/pricing';
 import { CommissionEmails } from '@/modules/notifications/application/commission-emails.use-case';
+import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import { localDate } from '@/shared/kernel/time/local-date';
@@ -19,6 +29,7 @@ import { seedReferrer } from '../support/factories/referrers';
 import { seedWedding } from '../support/factories/weddings';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
+import { waitUntilBlockedBy } from '../support/harness/lock-wait';
 import { inbox, waitForInbox } from '../support/harness/mailpit';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
 
@@ -30,6 +41,7 @@ describe('A comissão dividida pelas parcelas (Comissões RN01 a RN09; decisão 
   let app: INestApplication;
   let worker: TestingModule;
   let db: BackofficePrismaService;
+  let holder: Client;
   const today = localDate({ at: new Date(), timezone: 'America/Sao_Paulo' });
   const eventDate = addMonths({ day: today, months: 4 });
   const endDate = addMonths({ day: eventDate, months: 3 });
@@ -38,9 +50,12 @@ describe('A comissão dividida pelas parcelas (Comissões RN01 a RN09; decisão 
     app = await createTestApp();
     worker = await createTestWorker();
     db = app.get(BackofficePrismaService);
+    holder = new Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
+    await holder.connect();
   });
 
   afterAll(async () => {
+    await holder?.end();
     await worker?.close();
     await app?.close();
   });
@@ -148,7 +163,18 @@ describe('A comissão dividida pelas parcelas (Comissões RN01 a RN09; decisão 
     );
   });
 
-  it('524(2) - comissão de 3 centavos em 12x: três partes, nas três últimas parcelas, e o pagamento confirma', async () => {
+  async function applyByAdmin(paymentId: string) {
+    const { userId: adminUserId } = await staffUser({ app, role: 'admin' });
+    const now = new Date();
+    expect(
+      await app
+        .get(SyncPaymentWithGateway)
+        .applyByAdmin({ paymentId, adminUserId, reason: 'Valor conferido', now }),
+    ).toBe('applied');
+  }
+
+  /** Um cartão em 12x ainda não confirmado, cuja comissão será de 3 centavos. */
+  async function threeCents() {
     const person = await juliana();
     const { cookie, weddingId } = await referredWedding(person.referrerId);
     const created = expectStatus(
@@ -167,6 +193,40 @@ describe('A comissão dividida pelas parcelas (Comissões RN01 a RN09; decisão 
         capDiscountCents: before.capDiscountCents + interest - before.installmentInterestCents,
       },
     });
+    return paymentId;
+  }
+
+  it('524(2) - as parcelas que entraram antes não recebem as partes, que são das três últimas', async () => {
+    const paymentId = await threeCents();
+    // O valor não confere: o pagamento espera o Admin, e as parcelas entram sem a comissão.
+    await emit(paymentId, 'confirm', { amountCents: 100 });
+    for (const number of [1, 2, 10]) await receive(paymentId, number);
+    expect(await parts(paymentId)).toEqual([]);
+    await applyByAdmin(paymentId);
+    expect((await parts(paymentId)).map((part) => part.receivedAt !== null)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it('524(8) - quem já tem a comissão antiga, 1 de 1, não ganha partes se ela for pedida de novo', async () => {
+    const { paymentId, weddingId } = await published({ installments: 3 });
+    const [first] = await parts(paymentId);
+    await db.commission.deleteMany({ where: { paymentId } });
+    await db.commission.create({ data: { ...first, installmentCount: 1, holdUntil: null } });
+    await app
+      .get(BackofficeTransaction)
+      .run(() =>
+        app
+          .get<PaymentLedger>(PAYMENT_LEDGER)
+          .createCommission({ weddingId, paymentId, now: new Date() }),
+      );
+    expect(await parts(paymentId)).toHaveLength(1);
+  });
+
+  it('524(2) - comissão de 3 centavos em 12x: três partes, nas três últimas parcelas, e o pagamento confirma', async () => {
+    const paymentId = await threeCents();
     await emit(paymentId, 'confirm');
     expect((await parts(paymentId)).map((part) => part.amountCents)).toEqual([1, 1, 1]);
     await receive(paymentId, 9);
@@ -208,13 +268,7 @@ describe('A comissão dividida pelas parcelas (Comissões RN01 a RN09; decisão 
     await emit(paymentId, 'confirm', { amountCents: 100 });
     await receive(paymentId, 1);
     expect(await parts(paymentId)).toEqual([]);
-    const { userId: adminUserId } = await staffUser({ app, role: 'admin' });
-    const now = new Date();
-    expect(
-      await app
-        .get(SyncPaymentWithGateway)
-        .applyByAdmin({ paymentId, adminUserId, reason: 'Valor conferido', now }),
-    ).toBe('applied');
+    await applyByAdmin(paymentId);
     const { receivedAt } = await db.paymentInstallment.findFirstOrThrow({
       where: { paymentId, number: 1 },
     });
@@ -416,6 +470,19 @@ describe('A comissão dividida pelas parcelas (Comissões RN01 a RN09; decisão 
     await db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM weddings WHERE id = ${busy.weddingId}::uuid FOR UPDATE`;
+        // O processamento da parcela ainda pode segurar o casamento livre e o Referrer por um
+        // instante: só depois dele o ocupado é um só.
+        await holder.query('SELECT 1 FROM weddings WHERE id = $1 FOR UPDATE', [free.weddingId]);
+        await holder.query('SELECT 1 FROM referrers WHERE id = $1 FOR UPDATE', [person.referrerId]);
+        // Antes da última tentativa o indicador espera inteiro: dividido, o aviso do mínimo
+        // sairia com o saldo pela metade.
+        const whole = await worker.get<CommissionRelease>(COMMISSION_RELEASE).release({
+          now: later(31),
+          referrerId: person.referrerId,
+          partial: false,
+        });
+        expect(whole).toMatchObject({ released: [], notices: [] });
+        expect(whole.skipped).toHaveLength(2);
         expect(await release(person.referrerId)).toEqual({ released: 1 });
       },
       { timeout: 15_000 },
@@ -424,6 +491,39 @@ describe('A comissão dividida pelas parcelas (Comissões RN01 a RN09; decisão 
     expect((await statuses(busy.paymentId))[0]).toBe('pending');
     expect(await release(person.referrerId)).toEqual({ released: 1 });
     expect((await statuses(busy.paymentId))[0]).toBe('available');
+  });
+
+  /** Outra conexão segura o Referrer, como o pedido de repasse e o estorno fazem. */
+  async function holdingReferrer(referrerId: string, work: () => Promise<void>) {
+    await holder.query('BEGIN');
+    try {
+      await holder.query('SELECT 1 FROM referrers WHERE id = $1 FOR UPDATE', [referrerId]);
+      await work();
+    } finally {
+      await holder.query('ROLLBACK');
+    }
+  }
+
+  it('G2 - a rodada trava o Referrer antes das comissões: com ele ocupado, não libera nada dele', async () => {
+    const { paymentId, referrerId } = await published({ installments: 4 });
+    await receive(paymentId, 1);
+    await holdingReferrer(referrerId, async () => {
+      expect(await release(referrerId)).toEqual({ released: 0 });
+      expect((await statuses(paymentId))[0]).toBe('pending');
+    });
+    expect(await release(referrerId)).toEqual({ released: 1 });
+  });
+
+  it('G2 - a parcela que entra trava o Referrer antes das comissões: espera quem o segura', async () => {
+    const { paymentId, referrerId } = await published({ installments: 4 });
+    let entry: Promise<unknown> = Promise.resolve();
+    await holdingReferrer(referrerId, async () => {
+      entry = receive(paymentId, 1);
+      await waitUntilBlockedBy({ holder });
+      expect((await parts(paymentId))[0].receivedAt).toBeNull();
+    });
+    await entry;
+    expect((await parts(paymentId))[0].receivedAt).not.toBeNull();
   });
 
   it('a rodada, o pedido de repasse, a parcela e o estorno juntos: nada trava, e o repasse bate com o que leva', async () => {
