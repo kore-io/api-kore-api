@@ -15,6 +15,7 @@ import {
   PayoutStatusConflictError,
 } from '@/modules/billing/domain/payout.errors';
 import { canRetryPayout } from '@/modules/billing/domain/payouts/payout-release';
+import { countGatewayFailure, type GatewayRound } from '../gateway-outage';
 import {
   type PayoutStuckReason,
   prevailingStuckReason,
@@ -24,7 +25,6 @@ import {
   payoutPaidEmail,
 } from '@/modules/billing/infrastructure/mail/templates/payout.email';
 import {
-  GatewayRateLimitedError,
   GatewayUnavailableError,
   PAYMENT_GATEWAY,
   type GatewayTransfer,
@@ -45,8 +45,8 @@ const PIX_KEY_CONTEXT = { table: 'referrer_pix_keys', column: 'key_encrypted' };
 
 export type PayoutSyncResult = 'paid' | 'failed' | 'pending' | 'unchanged' | 'not_found';
 
-/** Os repasses por resultado; `stopped` quando a cota do gateway parou a rodada (515(3)). */
-export type PayoutReconciliationTally = Record<PayoutSyncResult, number> & { stopped?: boolean };
+/** Os repasses por resultado; `stopped` quando o gateway parou a rodada (515(3)). */
+export type PayoutReconciliationTally = Record<PayoutSyncResult, number> & GatewayRound;
 
 /**
  * O repasse sem resultado: fica em processamento, com o erro e o alerta, pelo
@@ -351,8 +351,8 @@ export class RetryPayout {
 /**
  * A conciliação dos repasses em processamento (Repasse, casos de borda;
  * decisão 230, risco 5), na rodada diária: consulta cada um e aplica. O não
- * encontrado fica em processamento, com o alerta (B7-2). Sem cota no gateway, a
- * rodada para; a do dia seguinte confere todos de novo (decisão 515(3)).
+ * encontrado fica em processamento, com o alerta (B7-2). Sem cota ou sem
+ * resposta seguida do gateway, a rodada para; a do dia seguinte confere todos de novo (decisão 515(3)).
  */
 @Injectable()
 export class ReconcilePayouts {
@@ -387,6 +387,7 @@ export class ReconcilePayouts {
         const transfer = await this.gateway.getPixTransfer({
           externalReference: payout.externalRef,
         });
+        tally.unanswered = undefined;
         if (!transfer) {
           // Conferido com a linha travada: o webhook pode tê-lo concluído durante a consulta.
           const result = await recordStuck({
@@ -402,10 +403,8 @@ export class ReconcilePayouts {
         tally[await this.sync.execute({ payoutId, transfer, now })]++;
       } catch (error) {
         logger.warn(`Conciliação do repasse falhou (${(error as Error).name}).`);
-        if (error instanceof GatewayRateLimitedError) {
-          tally.stopped = true;
-          break;
-        }
+        countGatewayFailure({ round: tally, error });
+        if (tally.stopped) break;
       }
     }
     return tally;

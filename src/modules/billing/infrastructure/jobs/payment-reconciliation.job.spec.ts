@@ -27,7 +27,7 @@ describe('PaymentReconciliationProcessor (Publicar e pagar RN11; decisão 515(3)
     [undefined, 1],
     [true, 0],
   ])(
-    'a cada 10 minutos, com a cota parada em %s, consulta a fila de webhooks %s vez',
+    'a cada 10 minutos, com a rodada parada em %s, consulta a fila de webhooks %s vez',
     async (stopped, times) => {
       const { reconcile, payouts } = await run({
         name: PAYMENT_RECONCILIATION_PENDING_SCHEDULER_ID,
@@ -43,8 +43,8 @@ describe('PaymentReconciliationProcessor (Publicar e pagar RN11; decisão 515(3)
     [undefined, false],
     [true, true],
   ])(
-    'na diária, os repasses vêm antes, e a cota parada (%s) chega aos pagos',
-    async (stopped, quotaExhausted) => {
+    'na diária, os repasses vêm antes, e a rodada parada (%s) chega aos pagos',
+    async (stopped, gatewayStopped) => {
       const { reconcile, payouts } = await run({
         name: PAYMENT_RECONCILIATION_DAILY_SCHEDULER_ID,
         stopped,
@@ -52,7 +52,7 @@ describe('PaymentReconciliationProcessor (Publicar e pagar RN11; decisão 515(3)
       expect(payouts.execute).toHaveBeenCalledTimes(1);
       expect(reconcile.daily).toHaveBeenCalledWith({
         now: expect.any(Date) as Date,
-        quotaExhausted,
+        gatewayStopped,
       });
       expect(reconcile.webhooks).not.toHaveBeenCalled();
     },
