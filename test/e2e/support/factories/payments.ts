@@ -92,7 +92,8 @@ export function devPaymentEvent({
 /**
  * Publica pelo caminho pago (Publicar e pagar RN17; B2-17): paga no cartão e
  * confirma pela rota dev, que processa em linha (RN21). Substitui a Cortesia
- * nos testes que só precisam de um site publicado.
+ * nos testes que só precisam de um site publicado. À vista, a parcela já entra na conta do Kore:
+ * a comissão é uma só e libera no prazo. Em mais vezes, nenhuma entra (decisão 524(1)).
  */
 export async function publishByPayment({
   app,
@@ -100,19 +101,23 @@ export async function publishByPayment({
   weddingId,
   endDate,
   payerTaxId,
+  installments = 1,
 }: {
   app: INestApplication;
   cookie: string;
   weddingId: string;
   endDate: string;
   payerTaxId?: string;
+  installments?: number;
 }): Promise<{ paymentId: string }> {
   const created = expectStatus(
-    await payForPublication({ app, cookie, weddingId, endDate, payerTaxId }),
+    await payForPublication({ app, cookie, weddingId, endDate, payerTaxId, installments }),
     201,
   );
   const paymentId = created.body.paymentId as string;
   expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200);
+  if (installments === 1)
+    expectStatus(await devPaymentEvent({ app, paymentId, event: 'installment-received' }), 200);
   return { paymentId };
 }
 

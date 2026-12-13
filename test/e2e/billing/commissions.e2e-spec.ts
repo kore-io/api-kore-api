@@ -51,10 +51,12 @@ describe('Comissões do indicador (Comissões RN01 a RN06; banco real)', () => {
     referrer = 'active',
     ratePercent = 20,
     selfReferral = false,
+    installments,
   }: {
     referrer?: 'active' | 'blocked' | 'none';
     ratePercent?: number;
     selfReferral?: boolean;
+    installments?: number;
   } = {}) {
     const ana = await signedInUser({ app });
     // Um CPF por rodada: o hash do indicador é único no kore_test compartilhado.
@@ -90,6 +92,7 @@ describe('Comissões do indicador (Comissões RN01 a RN06; banco real)', () => {
       weddingId,
       endDate,
       payerTaxId,
+      installments,
     });
     return { ana, weddingId, paymentId, referrerId };
   }
@@ -197,26 +200,49 @@ describe('Comissões do indicador (Comissões RN01 a RN06; banco real)', () => {
     expect(await commissionOf(paymentId)).toMatchObject({ status: 'available' });
     expect(await logActionsOf(paymentId)).toEqual(['commission.available', 'commission.created']);
     const referrer = await db.referrer.findUniqueOrThrow({ where: { id: referrerId! } });
-    const [notice] = await db.notification.findMany({
+    // Os dois avisos da rodada têm o mesmo createdAt: cada um pelo seu groupKey, sem contar com a
+    // ordem do banco.
+    const notices = await db.notification.findMany({
       where: { userId: referrer.userId, type: 'commission' },
     });
-    expect(notice).toMatchObject({ weddingId, groupKey: `commission:${commission.id}` });
-    expect(notice.payload).toEqual([
-      expect.objectContaining({
-        amountCents: commission.amountCents,
-        partnerNames: ['Ana', 'Marcos'],
-      }),
-    ]);
+    expect(notices).toHaveLength(2);
+    const noticeOf = (groupKey: string) => notices.find((row) => row.groupKey === groupKey);
+    expect(noticeOf(`commission:${commission.id}`)).toMatchObject({
+      weddingId,
+      payload: [{ amountCents: commission.amountCents, partnerNames: ['Ana', 'Marcos'] }],
+    });
+    // 524(5): a comissão sozinha já passa do mínimo do repasse.
+    expect(noticeOf(`commission-minimum:${commission.id}`)).toMatchObject({
+      weddingId,
+      payload: [{ kind: 'payout_minimum', amountCents: commission.amountCents }],
+    });
     expect(await release.execute({ now: at4am, referrerId: referrerId! })).toEqual({ released: 0 });
   });
 
-  /** Como a versão anterior grava, se o servidor voltar a ela: sem a entrada da parcela. */
+  /**
+   * A comissão de antes da divisão, num cartão em 2x: uma linha só, sem o prazo separado e sem a
+   * entrada da parcela (as que já existem em produção, ou a versão anterior no ar de novo).
+   */
   async function withoutReceipt(data: { availableAt?: Date } = {}) {
-    const scene = await published();
-    const commission = (await commissionOf(scene.paymentId))!;
-    const { id, ...rest } = commission;
-    await db.commission.delete({ where: { id } });
-    await db.commission.create({ data: { ...rest, ...data, receivedAt: null } });
+    const scene = await published({ installments: 2 });
+    const where = { paymentId: scene.paymentId };
+    const parts = await db.commission.findMany({ where, orderBy: { installmentNumber: 'asc' } });
+    const { paidAt } = await db.payment.findUniqueOrThrow({ where: { id: scene.paymentId } });
+    await db.commission.deleteMany({ where });
+    await db.commission.create({
+      data: {
+        ...parts[0],
+        id: undefined,
+        installmentNumber: 1,
+        installmentCount: 1,
+        amountCents: parts.reduce((sum, part) => sum + part.amountCents, 0),
+        baseAmountCents: parts.reduce((sum, part) => sum + part.baseAmountCents, 0),
+        availableAt: new Date(paidAt!.getTime() + 30 * DAY),
+        holdUntil: null,
+        ...data,
+        receivedAt: null,
+      },
+    });
     return { ...scene, referrerId: scene.referrerId! };
   }
 

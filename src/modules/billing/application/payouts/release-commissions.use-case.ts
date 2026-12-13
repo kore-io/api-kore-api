@@ -5,10 +5,18 @@ import {
 } from '@/modules/billing/application/ports/commission-notices.port';
 import {
   COMMISSION_RELEASE,
+  type CommissionNotice,
   type CommissionRelease,
 } from '@/modules/billing/application/ports/commission-release.port';
 
 const logger = new Logger('ReleaseCommissions');
+
+/**
+ * Quase toda trava dura milissegundos (um webhook, um pedido de repasse): vale insistir um pouco
+ * antes de deixar a comissão para o dia seguinte.
+ */
+const ATTEMPTS = 3;
+const PAUSE_MS = 500;
 
 /**
  * A rotina diária da liberação das comissões (Comissões do indicador RN02 e
@@ -31,16 +39,40 @@ export class ReleaseCommissions {
     now: Date;
     referrerId?: string;
   }): Promise<{ released: number }> {
-    const released = await this.store.release({ now, referrerId });
-    if (released.length > 0) {
-      try {
-        await this.notices.released({
-          items: released.map((row) => ({ userId: row.referrerUserId, weddingId: row.weddingId })),
+    let released = 0;
+    let skipped: string[] = [];
+    const notices: CommissionNotice[] = [];
+    try {
+      for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+        const round = await this.store.release({
+          now,
+          referrerId,
+          partial: attempt === ATTEMPTS,
         });
-      } catch (error) {
-        logger.warn(`Avisos da comissão não enfileirados: ${(error as Error).name}`);
+        released += round.released.length;
+        notices.push(...round.notices);
+        skipped = round.skipped;
+        if (skipped.length === 0) break;
+        if (attempt < ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
       }
+    } finally {
+      // O que já liberou é avisado numa vez só, mesmo que uma tentativa seguinte falhe.
+      await this.notify({ notices });
     }
-    return { released: released.length };
+    if (skipped.length > 0)
+      logger.warn(
+        `Casamento ou indicador ocupado: ${skipped.length} comissões ficam para a próxima rodada ` +
+          `(${skipped.slice(0, 20).join(', ')}).`,
+      );
+    return { released };
+  }
+
+  private async notify({ notices }: { notices: CommissionNotice[] }): Promise<void> {
+    if (notices.length === 0) return;
+    try {
+      await this.notices.released({ items: notices });
+    } catch (error) {
+      logger.warn(`Avisos da comissão não enfileirados: ${(error as Error).name}`);
+    }
   }
 }

@@ -55,39 +55,44 @@ export class PrismaReferrerAdminStore implements ReferrerAdminStore {
     return row ?? null;
   }
 
-  async lockCommission({
+  async lockCommissionParts({
     commissionId,
   }: {
     commissionId: string;
-  }): Promise<LockedCommission | null> {
+  }): Promise<LockedCommission[]> {
     const found = await this.db().commission.findUnique({
       where: { id: commissionId },
-      select: { referrerId: true },
+      select: { referrerId: true, paymentId: true },
     });
-    if (!found) return null;
+    if (!found) return [];
     // G2: Referrer → Payout → Commission. Com o Referrer travado, o payoutId
-    // da comissão não muda (o pedido e o Pagar também travam o Referrer).
+    // das partes não muda (o pedido e o Pagar também travam o Referrer).
     await this.db()
       .$queryRaw`SELECT id FROM referrers WHERE id = ${found.referrerId}::uuid FOR UPDATE`;
-    const [link] = await this.db().$queryRaw<{ payoutId: string | null }[]>`
-      SELECT payout_id AS "payoutId" FROM commissions WHERE id = ${commissionId}::uuid`;
-    const [payout] = link?.payoutId
-      ? await this.db().$queryRaw<{ status: LockedCommission['payoutStatus'] }[]>`
-          SELECT status::text AS status FROM payouts WHERE id = ${link.payoutId}::uuid FOR UPDATE`
-      : [];
+    const payouts = await this.db().$queryRaw<
+      { id: string; status: NonNullable<LockedCommission['payoutStatus']> }[]
+    >`
+      SELECT id, status::text AS status FROM payouts
+      WHERE id IN (SELECT payout_id FROM commissions WHERE payment_id = ${found.paymentId}::uuid)
+      ORDER BY id FOR UPDATE`;
     // O weddingBlocked é só leitura (o FOR UPDATE trava só a comissão): o
     // bloqueio do casamento trava o Wedding antes do Referrer, e travá-lo aqui
     // inverteria a ordem (G2). Serve ao aviso do modal (decisão 284(3)).
-    const [row] = await this.db().$queryRaw<Omit<LockedCommission, 'payoutStatus'>[]>`
+    const rows = await this.db().$queryRaw<Omit<LockedCommission, 'payoutStatus'>[]>`
       SELECT c.id, c.referrer_id AS "referrerId", c.status::text AS status,
              c.amount_cents AS "amountCents", c.available_at AS "availableAt",
-             c.received_at AS "receivedAt",
+             c.received_at AS "receivedAt", c.installment_number AS "installmentNumber",
              c.payout_id AS "payoutId",
              (SELECT w.blocked_at IS NOT NULL FROM weddings w WHERE w.id = c.wedding_id)
                AS "weddingBlocked",
              (SELECT p.status::text FROM payments p WHERE p.id = c.payment_id) AS "paymentStatus"
-      FROM commissions c WHERE c.id = ${commissionId}::uuid FOR UPDATE`;
-    return row ? { ...row, payoutStatus: payout?.status ?? null } : null;
+      FROM commissions c WHERE c.payment_id = ${found.paymentId}::uuid ORDER BY c.id FOR UPDATE`;
+    return rows
+      .sort((a, b) => a.installmentNumber - b.installmentNumber)
+      .map((row) => ({
+        ...row,
+        payoutStatus: payouts.find(({ id }) => id === row.payoutId)?.status ?? null,
+      }));
   }
 
   async blockReferrer({
@@ -154,79 +159,80 @@ export class PrismaReferrerAdminStore implements ReferrerAdminStore {
   }
 
   async blockCommission({
-    commission,
+    parts,
     adminUserId,
     reason,
     now,
   }: {
-    commission: LockedCommission;
+    parts: readonly LockedCommission[];
     adminUserId: string;
     reason: string;
     now: Date;
   }): Promise<{ heldPayoutId: string | null }> {
     const tx = this.db();
-    await tx.commission.update({
-      where: { id: commission.id },
+    await tx.commission.updateMany({
+      where: { id: { in: parts.map(({ id }) => id) } },
       data: { status: 'blocked', blockReason: 'admin' },
     });
     let heldPayoutId: string | null = null;
-    if (commission.payoutId) {
+    for (const payoutId of new Set(parts.flatMap((part) => part.payoutId ?? []))) {
       // O repasse pedido fica retido; o já retido (ex.: pix_key_change) troca
       // de motivo e espera o Admin, sem voltar sozinho no fim da troca da chave
       // (Comissões RN03; Repasse RN06 (e), como a decisão 286(a)).
       const held = await tx.payout.updateMany({
-        where: { id: commission.payoutId, status: { in: [...BLOCKABLE_PAYOUT_STATUSES] } },
+        where: { id: payoutId, status: { in: [...BLOCKABLE_PAYOUT_STATUSES] } },
         data: { status: 'held', holdReason: 'commission_blocked' },
       });
-      if (held.count > 0) heldPayoutId = commission.payoutId;
+      if (held.count > 0) heldPayoutId = payoutId;
     }
-    await this.log({
-      action: 'commission.blocked',
-      entityType: 'commission',
-      entityId: commission.id,
-      adminUserId,
-      data: {
-        reason,
-        referrerId: commission.referrerId,
-        amountCents: commission.amountCents,
-        previousStatus: commission.status,
-        heldPayoutId,
-      },
-      now,
-    });
+    for (const part of parts)
+      await this.log({
+        action: 'commission.blocked',
+        entityType: 'commission',
+        entityId: part.id,
+        adminUserId,
+        data: {
+          reason,
+          referrerId: part.referrerId,
+          amountCents: part.amountCents,
+          previousStatus: part.status,
+          heldPayoutId: part.payoutId === heldPayoutId ? heldPayoutId : null,
+        },
+        now,
+      });
     return { heldPayoutId };
   }
 
   async unblockCommission({
-    commission,
-    status,
+    parts,
     adminUserId,
     reason,
     now,
   }: {
-    commission: LockedCommission;
-    status: 'pending' | 'available' | 'held';
+    parts: readonly (LockedCommission & { nextStatus: 'pending' | 'available' | 'held' })[];
     adminUserId: string;
     reason: string;
     now: Date;
   }): Promise<void> {
-    await this.db().commission.update({
-      where: { id: commission.id },
-      data: { status, blockReason: null },
-    });
-    await this.log({
-      action: 'commission.unblocked',
-      entityType: 'commission',
-      entityId: commission.id,
-      adminUserId,
-      data: {
-        reason,
-        referrerId: commission.referrerId,
-        amountCents: commission.amountCents,
-        status,
-      },
-      now,
-    });
+    for (const part of parts) {
+      await this.db().commission.update({
+        where: { id: part.id },
+        data: { status: part.nextStatus, blockReason: null },
+      });
+      await this.log({
+        action: 'commission.unblocked',
+        entityType: 'commission',
+        entityId: part.id,
+        adminUserId,
+        data: {
+          reason,
+          referrerId: part.referrerId,
+          amountCents: part.amountCents,
+          status: part.nextStatus,
+        },
+        now,
+      });
+    }
   }
 
   async addAdjustment({

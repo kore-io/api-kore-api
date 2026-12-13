@@ -35,8 +35,15 @@ export class WeddingLifecycleProcessor extends WorkerHost {
     const now = new Date();
     const tally = await this.advance.execute({ now });
     // A liberação das comissões na mesma rodada diária (Comissões RN02).
-    const { released } = await this.commissions.execute({ now });
-    if (released > 0) logger.log(`Comissões liberadas: ${released}.`);
+    // A falha dela não para o encerramento nem a retenção; o job falha no fim, para aparecer.
+    let releaseError: unknown = null;
+    try {
+      const { released } = await this.commissions.execute({ now });
+      if (released > 0) logger.log(`Comissões liberadas: ${released}.`);
+    } catch (error) {
+      releaseError = error;
+      logger.error(`A liberação das comissões falhou: ${(error as Error).name}.`);
+    }
     // O repasse de encerramento de quem saiu, com as comissões já liberadas (Conta RN15).
     const closing = await this.closing.execute({ now });
     if (
@@ -56,6 +63,7 @@ export class WeddingLifecycleProcessor extends WorkerHost {
       `Ciclo de vida: ${tally.grace} em carência, ${tally.expired} expirados, ` +
         `${tally.notices} avisos, ${tally.errors} falhas.`,
     );
+    if (releaseError) throw releaseError as Error;
     return tally;
   }
 

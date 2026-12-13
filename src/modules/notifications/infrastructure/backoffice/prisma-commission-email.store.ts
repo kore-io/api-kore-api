@@ -4,6 +4,7 @@ import type {
   CommissionEmailStore,
   LockedCommissionEmail,
 } from '@/modules/notifications/application/ports/commission-email-store.port';
+import { commissionEmailContent } from '@/modules/notifications/application/commission-notice';
 import { activeEmail } from '@/shared/kernel/account/active-email';
 
 /** O envio cabe na transação (o SMTP aceita em segundos). */
@@ -46,7 +47,7 @@ export class PrismaCommissionEmailStore implements CommissionEmailStore {
           SELECT commission_emailed_through FROM notification_digest_states
           WHERE user_id = ${userId}::uuid FOR UPDATE`;
         const through = state?.commission_emailed_through ?? null;
-        const [user, preference, newest] = await Promise.all([
+        const [user, preference, pending] = await Promise.all([
           tx.user.findUniqueOrThrow({
             where: { id: userId },
             select: { email: true, name: true, status: true, emailIssue: true },
@@ -55,14 +56,14 @@ export class PrismaCommissionEmailStore implements CommissionEmailStore {
             where: { userId, weddingId: null, type: 'commission' },
             select: { email: true },
           }),
-          tx.notification.findFirst({
+          tx.notification.findMany({
             where: {
               userId,
               type: 'commission',
               ...(through ? { createdAt: { gt: through } } : {}),
             },
             orderBy: { createdAt: 'desc' },
-            select: { createdAt: true },
+            select: { createdAt: true, payload: true },
           }),
         ]);
         // A conta excluída não recebe e-mail, nem esperando a lápide (Conta RN10).
@@ -74,7 +75,8 @@ export class PrismaCommissionEmailStore implements CommissionEmailStore {
           email: activeEmail(user),
           firstName: user.name?.trim().split(/\s+/)[0] || null,
           frequency: preference?.email ?? 'daily',
-          newestPendingAt: newest?.createdAt ?? null,
+          newestPendingAt: pending[0]?.createdAt ?? null,
+          content: commissionEmailContent({ payloads: pending.map(({ payload }) => payload) }),
         });
         if (cursor)
           await tx.notificationDigestState.update({

@@ -1,5 +1,12 @@
 import type { EmailFrequency } from './notification-store.port';
 
+/** O texto do e-mail de comissão; com o saldo mínimo no meio, só ele (decisão 526(4)). */
+export type CommissionEmailContent =
+  | { kind: 'payout_minimum' }
+  | { kind: 'part'; total: number; couple: string }
+  | { kind: 'several_with_parts' }
+  | { kind: 'single_parts' };
+
 /** O que o e-mail de comissão precisa, travado por pessoa (decisão 242). */
 export interface LockedCommissionEmail {
   email: string;
@@ -8,6 +15,8 @@ export interface LockedCommissionEmail {
   frequency: EmailFrequency;
   /** A notificação `commission` mais nova ainda não avisada por e-mail; nula sem nenhuma. */
   newestPendingAt: Date | null;
+  /** O que os avisos ainda não enviados dizem: escolhe o texto (decisões 524(5) e 526(4)). */
+  content: CommissionEmailContent;
 }
 
 /**

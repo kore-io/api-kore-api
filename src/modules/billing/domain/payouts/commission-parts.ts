@@ -30,30 +30,29 @@ export interface CommissionPartsSummary {
   late: boolean;
 }
 
-/** A parte que aguarda e passou do dia previsto sem a parcela entrar (decisão 524(6)). */
-export function isLatePart({
-  part,
-  now,
-}: {
-  part: Pick<CommissionPart, 'status' | 'availableAt' | 'receivedAt'>;
-  now: Date;
-}): boolean {
+type Releasing = Pick<CommissionPart, 'status' | 'availableAt' | 'receivedAt'>;
+
+/**
+ * A parte que aguarda e passou do dia previsto sem a parcela entrar (decisão 524(6)). O dia de
+ * `now` é calculado uma vez, para uma lista inteira de partes.
+ */
+export function latePartCheck({ now }: { now: Date }): (part: Releasing) => boolean {
   const dayOf = (at: Date) => localDate({ at, timezone: DEFAULT_TIMEZONE });
-  return (
-    part.status === 'pending' && part.receivedAt === null && dayOf(part.availableAt) < dayOf(now)
-  );
+  const today = dayOf(now);
+  return (part) =>
+    part.status === 'pending' && part.receivedAt === null && dayOf(part.availableAt) < today;
 }
 
 /** A menor data das que aguardam; a atrasada não tem data (decisão 524(6)). */
 export function nextPartRelease({
   parts,
-  now,
+  isLate,
 }: {
-  parts: readonly Pick<CommissionPart, 'status' | 'availableAt' | 'receivedAt'>[];
-  now: Date;
+  parts: readonly Releasing[];
+  isLate: (part: Releasing) => boolean;
 }): Date | null {
   return parts
-    .filter((part) => part.status === 'pending' && !isLatePart({ part, now }))
+    .filter((part) => part.status === 'pending' && !isLate(part))
     .reduce<Date | null>(
       (next, { availableAt }) => (next === null || availableAt < next ? availableAt : next),
       null,
@@ -85,6 +84,7 @@ export function groupCommissionParts<T extends CommissionPart & { id: string; pa
   rows: readonly T[];
   now: Date;
 }): (T & { parts: CommissionPartsSummary })[] {
+  const isLate = latePartCheck({ now });
   const byPayment = new Map<string, T[]>();
   for (const row of rows) {
     const parts = byPayment.get(row.paymentId);
@@ -109,9 +109,61 @@ export function groupCommissionParts<T extends CommissionPart & { id: string; pa
         availableCents: sum((part) => part.status === 'available' && part.payoutId === null),
         inPayoutCents: sum((part) => part.status === 'available' && part.payoutId !== null),
         paidCents: sum((part) => part.status === 'paid'),
-        nextReleaseAt: nextPartRelease({ parts, now }),
-        late: parts.some((part) => isLatePart({ part, now })),
+        nextReleaseAt: nextPartRelease({ parts, isLate }),
+        late: parts.some(isLate),
       },
     };
   });
+}
+
+/** Uma parte nova, com a parcela do pagamento a que ela está presa. */
+export interface NewCommissionPart {
+  installmentNumber: number;
+  installmentCount: number;
+  /** A parcela do cartão que a libera: com menos partes que parcelas, as últimas (524(2)). */
+  paymentInstallment: number;
+  amountCents: number;
+  baseAmountCents: number;
+}
+
+/**
+ * Divide a comissão pelas parcelas do pagamento (decisão 524(1) e (2)): partes iguais em
+ * centavos, com a sobra na última, e nunca uma parte zero. As duas somas fecham.
+ */
+export function splitCommission({
+  amountCents,
+  baseAmountCents,
+  installments,
+}: {
+  amountCents: number;
+  baseAmountCents: number;
+  installments: number;
+}): NewCommissionPart[] {
+  const count = Math.max(1, Math.min(installments, amountCents, baseAmountCents));
+  const share = (total: number, number: number) => {
+    const each = Math.floor(total / count);
+    return number < count ? each : total - each * (count - 1);
+  };
+  return Array.from({ length: count }, (_, index) => {
+    const number = index + 1;
+    return {
+      installmentNumber: number,
+      installmentCount: count,
+      paymentInstallment: installments - count + number,
+      amountCents: share(amountCents, number),
+      baseAmountCents: share(baseAmountCents, number),
+    };
+  });
+}
+
+/** Quando a parte libera: com a parcela na conta e o prazo mínimo cumprido, o que vier depois. */
+export function partAvailableAt({
+  holdUntil,
+  installment,
+}: {
+  holdUntil: Date;
+  installment: { expectedAt: Date; receivedAt: Date | null };
+}): Date {
+  const entry = installment.receivedAt ?? installment.expectedAt;
+  return entry > holdUntil ? entry : holdUntil;
 }

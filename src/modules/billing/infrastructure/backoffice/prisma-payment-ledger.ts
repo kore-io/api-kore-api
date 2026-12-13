@@ -7,6 +7,11 @@ import {
   newCommission,
 } from '@/modules/billing/domain/payouts/commission';
 import {
+  partAvailableAt,
+  splitCommission,
+} from '@/modules/billing/domain/payouts/commission-parts';
+import {
+  CARD_INSTALLMENT_DAYS,
   LATE_INSTALLMENT_ENTITY,
   type PaymentInstallment,
 } from '@/modules/billing/domain/payments/payment-installments';
@@ -19,6 +24,8 @@ import type {
 } from '@/modules/billing/application/ports/payment-ledger.port';
 
 const day = (value: Date | null): string | null => value?.toISOString().slice(0, 10) ?? null;
+const DAY_MS = 24 * 60 * 60_000;
+
 const firstName = (value: string | null | undefined): string =>
   (value ?? '').trim().split(/\s+/)[0] ?? '';
 
@@ -168,6 +175,39 @@ export class PrismaPaymentLedger implements PaymentLedger {
             updated_at = EXCLUDED.updated_at
         WHERE i.received_at IS NULL
           AND (EXCLUDED.received_at IS NOT NULL OR i.expected_at <> EXCLUDED.expected_at)`;
+    await this.followInstallments({ paymentId, now });
+  }
+
+  /**
+   * As partes da comissão seguem as parcelas, em qualquer estado delas (decisão 524(1)): a
+   * entrada é gravada uma vez, e a previsão acompanha o gateway até lá. Quem libera é a rotina.
+   */
+  private async followInstallments({
+    paymentId,
+    now,
+  }: {
+    paymentId: string;
+    now: Date;
+  }): Promise<void> {
+    const behind = Prisma.sql`
+      FROM payments p, payment_installments i
+      WHERE c.payment_id = ${paymentId}::uuid AND p.id = c.payment_id AND i.payment_id = p.id
+        AND i.installment_number = p.installments - c.installment_count + c.installment_number
+        AND c.received_at IS NULL AND c.hold_until IS NOT NULL
+        AND (i.received_at IS NOT NULL
+             OR c.available_at <> GREATEST(c.hold_until, i.expected_at))`;
+    const [{ any }] = await this.db().$queryRaw<{ any: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM commissions c, LATERAL (SELECT 1 ${behind}) changed) AS any`;
+    if (!any) return;
+    // A trava da cadeia só quando há o que mudar (G2): o reenvio do gateway é frequente.
+    await this.lockCommissionChain({ paymentId });
+    await this.db().$executeRaw`
+      UPDATE commissions c
+      SET received_at = i.received_at,
+          available_at = GREATEST(c.hold_until, COALESCE(i.received_at, i.expected_at)),
+          updated_at = ${now}
+      ${behind}`;
   }
 
   installments({ paymentId }: { paymentId: string }): Promise<PaymentInstallment[]> {
@@ -600,8 +640,14 @@ export class PrismaPaymentLedger implements PaymentLedger {
         installmentInterestCents: true,
         payerTaxIdHash: true,
         paidAt: true,
+        method: true,
+        installments: true,
+        installmentRows: true,
+        _count: { select: { commissions: true } },
       },
     });
+    // Uma vez por pagamento (o Payment está travado): repetir não mistura divisões.
+    if (payment._count.commissions > 0) return;
     const commission = newCommission({
       amountCents: payment.amountCents,
       installmentInterestCents: payment.installmentInterestCents,
@@ -616,25 +662,38 @@ export class PrismaPaymentLedger implements PaymentLedger {
       select: { commissionHoldDays: true },
     });
     const paidAt = payment.paidAt ?? now;
-    const availableAt = new Date(
-      paidAt.getTime() + (settings?.commissionHoldDays ?? 30) * 24 * 60 * 60_000,
-    );
+    const holdUntil = new Date(paidAt.getTime() + (settings?.commissionHoldDays ?? 30) * DAY_MS);
+    const parts = splitCommission({
+      amountCents: commission.amountCents,
+      baseAmountCents: commission.baseAmountCents,
+      installments: payment.installments,
+    });
     await this.db().commission.createMany({
-      data: [
-        {
-          id: uuidV7({ now: now.getTime() }),
+      data: parts.map(({ paymentInstallment, ...part }, index) => {
+        // Sem notícia do gateway, a previsão é a regra do cartão: uma parcela a cada 32 dias.
+        const installment = payment.installmentRows.find(
+          ({ number }) => number === paymentInstallment,
+        ) ?? {
+          expectedAt:
+            payment.method === 'pix'
+              ? paidAt
+              : new Date(paidAt.getTime() + paymentInstallment * CARD_INSTALLMENT_DAYS * DAY_MS),
+          receivedAt: payment.method === 'pix' ? paidAt : null,
+        };
+        return {
+          id: uuidV7({ now: now.getTime() + index }),
           referrerId: row.referrerId,
           weddingId,
           paymentId,
-          baseAmountCents: commission.baseAmountCents,
+          ...part,
           ratePercent: row.ratePercent,
-          amountCents: commission.amountCents,
           status: commission.status,
           blockReason: commission.blockReason,
-          availableAt,
-          receivedAt: paidAt,
-        },
-      ],
+          holdUntil,
+          availableAt: partAvailableAt({ holdUntil, installment }),
+          receivedAt: installment.receivedAt,
+        };
+      }),
       skipDuplicates: true,
     });
   }
@@ -719,7 +778,7 @@ export class PrismaPaymentLedger implements PaymentLedger {
     paymentId: string;
     now: Date;
     reason: 'refund' | 'chargeback';
-  }): Promise<void> {
+  }): Promise<{ parts: number }> {
     await this.lockCommissionChain({ paymentId });
     // Fora de repasse ou num repasse pedido ou retido (RN05): reversed; o
     // trigger payout_follows_commission retém o repasse (Repasse RN06 (a)).
@@ -753,6 +812,7 @@ export class PrismaPaymentLedger implements PaymentLedger {
           reason,
         })),
       });
+    return { parts: await this.db().commission.count({ where: { paymentId } }) };
   }
 
   async openAlert({

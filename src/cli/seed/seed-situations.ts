@@ -12,6 +12,7 @@ import {
   SAMPLE_SUPPORT_ALERT,
   type SampleSituationPayment,
 } from './sample-situations';
+import { seedCommissionParts, seedInstallments } from './seed-commission-parts';
 import type { SeedCrypto } from './seed-crypto';
 
 type Tx = Prisma.TransactionClient;
@@ -276,6 +277,14 @@ async function createSituationPayment({
       data: { endDate: asDate(periodEnd), paidThrough: asDate(periodEnd) },
     });
 
+  const installments = await seedInstallments({
+    tx,
+    paymentId,
+    method: sample.method,
+    installments: lines.installments,
+    paidAt,
+    now,
+  });
   if (!referrer || !sample.commission) return null;
   const commission = newCommission({
     amountCents: lines.totalCents,
@@ -286,28 +295,22 @@ async function createSituationPayment({
     payerTaxIdHash: payer.hash,
   });
   if (commission.kind === 'none') return null;
-  return (
-    await tx.commission.create({
-      data: {
-        id: uuidV7({ now: paidAt.getTime() }),
-        createdAt: paidAt,
-        referrerId: referrer.id,
-        weddingId,
-        paymentId,
-        baseAmountCents: commission.baseAmountCents,
-        ratePercent: referrer.ratePercent,
-        amountCents: commission.amountCents,
-        status: sample.commission,
-        availableAt: new Date(paidAt.getTime() + settings.commissionHoldDays * DAY_MS),
-        receivedAt: paidAt,
-        reversedAt:
-          sample.commission === 'reversed'
-            ? ago({ now, days: sample.refund?.completedDaysAgo ?? 0 })
-            : null,
-      },
-      select: { id: true },
-    })
-  ).id;
+  const parts = await seedCommissionParts({
+    tx,
+    payment: { id: paymentId, weddingId, referrerId: referrer.id, paidAt },
+    installments,
+    commission: { ...commission, ratePercent: referrer.ratePercent },
+    fixed: {
+      status: sample.commission,
+      reversedAt:
+        sample.commission === 'reversed'
+          ? ago({ now, days: sample.refund?.completedDaysAgo ?? 0 })
+          : null,
+    },
+    holdDays: settings.commissionHoldDays,
+    now,
+  });
+  return parts[0].id;
 }
 
 /** O casamento bloqueado pelo Admin; a comissão dele fica blocked/wedding_blocked (feita no pagamento de exemplo). */
@@ -404,7 +407,7 @@ async function grantCourtesy({
   });
 }
 
-/** O repasse de Lucas retido pela contestação: a comissão de Larissa e Pedro, held, vai nele (Repasse RN06). */
+/** O repasse de Lucas retido pela contestação: a primeira parte da comissão de Larissa e Pedro, held, vai nele (Repasse RN06). */
 async function createHeldPayout({
   tx,
   referrerId,
@@ -475,10 +478,13 @@ async function createRejectedPayout({
   pixKey: { id: string; masked: string };
   now: Date;
 }): Promise<void> {
-  // O repasse recusado levaria o saldo de então: as comissões de Sofia e Matheus e de Paula e Diego
+  // O repasse recusado levaria o saldo de então: a primeira parte da de Sofia e Matheus e a de Paula e Diego
   // (a dele só foi bloqueada depois). Pede-se depois de as duas liberarem.
   const balance = await tx.commission.findMany({
-    where: { wedding: { slug: { in: ['sofia-e-matheus', 'paula-e-diego'] } } },
+    where: {
+      wedding: { slug: { in: ['sofia-e-matheus', 'paula-e-diego'] } },
+      installmentNumber: 1,
+    },
     select: { amountCents: true, availableAt: true },
   });
   const requestedAt = new Date(

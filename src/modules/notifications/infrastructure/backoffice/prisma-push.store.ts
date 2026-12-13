@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
+import { commissionNoticeOf } from '@/modules/notifications/application/commission-notice';
 import type {
   PushStore,
   PushType,
@@ -16,11 +17,13 @@ export class PrismaPushStore implements PushStore {
     userId,
     weddingId,
     type,
+    groupKey,
     now,
   }: {
     userId: string;
     weddingId: string;
     type: PushType;
+    groupKey?: string;
     now: Date;
   }): ReturnType<PushStore['recipient']> {
     // A comissão é da pessoa indicadora, com ou sem vínculo no casamento
@@ -52,7 +55,7 @@ export class PrismaPushStore implements PushStore {
         },
       }),
       this.prisma.notification.findFirst({
-        where: { userId, weddingId, type, readAt: null },
+        where: { userId, weddingId, type, readAt: null, ...(groupKey ? { groupKey } : {}) },
         orderBy: { updatedAt: 'desc' },
         select: { groupKey: true, count: true, payload: true },
       }),
@@ -81,6 +84,9 @@ export class PrismaPushStore implements PushStore {
             groupKey: notification.groupKey,
             count: notification.count,
             firstGroupName: first?.name ?? null,
+            ...(type === 'commission'
+              ? { commission: commissionNoticeOf({ payload: notification.payload }) }
+              : {}),
           }
         : null,
     };

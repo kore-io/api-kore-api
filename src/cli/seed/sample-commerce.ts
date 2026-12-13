@@ -50,10 +50,11 @@ export interface SamplePayment {
 
 export const SAMPLE_PAYMENTS: readonly SamplePayment[] = [
   {
-    // Em 2x no cartão final 4821 (Dados de exemplo do Kore): a comissão já foi recebida, no repasse pago.
+    // Em 2x no cartão final 4821 (Dados de exemplo do Kore): as duas parcelas já entraram (a segunda
+    // 64 dias depois de pagar), antes do repasse pago, que levou a comissão inteira (decisão 524).
     idempotencyKey: '0197c8a0-5eed-7000-8000-000000000001',
     weddingSlug: 'ana-e-marcos',
-    paidDaysAgo: 75,
+    paidDaysAgo: 110,
     method: 'card',
     installments: 2,
     cardLast4: '4821',
@@ -82,6 +83,7 @@ export const SAMPLE_PAYMENTS: readonly SamplePayment[] = [
     cardLast4: '1032',
     payerName: 'Sofia Nogueira',
     payerTaxId: TEST_CPF.sofia,
+    // Só a primeira das 6 parcelas entrou: a parte dela está no repasse pedido, e as outras aguardam.
     commission: 'in_open_payout',
   },
   {
@@ -165,7 +167,7 @@ export const SAMPLE_PIX_KEYS: readonly SamplePixKey[] = [
   },
 ];
 
-/** Os repasses de Juliana: um pago (o de Ana e Marcos) e um pedido (o de Sofia e Matheus e o ajuste). */
+/** Os repasses de Juliana: um pago (o de Ana e Marcos) e um pedido (a 1ª parte do de Sofia e Matheus e o ajuste). */
 export const SAMPLE_PAYOUTS = {
   paid: {
     idempotencyKey: '0197c8a0-5eed-7000-8000-0000000000a1',

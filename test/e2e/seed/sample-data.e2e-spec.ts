@@ -126,7 +126,8 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     expect(before.plannerTemplates).toBe(4);
     expect(before).toMatchObject({
       payments: 11,
-      commissions: 8,
+      // 8 pagamentos com comissão: 2x de Ana, 6x de Sofia e as outras, uma parte por parcela.
+      commissions: 20,
       payouts: 4,
       pixKeys: 5,
       alerts: 2,
@@ -754,7 +755,13 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     const commissionOf = (slug: string) =>
       db.commission.findFirstOrThrow({
         where: { wedding: { slug } },
+        orderBy: { installmentNumber: 'asc' },
         include: { payment: true, payout: true },
+      });
+    const partsOf = (slug: string) =>
+      db.commission.findMany({
+        where: { wedding: { slug } },
+        orderBy: { installmentNumber: 'asc' },
       });
 
     it('Comissões RN01 a RN04 - cada pagamento aplicado tem a comissão do jeito do exemplo: paga, no repasse pedido, bloqueada pelo casamento, a liberar e bloqueada por autoindicação', async () => {
@@ -764,18 +771,35 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       const paid = await commissionOf('ana-e-marcos');
       expect(paid).toMatchObject({
         status: 'paid',
-        baseAmountCents: paid.payment.amountCents,
-        amountCents: Math.floor((paid.payment.amountCents * juliana.ratePercent + 50) / 100),
         ratePercent: juliana.ratePercent,
         paidAt: expect.any(Date),
         payment: { status: 'paid', installments: 2, cardLast4: '4821' },
         payout: { status: 'paid', paidByUserId: expect.any(String) },
       });
-      expect(paid.payout?.amountCents).toBe(paid.amountCents);
+      // Decisão 524(1): em 2x, as duas partes somam a comissão e foram no repasse pago.
+      const paidParts = await partsOf('ana-e-marcos');
+      const sum = (key: 'amountCents' | 'baseAmountCents') =>
+        paidParts.reduce((total, part) => total + part[key], 0);
+      expect(paidParts.map((part) => part.payoutId)).toEqual([paid.payoutId, paid.payoutId]);
+      expect(sum('baseAmountCents')).toBe(paid.payment.amountCents);
+      expect(sum('amountCents')).toBe(
+        Math.floor((paid.payment.amountCents * juliana.ratePercent + 50) / 100),
+      );
+      expect(paid.payout?.amountCents).toBe(sum('amountCents'));
       expect(await commissionOf('sofia-e-matheus')).toMatchObject({
         status: 'available',
         payout: { status: 'requested' },
       });
+      // Em 6x, só a primeira parcela entrou: as outras partes aguardam, sem data passada.
+      const sofia = await partsOf('sofia-e-matheus');
+      expect(sofia.map(({ status }) => status)).toEqual([
+        'available',
+        ...Array.from({ length: 5 }, () => 'pending'),
+      ]);
+      for (const part of sofia.slice(1)) {
+        expect(part).toMatchObject({ receivedAt: null, payoutId: null });
+        expect(part.availableAt.getTime()).toBeGreaterThan(Date.now());
+      }
       // O casamento de Paula e Diego é o bloqueado de exemplo (decisão 444).
       expect(await commissionOf('paula-e-diego')).toMatchObject({
         status: 'blocked',
@@ -843,7 +867,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         expect(sofia.payments[0]).toMatchObject({ periodEnd: sofia.endDate, status: 'paid' });
         expect(sofia.payments[0]?.paidAt?.getTime()).toBe(sofia.publishedAt?.getTime());
         expect(await db.payment.count({ where: { wedding: sampleWeddings } })).toBe(11);
-        expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(8);
+        expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(20);
       } finally {
         await run();
       }
@@ -925,7 +949,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       expect(
         await db.commissionAdjustment.count({ where: { note: 'estorno lançado por alguém' } }),
       ).toBe(0);
-      expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(8);
+      expect(await db.commission.count({ where: { wedding: sampleWeddings } })).toBe(20);
     });
 
     it('decisão 444 - as situações da cobrança: pagamento no prazo de desistir, extensão, reembolso pedido e concluído, contestação, casamento bloqueado, cortesia, repasse retido e recusado, suporte e o alerta dele', async () => {
@@ -934,7 +958,7 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
       const payment = (slug: string, kind: 'publication' | 'extension' = 'publication') =>
         db.payment.findFirstOrThrow({
           where: { wedding: { slug }, kind },
-          include: { wedding: true, commissions: true },
+          include: { wedding: true, commissions: { orderBy: { installmentNumber: 'asc' } } },
         });
 
       const window = await payment('mariana-e-lucas');
@@ -953,7 +977,9 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         status: 'disputed',
         disputedAt: expect.any(Date),
         disputeDeadline: expect.any(Date),
-        commissions: [expect.objectContaining({ status: 'held' })],
+        commissions: Array.from({ length: disputed.installments }, (): unknown =>
+          expect.objectContaining({ status: 'held' }),
+        ),
       });
       expect(disputed.disputeDeadline!.getTime()).toBeGreaterThan(Date.now());
       expect(
@@ -974,7 +1000,11 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
         status: 'refund_requested',
         refundRequestedAt: expect.any(Date),
         refundedAt: null,
-        commissions: [expect.objectContaining({ status: 'held' })],
+        installments: 2,
+        commissions: [
+          expect.objectContaining({ status: 'held' }),
+          expect.objectContaining({ status: 'held' }),
+        ],
       });
 
       const blocked = await db.wedding.findUniqueOrThrow({ where: { slug: 'paula-e-diego' } });
@@ -1046,9 +1076,18 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
           where: { referrerId: juliana.id, status: 'rejected' },
         });
         const balance = await db.commission.findMany({
-          where: { wedding: { slug: { in: ['sofia-e-matheus', 'paula-e-diego'] } } },
+          where: {
+            wedding: { slug: { in: ['sofia-e-matheus', 'paula-e-diego'] } },
+            installmentNumber: 1,
+          },
         });
-        expect(rejected.amountCents).toBe(balance.reduce((sum, row) => sum + row.amountCents, 0));
+        // As duas primeiras partes não chegam ao mínimo: o pedido de exemplo fica nele.
+        expect(rejected.amountCents).toBe(
+          Math.max(
+            5000,
+            balance.reduce((sum, row) => sum + row.amountCents, 0),
+          ),
+        );
         for (const row of balance)
           expect(row.availableAt.getTime()).toBeLessThan(rejected.requestedAt.getTime());
       } finally {

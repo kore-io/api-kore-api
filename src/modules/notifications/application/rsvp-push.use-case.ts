@@ -1,3 +1,4 @@
+import type { CommissionNoticeKind } from './ports/push-store.port';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@/shared/config/app-config.service';
 import { isAllowedPushEndpoint } from '@/modules/notifications/domain/push-endpoint';
@@ -29,11 +30,16 @@ export function plannerPushBody({
 /** O push da comissão disponível, sem valor (Comissões do indicador RN09; Pena). */
 export function commissionPushBody({
   partnerNames,
+  notice,
 }: {
   partnerNames: readonly [string, string];
+  notice: CommissionNoticeKind;
 }): string {
+  if (notice.kind === 'payout_minimum') return 'Seu saldo de comissões chegou ao mínimo do repasse';
   const couple = partnerNames.filter((name) => name.length > 0).join(' e ');
-  return `Comissão de ${couple} disponível para repasse`;
+  return notice.total > 1
+    ? `Parte da comissão de ${couple} disponível para repasse`
+    : `Comissão de ${couple} disponível para repasse`;
 }
 
 /** O push do presente informado: sem valor, nome nem mensagem (Presentes informados RN11). */
@@ -88,15 +94,17 @@ export class RsvpPush {
     userId,
     weddingId,
     type = 'rsvp',
+    groupKey,
     now,
   }: {
     userId: string;
     weddingId: string;
     type?: PushType;
+    groupKey?: string;
     now: Date;
   }): Promise<{ sent: number }> {
     if (!this.sender.enabled()) return { sent: 0 };
-    const recipient = await this.store.recipient({ userId, weddingId, type, now });
+    const recipient = await this.store.recipient({ userId, weddingId, type, groupKey, now });
     if (!recipient.member || !recipient.push || !recipient.notification) return { sent: 0 };
     // Casamento bloqueado RN06: o push das respostas e dos presentes para (o
     // site já está fechado).
@@ -113,7 +121,10 @@ export class RsvpPush {
     const payload = JSON.stringify({
       title: 'Kore',
       body: commission
-        ? commissionPushBody({ partnerNames: recipient.partnerNames })
+        ? commissionPushBody({
+            partnerNames: recipient.partnerNames,
+            notice: recipient.notification.commission ?? { kind: 'released', total: 1 },
+          })
         : billing
           ? BILLING_PUSH_BODY
           : type === 'gift'

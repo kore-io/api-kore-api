@@ -13,6 +13,7 @@ import {
   type SamplePayment,
 } from './sample-commerce';
 import { SAMPLE_SITUATION_PAYMENTS, SAMPLE_SUPPORT_ALERT } from './sample-situations';
+import { seedCommissionParts, seedInstallments } from './seed-commission-parts';
 import type { SeedCrypto } from './seed-crypto';
 import { upsertSituations } from './seed-situations';
 
@@ -93,11 +94,11 @@ export async function upsertCommerce({
   const settings = await tx.referralSettings.findFirstOrThrow({
     select: { referralDiscountPercent: true, commissionHoldDays: true },
   });
-  const commissionIds = new Map<string, string>();
+  const commissionIds = new Map<string, string[]>();
   for (const sample of SAMPLE_PAYMENTS) {
     const weddingId = weddings.get(sample.weddingSlug);
     if (!weddingId) throw new Error(`Casamento de exemplo desconhecido: ${sample.weddingSlug}`);
-    const commissionId = await upsertPayment({
+    const parts = await upsertPayment({
       tx,
       sample,
       weddingId,
@@ -107,14 +108,15 @@ export async function upsertCommerce({
       crypto,
       now,
     });
-    if (commissionId) commissionIds.set(sample.idempotencyKey, commissionId);
+    if (parts.length > 0) commissionIds.set(sample.idempotencyKey, parts);
   }
 
-  const commissionOf = (commission: SamplePayment['commission']): string => {
+  /** As partes da comissão do pagamento de exemplo, da primeira à última. */
+  const commissionOf = (commission: SamplePayment['commission']): string[] => {
     const sample = SAMPLE_PAYMENTS.find((payment) => payment.commission === commission);
-    const id = sample && commissionIds.get(sample.idempotencyKey);
-    if (!id) throw new Error(`Comissão de exemplo sem pagamento: ${commission}`);
-    return id;
+    const ids = sample && commissionIds.get(sample.idempotencyKey);
+    if (!ids) throw new Error(`Comissão de exemplo sem pagamento: ${commission}`);
+    return ids;
   };
   const julianaKey = activePixKeys.get('juliana');
   if (!julianaKey) throw new Error('A chave Pix de exemplo de Juliana não foi gravada.');
@@ -123,7 +125,7 @@ export async function upsertCommerce({
     tx,
     referrerId: juliana.id,
     pixKey: julianaKey,
-    commissionId: commissionOf('in_paid_payout'),
+    commissionIds: commissionOf('in_paid_payout'),
     adminUserId,
     now,
   });
@@ -131,7 +133,7 @@ export async function upsertCommerce({
     tx,
     referrerId: juliana.id,
     pixKey: julianaKey,
-    commissionId: commissionOf('in_open_payout'),
+    commissionId: commissionOf('in_open_payout')[0],
     adminUserId,
     now,
   });
@@ -208,7 +210,15 @@ async function clearCommerce({
     ...adjustments.map(({ id }) => id),
     ...payouts.map(({ id }) => id),
   ];
-  await tx.alert.deleteMany({ where: { entityId: { in: entityIds } } });
+  await tx.alert.deleteMany({
+    where: {
+      OR: [
+        { entityId: { in: entityIds } },
+        // O da parcela atrasada é "<pagamento>:<número>" (decisão 527).
+        ...payments.map(({ id }) => ({ entityId: { startsWith: `${id}:` } })),
+      ],
+    },
+  });
   await tx.commissionAdjustment.deleteMany({
     where: { id: { in: adjustments.map(({ id }) => id) } },
   });
@@ -300,12 +310,15 @@ async function upsertPayment({
   settings: { referralDiscountPercent: number; commissionHoldDays: number };
   crypto: SeedCrypto;
   now: Date;
-}): Promise<string | null> {
+}): Promise<string[]> {
   const existing = await tx.payment.findFirst({
     where: { weddingId, idempotencyKey: sample.idempotencyKey },
-    select: { id: true, commissions: { select: { id: true } } },
+    select: {
+      id: true,
+      commissions: { select: { id: true }, orderBy: { installmentNumber: 'asc' } },
+    },
   });
-  if (existing) return existing.commissions[0]?.id ?? null;
+  if (existing) return existing.commissions.map(({ id }) => id);
 
   // A data de saída do ar do casamento é o fim do período pago, e os meses saem dela,
   // como na cotação (Publicar e pagar; Preço e cotação RN01).
@@ -368,6 +381,14 @@ async function upsertPayment({
     },
   });
 
+  const installments = await seedInstallments({
+    tx,
+    paymentId,
+    method: sample.method,
+    installments: lines.installments,
+    paidAt,
+    now,
+  });
   const commission = newCommission({
     amountCents: lines.totalCents,
     installmentInterestCents: lines.installmentInterestCents,
@@ -376,53 +397,52 @@ async function upsertPayment({
     referrerTaxIdHash,
     payerTaxIdHash: payer.hash,
   });
-  if (commission.kind === 'none') return null;
-  const availableAt = addDaysTo({ date: paidAt, days: settings.commissionHoldDays });
+  if (commission.kind === 'none') return [];
   const blockedByWedding = sample.commission === 'wedding_blocked';
-  const status =
-    blockedByWedding || commission.status === 'blocked'
-      ? 'blocked'
-      : availableAt <= now
-        ? 'available'
-        : 'pending';
-  const expectsFuture = sample.commission === 'pending';
-  if ((status === 'pending') !== expectsFuture && status !== 'blocked')
-    throw new Error(
-      `A comissão de exemplo "${sample.commission}" não bate com o prazo de liberação de ${settings.commissionHoldDays} dias.`,
-    );
-  const created = await tx.commission.create({
-    data: {
-      id: uuidV7({ now: paidAt.getTime() }),
-      createdAt: paidAt,
-      referrerId: referrer.id,
-      weddingId,
-      paymentId,
-      baseAmountCents: commission.baseAmountCents,
-      ratePercent: referrer.ratePercent,
-      amountCents: commission.amountCents,
-      status,
-      blockReason: blockedByWedding ? 'wedding_blocked' : commission.blockReason,
-      availableAt,
-      receivedAt: paidAt,
-    },
-    select: { id: true },
+  const parts = await seedCommissionParts({
+    tx,
+    payment: { id: paymentId, weddingId, referrerId: referrer.id, paidAt },
+    installments,
+    commission: { ...commission, ratePercent: referrer.ratePercent },
+    fixed:
+      blockedByWedding || commission.status === 'blocked'
+        ? {
+            status: 'blocked',
+            blockReason: blockedByWedding ? 'wedding_blocked' : commission.blockReason,
+          }
+        : null,
+    holdDays: settings.commissionHoldDays,
+    now,
   });
-  return created.id;
+  // No repasse pago vão todas as partes; no pedido, só a que já liberou (decisão 524(1)).
+  const expected = {
+    in_paid_payout: parts.every(({ status }) => status === 'available'),
+    in_open_payout: parts[0].status === 'available',
+    available: parts[0].status === 'available',
+    pending: parts.every(({ status }) => status === 'pending'),
+    self_referral: true,
+    wedding_blocked: true,
+  }[sample.commission];
+  if (!expected)
+    throw new Error(
+      `A comissão de exemplo "${sample.commission}" não bate com as parcelas e o prazo de liberação de ${settings.commissionHoldDays} dias.`,
+    );
+  return parts.map(({ id }) => id);
 }
 
-/** O repasse já pago de Juliana: a comissão de Ana e Marcos, pelo Pix de saída e com o Admin que o pagou. */
+/** O repasse já pago de Juliana: as duas partes da comissão de Ana e Marcos, pelo Pix de saída e com o Admin que o pagou. */
 async function upsertPaidPayout({
   tx,
   referrerId,
   pixKey,
-  commissionId,
+  commissionIds,
   adminUserId,
   now,
 }: {
   tx: Tx;
   referrerId: string;
   pixKey: { id: string; masked: string };
-  commissionId: string;
+  commissionIds: string[];
   adminUserId: string;
   now: Date;
 }): Promise<void> {
@@ -432,9 +452,9 @@ async function upsertPaidPayout({
     select: { id: true },
   });
   if (existing) return;
-  const commission = await tx.commission.findUniqueOrThrow({
-    where: { id: commissionId },
-    select: { amountCents: true },
+  const { _sum } = await tx.commission.aggregate({
+    where: { id: { in: commissionIds } },
+    _sum: { amountCents: true },
   });
   const requestedAt = ago({ now, days: sample.requestedDaysAgo });
   const paidAt = ago({ now, days: sample.paidDaysAgo });
@@ -444,7 +464,7 @@ async function upsertPaidPayout({
       id: payoutId,
       createdAt: requestedAt,
       referrerId,
-      amountCents: commission.amountCents,
+      amountCents: _sum.amountCents ?? 0,
       status: 'paid',
       pixKeyId: pixKey.id,
       pixKeyMasked: pixKey.masked,
@@ -457,14 +477,14 @@ async function upsertPaidPayout({
       paidByUserId: adminUserId,
     },
   });
-  await tx.commission.update({
-    where: { id: commissionId },
+  await tx.commission.updateMany({
+    where: { id: { in: commissionIds } },
     data: { payoutId, status: 'paid', paidAt },
   });
 }
 
 /**
- * O repasse pedido de Juliana (na fila do Admin): a comissão de Sofia e Matheus
+ * O repasse pedido de Juliana (na fila do Admin): a primeira parte da comissão de Sofia e Matheus
  * mais um ajuste manual do Admin (Repasse RN04). Devolve o id do ajuste.
  */
 async function upsertRequestedPayout({

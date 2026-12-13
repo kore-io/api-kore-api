@@ -1614,6 +1614,8 @@ model Commission {
   status            CommissionStatus
   blockReason       CommissionBlockReason? @map("block_reason")
   availableAt       DateTime               @map("available_at") @db.Timestamptz(3)
+  // O prazo mínimo da parte: pago mais os dias das Configurações. Nulo antes da divisão.
+  holdUntil         DateTime?              @map("hold_until") @db.Timestamptz(3)
   // Desde quando está bloqueada; quem grava é o trigger trg_commissions_blocked_at.
   blockedAt         DateTime?              @map("blocked_at") @db.Timestamptz(3)
   reversedAt        DateTime?              @map("reversed_at") @db.Timestamptz(3)

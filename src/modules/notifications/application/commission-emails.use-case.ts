@@ -53,6 +53,7 @@ export class CommissionEmails {
             to: state.email,
             firstName: state.firstName,
             mode,
+            content: state.content,
             commissionsUrl: `${this.appUrl}${PLANNER_COMMISSIONS_PATH}`,
             settingsUrl: `${this.appUrl}${PLANNER_NOTIFICATION_SETTINGS_PATH}`,
           }),

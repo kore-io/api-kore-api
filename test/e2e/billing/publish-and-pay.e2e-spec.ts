@@ -606,7 +606,9 @@ describe('Publicar e pagar (Publicar e pagar RN01 a RN12; banco real)', () => {
     expect((await db.wedding.findUniqueOrThrow({ where: { id: weddingId } })).status).toBe(
       'published',
     );
-    expect(await db.commission.count({ where: { paymentId: applied.id } })).toBe(1);
+    expect(await db.commission.count({ where: { paymentId: applied.id } })).toBe(
+      applied.installments,
+    );
     expect(await db.commission.count({ where: { paymentId: pixId } })).toBe(0);
   });
 

@@ -1,5 +1,5 @@
 import { NoControlCharacters } from '@/shared/http/no-control-characters.decorator';
-import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
+import { ApiExtraModels, ApiProperty, ApiPropertyOptional, getSchemaPath } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsDefined,
@@ -97,7 +97,23 @@ export class CommissionEntryResponse {
   @ApiProperty({ format: 'uuid' }) commissionId: string;
   @ApiProperty({ example: 6742 }) amountCents: number;
   @ApiProperty({ type: [String], example: ['Ana', 'Marcos'] }) partnerNames: [string, string];
+  /**
+   * Em quantas partes a comissão do pagamento é liberada (decisão 524(5)): mais de uma, o
+   * `amountCents` é o da primeira. Ausente nos avisos de antes da divisão, que são de uma só.
+   */
+  @ApiPropertyOptional({ type: Number, example: 12 }) total?: number;
   /** Quando a comissão ficou disponível. */
+  @ApiProperty({ format: 'date-time' }) at: string;
+}
+
+/**
+ * commission, o outro aviso (decisão 524(5)): o saldo disponível chegou ao mínimo do repasse. Não
+ * é de um casamento: o `weddingId` e os nomes da notificação não se mostram.
+ */
+export class PayoutMinimumEntryResponse {
+  @ApiProperty({ enum: ['payout_minimum'] }) kind: 'payout_minimum';
+  /** O saldo disponível na hora do aviso. */
+  @ApiProperty({ example: 5240 }) amountCents: number;
   @ApiProperty({ format: 'date-time' }) at: string;
 }
 
@@ -179,6 +195,7 @@ export class BillingEntryResponse {
   NotificationEntryResponse,
   CoupleEntryResponse,
   CommissionEntryResponse,
+  PayoutMinimumEntryResponse,
   ReferrerReassignedEntryResponse,
   BillingEntryResponse,
   GiftEntryResponse,
@@ -197,7 +214,8 @@ export class NotificationResponse {
    * - rsvp: `NotificationEntryResponse`, por grupo, sem restrição, música nem
    *   nome de convidado (Central RN04);
    * - wedding_published e membership_removed: `CoupleEntryResponse` (C8-3);
-   * - commission: `CommissionEntryResponse` (Comissões do indicador RN09);
+   * - commission: `CommissionEntryResponse` (Comissões do indicador RN09), ou
+   *   `PayoutMinimumEntryResponse` quando o item tem `kind` (decisão 524(5));
    * - referrer_reassigned: `ReferrerReassignedEntryResponse` (Backoffice - acesso RN07);
    * - billing: `BillingEntryResponse`, um item por aviso, com o valor só no
    *   detalhe (Publicar e pagar RN13);
@@ -211,6 +229,7 @@ export class NotificationResponse {
         { $ref: getSchemaPath(NotificationEntryResponse) },
         { $ref: getSchemaPath(CoupleEntryResponse) },
         { $ref: getSchemaPath(CommissionEntryResponse) },
+        { $ref: getSchemaPath(PayoutMinimumEntryResponse) },
         { $ref: getSchemaPath(ReferrerReassignedEntryResponse) },
         { $ref: getSchemaPath(BillingEntryResponse) },
         { $ref: getSchemaPath(GiftEntryResponse) },
@@ -221,6 +240,7 @@ export class NotificationResponse {
     | NotificationEntryResponse
     | CoupleEntryResponse
     | CommissionEntryResponse
+    | PayoutMinimumEntryResponse
     | ReferrerReassignedEntryResponse
     | BillingEntryResponse
     | GiftEntryResponse

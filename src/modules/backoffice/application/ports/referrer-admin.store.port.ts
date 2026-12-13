@@ -7,8 +7,10 @@ export interface LockedReferrer {
   userStatus: 'active' | 'blocked' | 'deleted';
 }
 
+/** Uma parte da comissão de um pagamento; o Pix e à vista têm uma só (decisão 524(1)). */
 export interface LockedCommission {
   id: string;
+  installmentNumber: number;
   referrerId: string;
   status: CommissionStatus;
   amountCents: number;
@@ -31,8 +33,12 @@ export interface LockedCommission {
  */
 export interface ReferrerAdminStore {
   lockReferrer(input: { referrerId: string }): Promise<LockedReferrer | null>;
-  /** Trava o Referrer da comissão, o repasse dela e depois a comissão (G2). */
-  lockCommission(input: { commissionId: string }): Promise<LockedCommission | null>;
+  /**
+   * Todas as partes do pagamento da comissão, em ordem: a tela mostra uma linha por pagamento, com
+   * o id da primeira parte, que pode já estar paga. Trava o Referrer, os repasses delas e depois as
+   * partes (G2). Vazia quando a comissão não existe.
+   */
+  lockCommissionParts(input: { commissionId: string }): Promise<LockedCommission[]>;
 
   /**
    * O User e o Referrer bloqueados, as sessões encerradas, o repasse pedido
@@ -52,16 +58,19 @@ export interface ReferrerAdminStore {
     now: Date;
   }): Promise<void>;
 
-  /** A comissão bloqueada (`admin`), o repasse pedido dela retido e o log `commission.blocked`. */
+  /**
+   * As partes bloqueadas (`admin`), o repasse pedido com elas retido (só há um aberto por
+   * indicador) e um log `commission.blocked` por parte.
+   */
   blockCommission(input: {
-    commission: LockedCommission;
+    parts: readonly LockedCommission[];
     adminUserId: string;
     reason: string;
     now: Date;
   }): Promise<{ heldPayoutId: string | null }>;
+  /** Um log `commission.unblocked` por parte: o fim da disputa o procura em cada uma (296(3)). */
   unblockCommission(input: {
-    commission: LockedCommission;
-    status: 'pending' | 'available' | 'held';
+    parts: readonly (LockedCommission & { nextStatus: 'pending' | 'available' | 'held' })[];
     adminUserId: string;
     reason: string;
     now: Date;

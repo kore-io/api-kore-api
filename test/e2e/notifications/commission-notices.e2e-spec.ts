@@ -51,9 +51,13 @@ describe('Comissão disponível: central, push e e-mail (Comissões RN09; decis�
 
   /**
    * Juliana indicou Ana pelo link (sem colaborar no casamento), Ana pagou e a
-   * rodada liberou a comissão. `email`: a preferência geral `commission`.
+   * rodada liberou a comissão. `email`: a preferência geral `commission`. A comissão fica abaixo
+   * do mínimo do repasse, para sair só o aviso dela.
    */
-  async function released({ email }: { email?: 'off' | 'immediate' | 'daily' } = {}) {
+  async function released({
+    email,
+    amountCents = 3000,
+  }: { email?: 'off' | 'immediate' | 'daily'; amountCents?: number } = {}) {
     const juliana = await seedReferrer({ db, kind: 'planner', name: 'Juliana Prado' });
     const referrer = await db.referrer.findUniqueOrThrow({ where: { userId: juliana.userId } });
     const { email: address } = await db.user.findUniqueOrThrow({
@@ -75,8 +79,9 @@ describe('Comissão disponível: central, push e e-mail (Comissões RN09; decis�
       },
     });
     const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
-    const commission = await db.commission.findUniqueOrThrow({
+    const commission = await db.commission.update({
       where: { paymentId_installmentNumber: { paymentId, installmentNumber: 1 } },
+      data: { amountCents },
     });
     const now = new Date(commission.availableAt.getTime() + 60_000);
     await worker.get(ReleaseCommissions).execute({ now, referrerId: referrer.id });
@@ -118,6 +123,7 @@ describe('Comissão disponível: central, push e e-mail (Comissões RN09; decis�
             commissionId: juliana.commission.id,
             amountCents: juliana.commission.amountCents,
             partnerNames: ['Ana', 'Marcos'],
+            total: 1,
             at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
           },
         ],
@@ -132,13 +138,21 @@ describe('Comissão disponível: central, push e e-mail (Comissões RN09; decis�
     expect(mail.Subject).toBe('Você tem comissão disponível');
     const body = await text(mail.ID);
     expect(body).toContain('Olá, Juliana.');
-    expect(body).toContain('Uma comissão ficou disponível. Veja o valor e peça o repasse no Kore.');
+    expect(body).toContain('Uma comissão ficou disponível. Veja o valor no Kore.');
     expect(body).toContain('/cerimonialista/comissoes');
     expect(body).not.toMatch(/R\$/);
     // O mesmo cursor: o Resumo diário não repete o que já foi na hora.
     expect(
       await worker.get(CommissionEmails).send({ userId: juliana.userId, mode: 'immediate' }),
     ).toBe(false);
+  });
+
+  it('526(4) - a comissão que leva o saldo ao mínimo: um e-mail só, o do saldo, sem valor', async () => {
+    const juliana = await released({ email: 'immediate', amountCents: 6000 });
+    const [mail] = await waitForInbox({ to: juliana.address });
+    expect(mail.Subject).toBe('Seu saldo chegou ao mínimo do repasse');
+    expect(await text(mail.ID)).not.toMatch(/R\$/);
+    expect(await inbox({ to: juliana.address })).toHaveLength(1);
   });
 
   it('decisão 242 - Resumo diário (o padrão): um e-mail às 20h e não de novo; Desligado, nenhum', async () => {
