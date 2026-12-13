@@ -18,12 +18,14 @@ export interface CommissionNotice {
  * `availableAt` no fuso de São Paulo chega (não a hora; B6-5), e a notificação
  * `commission` à pessoa indicadora. `referrerId` recorta a rodada (o teste).
  * Dois avisos (decisão 524(5)): a primeira parte liberada de cada pagamento, e
- * o saldo disponível que passou do mínimo do repasse nesta rodada.
+ * o saldo disponível que passou do mínimo do repasse nesta rodada. `skipped`: as comissões
+ * vencidas cujo casamento ou indicador estava ocupado; a próxima rodada as libera.
  */
 export interface CommissionRelease {
   release(input: { now: Date; referrerId?: string }): Promise<{
     released: ReleasedCommission[];
     notices: CommissionNotice[];
+    skipped: string[];
   }>;
 }
 

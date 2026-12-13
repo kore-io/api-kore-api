@@ -41,17 +41,35 @@ export class PrismaCommissionRelease implements CommissionRelease {
       // A ordem única das travas (G2): o Wedding, que a notificação referencia, e o Referrer antes
       // das comissões. Um estorno e um pedido de repasse travam várias partes do mesmo pagamento;
       // sem isto, cruzavam com a rodada. O saldo lido abaixo também fica parado.
-      const open = Prisma.sql`
-        SELECT 1 FROM commissions c
-        WHERE c.status = 'pending' ${only}
-          AND (c.received_at IS NULL OR (c.available_at AT TIME ZONE 'America/Sao_Paulo')::date
-               <= (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date)`;
-      await tx.$queryRaw`
-        SELECT w.id FROM weddings w WHERE EXISTS (${open} AND c.wedding_id = w.id)
-        ORDER BY w.id FOR KEY SHARE OF w`;
-      await tx.$queryRaw`
-        SELECT r.id FROM referrers r WHERE EXISTS (${open} AND c.referrer_id = r.id)
-        ORDER BY r.id FOR UPDATE OF r`;
+      // Só os das partes que a rodada muda: as de meses à frente não prendem ninguém, e um
+      // casamento delas, travado por outro, não derruba a liberação.
+      const candidates = await tx.$queryRaw<{ id: string; wedding: string; referrer: string }[]>`
+        SELECT c.id::text AS id, c.wedding_id::text AS wedding, c.referrer_id::text AS referrer
+        FROM commissions c JOIN payments p ON p.id = c.payment_id
+        WHERE ((c.status = 'pending' AND c.received_at IS NOT NULL
+                AND (c.available_at AT TIME ZONE 'America/Sao_Paulo')::date
+                    <= (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date)
+               OR (c.received_at IS NULL AND EXISTS (
+                 SELECT 1 FROM payment_installments i
+                 WHERE i.payment_id = p.id AND i.received_at IS NOT NULL
+                   AND i.installment_number
+                       = p.installments - c.installment_count + c.installment_number)))
+          ${only}`;
+      if (candidates.length === 0) return { released: [], notices: [], skipped: [] };
+      // Quem está ocupado por outra transação fica para a próxima rodada, e não segura os outros.
+      const weddings = await tx.$queryRaw<{ id: string }[]>`
+        SELECT w.id::text AS id FROM weddings w
+        WHERE w.id = ANY(${[...new Set(candidates.map(({ wedding }) => wedding))]}::uuid[])
+        ORDER BY w.id FOR KEY SHARE OF w SKIP LOCKED`;
+      const referrers = await tx.$queryRaw<{ id: string }[]>`
+        SELECT r.id::text AS id FROM referrers r
+        WHERE r.id = ANY(${[...new Set(candidates.map(({ referrer }) => referrer))]}::uuid[])
+        ORDER BY r.id FOR UPDATE OF r SKIP LOCKED`;
+      const locked = new Set([...weddings, ...referrers].map(({ id }) => id));
+      const free = candidates.filter((c) => locked.has(c.wedding) && locked.has(c.referrer));
+      const skipped = candidates.filter((c) => !free.includes(c)).map(({ id }) => id);
+      if (free.length === 0) return { released: [], notices: [], skipped };
+      const chosen = Prisma.sql`AND c.id = ANY(${free.map(({ id }) => id)}::uuid[])`;
       // A comissão sem a entrada (a versão anterior grava assim, se o servidor voltar a ela)
       // a toma do pagamento: a parte de 1 de 1 espera a última parcela. Sem parcela recebida,
       // continua a aguardar, e não segura as outras.
@@ -65,7 +83,7 @@ export class PrismaCommissionRelease implements CommissionRelease {
         WHERE c.received_at IS NULL AND p.id = c.payment_id AND i.payment_id = p.id
           AND i.installment_number = p.installments - c.installment_count + c.installment_number
           AND i.received_at IS NOT NULL
-          ${only}`;
+          ${chosen}`;
       // Idempotente: só o que ainda está pending muda; a notificação, só dessas.
       const released = await tx.$queryRaw<ReleasedPart[]>`
         UPDATE commissions c
@@ -74,13 +92,13 @@ export class PrismaCommissionRelease implements CommissionRelease {
         WHERE r.id = c.referrer_id AND c.status = 'pending' AND c.received_at IS NOT NULL
           AND (c.available_at AT TIME ZONE 'America/Sao_Paulo')::date
               <= (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date
-          ${only}
+          ${chosen}
         RETURNING c.id::text AS id, r.user_id::text AS "referrerUserId",
                   c.wedding_id::text AS "weddingId", c.amount_cents AS "amountCents",
                   c.payment_id::text AS "paymentId", c.referrer_id::text AS "referrerId",
                   c.installment_number AS "installmentNumber",
                   c.installment_count AS "installmentCount"`;
-      if (released.length === 0) return { released, notices: [] };
+      if (released.length === 0) return { released, notices: [], skipped };
       // A conta excluída não recebe notificação nova (Conta RN10, 475 A11): o dinheiro segue
       // para o repasse de encerramento, e a lápide não guarda o nome do casal de quem saiu.
       const deletedUsers = new Set(
@@ -95,7 +113,7 @@ export class PrismaCommissionRelease implements CommissionRelease {
         ).map((user) => user.id),
       );
       const notifiable = released.filter((row) => !deletedUsers.has(row.referrerUserId));
-      if (notifiable.length === 0) return { released, notices: [] };
+      if (notifiable.length === 0) return { released, notices: [], skipped };
       const before = await tx.commission.findMany({
         where: {
           paymentId: { in: [...new Set(notifiable.map((row) => row.paymentId))] },
@@ -162,6 +180,7 @@ export class PrismaCommissionRelease implements CommissionRelease {
       return {
         released,
         notices: rows.map(({ userId, weddingId, groupKey }) => ({ userId, weddingId, groupKey })),
+        skipped,
       };
     });
   }

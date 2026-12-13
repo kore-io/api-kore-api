@@ -31,7 +31,12 @@ export class ReleaseCommissions {
     now: Date;
     referrerId?: string;
   }): Promise<{ released: number }> {
-    const { released, notices } = await this.store.release({ now, referrerId });
+    const { released, notices, skipped } = await this.store.release({ now, referrerId });
+    if (skipped.length > 0)
+      logger.warn(
+        `Casamento ou indicador ocupado: ${skipped.length} comissões ficam para a próxima rodada ` +
+          `(${skipped.slice(0, 20).join(', ')}).`,
+      );
     if (notices.length > 0) {
       try {
         await this.notices.released({ items: notices });

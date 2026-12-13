@@ -392,6 +392,40 @@ describe('A comissão dividida pelas parcelas (Comissões RN01 a RN09; decisão 
     ]);
   });
 
+  it('a rodada não espera o casamento que só tem partes futuras: travado por outro, as vencidas liberam', async () => {
+    const person = await juliana();
+    const future = await published({ installments: 4, referrer: person });
+    const due = await published({ installments: 4, referrer: person });
+    await receive(due.paymentId, 1);
+    await db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM weddings WHERE id = ${future.weddingId}::uuid FOR UPDATE`;
+        expect(await release(person.referrerId)).toEqual({ released: 1 });
+      },
+      { timeout: 15_000 },
+    );
+    expect(await statuses(due.paymentId)).toEqual(['available', 'pending', 'pending', 'pending']);
+    expect(new Set(await statuses(future.paymentId))).toEqual(new Set(['pending']));
+  });
+
+  it('o casamento ocupado fica para a próxima rodada, e as vencidas dos outros liberam', async () => {
+    const person = await juliana();
+    const busy = await published({ installments: 4, referrer: person });
+    const free = await published({ installments: 4, referrer: person });
+    for (const { paymentId } of [busy, free]) await receive(paymentId, 1);
+    await db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM weddings WHERE id = ${busy.weddingId}::uuid FOR UPDATE`;
+        expect(await release(person.referrerId)).toEqual({ released: 1 });
+      },
+      { timeout: 15_000 },
+    );
+    expect((await statuses(free.paymentId))[0]).toBe('available');
+    expect((await statuses(busy.paymentId))[0]).toBe('pending');
+    expect(await release(person.referrerId)).toEqual({ released: 1 });
+    expect((await statuses(busy.paymentId))[0]).toBe('available');
+  });
+
   it('a rodada, o pedido de repasse, a parcela e o estorno juntos: nada trava, e o repasse bate com o que leva', async () => {
     for (let round = 0; round < 6; round++) {
       const person = await juliana();
