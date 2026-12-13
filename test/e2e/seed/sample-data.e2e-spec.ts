@@ -1138,8 +1138,10 @@ describe('Dados de exemplo do Kore (seed da Fase 0; banco real)', () => {
     it('B10-7 - o ajuste manual de exemplo passa de R$ 500, que é quando a API abre o alerta', async () => {
       await run();
 
+      // O exemplo tem outro ajuste manual, pequeno: o que completa o mínimo do repasse.
+      const juliana = await referrerOf('juliana.prado');
       const adjustment = await db.commissionAdjustment.findFirstOrThrow({
-        where: { referrer: sampleReferrers, reason: 'manual' },
+        where: { referrerId: juliana.id, reason: 'manual' },
       });
       expect(adjustment.amountCents).toBeGreaterThan(50_000);
     });
