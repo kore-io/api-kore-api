@@ -76,7 +76,17 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
    * pagamento (RN03; decisão 419(2)), com o id no desempate. Em SQL porque o
    * Prisma não ordena por expressão; o índice é o idx_payments_effective_date.
    */
-  async list(query: AdminPaymentQuery): Promise<Page<AdminPaymentRow>> {
+  list(query: AdminPaymentQuery): Promise<Page<AdminPaymentRow>> {
+    return this.db.readSnapshot((tx) => this.listIn({ tx, query }));
+  }
+
+  private async listIn({
+    tx,
+    query,
+  }: {
+    tx: Prisma.TransactionClient;
+    query: AdminPaymentQuery;
+  }): Promise<Page<AdminPaymentRow>> {
     const date = Prisma.sql`COALESCE(paid_at, created_at)`;
     const filters = [
       Prisma.sql`TRUE`,
@@ -88,15 +98,15 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
     ];
     const where = Prisma.join(filters, ' AND ');
     const [[{ total }], ordered] = await Promise.all([
-      this.db.$queryRaw<[{ total: number }]>`
+      tx.$queryRaw<[{ total: number }]>`
         SELECT count(*)::int AS total FROM payments WHERE ${where}`,
-      this.db.$queryRaw<{ id: string }[]>`
+      tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM payments WHERE ${where}
         ORDER BY ${date} DESC, id DESC
         LIMIT ${PAGE_SIZE} OFFSET ${(query.page - 1) * PAGE_SIZE}`,
     ]);
     const ids = ordered.map(({ id }) => id);
-    const payments = await this.db.payment.findMany({
+    const payments = await tx.payment.findMany({
       where: { id: { in: ids } },
       select: ROW_SELECT,
     });
@@ -113,7 +123,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
   }
 
   detail({ paymentId }: { paymentId: string }): ReturnType<AdminPaymentsReader['detail']> {
-    return this.snapshot(async (tx) => {
+    return this.db.readSnapshot(async (tx) => {
       const payment = await this.detailIn({ tx, paymentId });
       if (!payment) return null;
       const refundState = await this.refundStateIn({ tx, weddingId: payment.weddingId });
@@ -249,11 +259,6 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       },
       dispute: { disputedAt: payment.disputedAt, deadline: day(payment.disputeDeadline) },
     };
-  }
-
-  /** As consultas de `work` veem o mesmo instante: o pagamento e a data são gravados juntos. */
-  private snapshot<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    return this.db.$transaction(work, { isolationLevel: 'RepeatableRead' });
   }
 
   private async refundStateIn({
@@ -415,7 +420,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
   }
 
   ofWedding({ weddingId }: { weddingId: string }) {
-    return this.snapshot((tx) => this.ofWeddingIn({ tx, weddingId }));
+    return this.db.readSnapshot((tx) => this.ofWeddingIn({ tx, weddingId }));
   }
 
   private async ofWeddingIn({

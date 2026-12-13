@@ -14,6 +14,7 @@ import { createTestWorker } from '../support/harness/create-test-worker';
 import { publishByPayment, randomCpf } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
+import { writeBetweenReads } from '../support/harness/write-between-reads';
 import { seedWedding } from '../support/factories/weddings';
 
 interface ReferrerRowBody {
@@ -425,6 +426,112 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
       adjustmentReason: null,
     });
     expect(commission.coupleNames).toContain('&');
+  });
+
+  const adjust = (referrerId: string) =>
+    db.commissionAdjustment.create({
+      data: {
+        id: uuidV7(),
+        referrerId,
+        amountCents: -300,
+        reason: 'manual',
+        note: 'Correção do repasse de outubro',
+        createdByUserId: admin.userId,
+      },
+    });
+
+  it('RN08 - o ajuste gravado no meio da aba Comissões: o total e as linhas são do mesmo instante', async () => {
+    const { referrerId } = await juliana();
+    const read = async () =>
+      (await get(admin.cookie, `/referrers/${referrerId}?tab=commissions`).expect(200)).body
+        .statement as { total: number };
+
+    const before = await read();
+    expect(before.total).toBe(1);
+    const during = await writeBetweenReads({
+      before: /SELECT kind, id, ids, commission_id FROM/,
+      write: () => adjust(referrerId),
+      read,
+    });
+    expect(during).toEqual(before);
+    expect((await read()).total).toBe(2);
+  });
+
+  it('RN08 - o ajuste gravado entre o cabeçalho e a aba Comissões: os saldos e as linhas são do mesmo instante', async () => {
+    const { referrerId } = await juliana();
+    const read = async () => {
+      const { body } = await get(admin.cookie, `/referrers/${referrerId}?tab=commissions`).expect(
+        200,
+      );
+      return [body.referrer.balances.availableCents, body.statement.total] as number[];
+    };
+
+    expect(await read()).toEqual([0, 1]);
+    const during = await writeBetweenReads({
+      before: /SELECT count\(\*\) AS total FROM \(/,
+      write: () => adjust(referrerId),
+      read,
+    });
+    expect(during).toEqual([0, 1]);
+    expect(await read()).toEqual([-300, 2]);
+  });
+
+  it('RN08 - o repasse pedido no meio da aba Repasses: o total e as linhas são do mesmo instante', async () => {
+    const person = await juliana({ payout: true });
+    // O recusado não conta para os 30 dias: ela pede de novo no meio da leitura.
+    await http()
+      .post(`/v1/admin/payouts/${person.payoutId}/reject`)
+      .set('Cookie', admin.cookie)
+      .set('Origin', ORIGIN)
+      .set('Idempotency-Key', randomUUID())
+      .send({ reason: 'Chave Pix não confere.' })
+      .expect(200);
+    const cookie = await openSession({ app, userId: person.userId });
+    const read = async () =>
+      (await get(admin.cookie, `/referrers/${person.referrerId}?tab=payouts`).expect(200)).body
+        .payouts as { total: number };
+
+    const before = await read();
+    expect(before.total).toBe(1);
+    const during = await writeBetweenReads({
+      before: /"payouts"."requested_at"/,
+      write: () =>
+        http()
+          .post('/v1/me/referrer/payouts')
+          .set('Cookie', cookie)
+          .set('Origin', ORIGIN)
+          .set('Idempotency-Key', randomUUID())
+          .send({ expectedAmountCents: person.commissions[0].amountCents })
+          .expect(201),
+      read,
+    });
+    expect(during).toEqual(before);
+    expect((await read()).total).toBe(2);
+  });
+
+  it('RN08 - o ajuste gravado no meio do cabeçalho de quem saiu: o Disponível e o saldo do encerramento são do mesmo instante', async () => {
+    const { referrerId } = await juliana({ adjustmentCents: 8000 });
+    await db.referrer.update({
+      where: { id: referrerId },
+      data: { status: 'inactive', deactivatedAt: new Date() },
+    });
+    const read = async () => {
+      const { referrer } = (
+        await get(admin.cookie, `/referrers/${referrerId}?tab=weddings`).expect(200)
+      ).body as {
+        referrer: { balances: { availableCents: number }; closing: { balanceCents: number } };
+      };
+      return [referrer.balances.availableCents, referrer.closing.balanceCents];
+    };
+
+    expect(await read()).toEqual([8000, 8000]);
+    const during = await writeBetweenReads({
+      before: /referrer_closing_state/,
+      write: () => adjust(referrerId),
+      read,
+    });
+    expect(during).toEqual([8000, 8000]);
+    expect(await read()).toEqual([7700, 7700]);
   });
 
   it('RN08 e decisão 284(3) - aba Comissões: a comissão do casamento bloqueado sai Bloqueada com o motivo wedding_blocked ("Casamento bloqueado")', async () => {

@@ -14,6 +14,7 @@ import { createTestApp } from '../support/harness/create-test-app';
 import { devPaymentEvent, expectStatus, payForPublication } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { signedInUser, staffUser } from '../support/harness/sessions';
+import { writeBetweenReads } from '../support/harness/write-between-reads';
 import { seedWedding } from '../support/factories/weddings';
 import { markAccountDeleted } from '../support/factories/deleted-accounts';
 import { textWithoutIds } from '../support/harness/text-without-ids';
@@ -242,6 +243,42 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     expect(point(after, 'activated', -1) - point(before, 'activated', -1)).toBe(1);
     expect(after.activationPercent).toBe(
       Math.round((point(after, 'activated', -1) / point(after, 'created', -1)) * 1000) / 10,
+    );
+  });
+
+  it('RN04 - o pagamento aplicado no meio da Visão geral: a Receita do mês e a do gráfico são do mesmo instante', async () => {
+    const reader = app.get<AdminInsightsReader>(ADMIN_INSIGHTS_READER);
+    const ana = await signedInUser({ app });
+    const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+    const today = localDate({ at: new Date(), timezone: 'America/Sao_Paulo' });
+    const eventDate = addMonths({ day: today, months: 2 });
+    await db.wedding.update({
+      where: { id: weddingId },
+      data: { eventDate: new Date(`${eventDate}T00:00:00Z`) },
+    });
+    const created = expectStatus(
+      await payForPublication({
+        app,
+        cookie: ana.cookie,
+        weddingId,
+        endDate: addMonths({ day: eventDate, months: 3 }),
+      }),
+      201,
+    );
+    const paymentId = created.body.paymentId as string;
+    const now = new Date();
+    const read = () => reader.overview({ role: 'admin', now });
+
+    const before = await read();
+    const during = await writeBetweenReads({
+      before: /to_char\(m.*amount_cents/s,
+      write: async () =>
+        expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200),
+      read,
+    });
+    expect(during).toEqual(before);
+    expect((await read()).revenue!.publicationsCents).toBeGreaterThan(
+      before.revenue!.publicationsCents,
     );
   });
 

@@ -183,23 +183,28 @@ export interface AdminReferrerPixKey {
   replacedAt: Date | null;
 }
 
+export type AdminReferrerTab = 'weddings' | 'commissions' | 'payouts';
+
+export type AdminReferrerTabContent =
+  | { tab: 'weddings'; weddings: Page<AdminWeddingRow> }
+  | { tab: 'commissions'; statement: Page<AdminReferrerStatementEntry> }
+  // As chaves que já valeram, da mais nova à mais velha (decisão 424(5)).
+  | { tab: 'payouts'; payouts: Page<AdminReferrerPayout>; pixKeyHistory: AdminReferrerPixKey[] };
+
 /** A leitura das Cerimonialistas pela conexão do backoffice (decisão 180(5)). */
 export interface AdminReferrersReader {
   list(input: AdminReferrerListQuery & { role: StaffRole }): Promise<Page<AdminReferrerRow>>;
-  /** Nulo sem o indicador (ou fora dos tipos do lançamento). */
-  profile(input: {
+  /**
+   * O cabeçalho e a aba, num retrato só: os saldos do cabeçalho conferem com as linhas. Nulo sem
+   * o indicador (ou fora dos tipos do lançamento).
+   */
+  detail(input: {
     referrerId: string;
     role: StaffRole;
-    now: Date;
-  }): Promise<AdminReferrerProfile | null>;
-  weddings(input: { referrerId: string; page: number }): Promise<Page<AdminWeddingRow>>;
-  statement(input: {
-    referrerId: string;
+    tab: AdminReferrerTab;
     page: number;
-  }): Promise<Page<AdminReferrerStatementEntry>>;
-  payouts(input: { referrerId: string; page: number }): Promise<Page<AdminReferrerPayout>>;
-  /** As chaves que já valeram, da mais nova à mais velha (decisão 424(5)). */
-  pixKeyHistory(input: { referrerId: string }): Promise<AdminReferrerPixKey[]>;
+    now: Date;
+  }): Promise<{ profile: AdminReferrerProfile; content: AdminReferrerTabContent } | null>;
 }
 
 export const ADMIN_REFERRERS_READER = Symbol('AdminReferrersReader');

@@ -160,6 +160,32 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
     expect(await read()).not.toEqual(before);
   });
 
+  it('RN03 - o pagamento confirmado no meio da lista: o total e as linhas são do mesmo instante', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const ana = await signedInUser({ app });
+    const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
+    await db.wedding.update({ where: { id: weddingId }, data: { eventDate: day(eventDate) } });
+    const created = expectStatus(
+      await payForPublication({ app, cookie: ana.cookie, weddingId, endDate }),
+      201,
+    );
+    const paymentId = created.body.paymentId as string;
+    const read = async () =>
+      (await get(admin.cookie, '/payments', { status: 'paid' }).expect(200)).body as {
+        total: number;
+      };
+
+    const before = await read();
+    const during = await writeBetweenReads({
+      before: /SELECT id FROM payments WHERE/,
+      write: async () =>
+        expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200),
+      read,
+    });
+    expect(during).toEqual(before);
+    expect((await read()).total).toBe(before.total + 1);
+  });
+
   it('RN05 - o Admin reembolsa a qualquer momento: integral, o site volta a rascunho, o motivo no log e o estorno pelo job', async () => {
     const admin = await staffUser({ app, role: 'admin' });
     const support = await staffUser({ app, role: 'support' });

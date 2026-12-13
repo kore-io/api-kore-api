@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Prisma } from '@/generated/prisma/client';
 import type { AfterCommit } from './after-commit.port';
-import { BackofficePrismaService } from './backoffice-prisma.service';
+import { BackofficePrismaService, SNAPSHOT_OPTIONS } from './backoffice-prisma.service';
 
 const logger = new Logger('BackofficeTransaction');
 
@@ -26,10 +26,26 @@ export class BackofficeTransaction implements AfterCommit {
 
   constructor(private readonly db: BackofficePrismaService) {}
 
-  async run<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  run<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.transaction({ work });
+  }
+
+  /** Só para leitura: todas as consultas veem o banco no mesmo instante. */
+  readSnapshot<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.transaction({ work, options: SNAPSHOT_OPTIONS });
+  }
+
+  private async transaction<T>({
+    work,
+    options,
+  }: {
+    work: (tx: Prisma.TransactionClient) => Promise<T>;
+    options?: typeof SNAPSHOT_OPTIONS;
+  }): Promise<T> {
     const afterCommit: (() => Promise<void>)[] = [];
-    const result = await this.db.$transaction((tx) =>
-      this.current.run({ tx, afterCommit }, () => work(tx)),
+    const result = await this.db.$transaction(
+      (tx) => this.current.run({ tx, afterCommit }, () => work(tx)),
+      options,
     );
     // A falha de uma tarefa não desfaz o que já foi gravado; fica no log, só
     // com o tipo do erro (decisão 134).

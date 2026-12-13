@@ -118,6 +118,11 @@ export function toRow(wedding: RowSource): AdminWeddingRow {
   };
 }
 
+interface WeddingRead {
+  tx: Prisma.TransactionClient;
+  weddingId: string;
+}
+
 /** Pela conexão do backoffice (decisão 180(5)): o Backoffice lê fora da RLS por casamento. */
 @Injectable()
 export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
@@ -148,7 +153,7 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
     return { items: weddings.map(toRow), page: query.page, pageSize: ADMIN_PAGE_SIZE, total };
   }
 
-  async general({
+  general({
     weddingId,
     role,
     now = new Date(),
@@ -157,7 +162,21 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
     role: StaffRole;
     now?: Date;
   }): Promise<AdminWeddingGeneral | AdminWeddingTombstone | null> {
-    const wedding = await this.db.wedding.findUnique({
+    return this.db.readSnapshot((tx) => this.generalIn({ tx, weddingId, role, now }));
+  }
+
+  private async generalIn({
+    tx,
+    weddingId,
+    role,
+    now,
+  }: {
+    tx: Prisma.TransactionClient;
+    weddingId: string;
+    role: StaffRole;
+    now: Date;
+  }): Promise<AdminWeddingGeneral | AdminWeddingTombstone | null> {
+    const wedding = await tx.wedding.findUnique({
       where: { id: weddingId },
       select: {
         ...ROW_SELECT,
@@ -193,7 +212,7 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
     // O Pix pendente tem valor: só o Admin (RN02; decisão 69).
     const pending =
       role === 'admin'
-        ? await this.db.payment.findFirst({
+        ? await tx.payment.findFirst({
             where: { weddingId, status: 'pending' },
             orderBy: { createdAt: 'desc' },
             select: { id: true, method: true, amountCents: true, createdAt: true },
@@ -202,10 +221,13 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
     // O Reatribuir é só do Admin (RN07; decisão 316(11)(a)).
     const [publicationPaidAt, reassignment] =
       role === 'admin'
-        ? await Promise.all([this.publicationPaidAt(weddingId), this.lastReassignment(weddingId)])
+        ? await Promise.all([
+            this.publicationPaidAt({ tx, weddingId }),
+            this.lastReassignment({ tx, weddingId }),
+          ])
         : [null, null];
     // O Dialog da troca do e-mail (RN09): a mesma conta da troca (316(11)(b)).
-    const openCancels = await this.db.emailChange.findMany({
+    const openCancels = await tx.emailChange.findMany({
       where: {
         userId: { in: wedding.memberships.map((membership) => membership.user.id) },
         canceledAt: null,
@@ -216,23 +238,23 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
     });
     const cancelOf = new Map(openCancels.map((change) => [change.userId, change.cancelExpiresAt]));
     const deletionStates = await deletionStatesOf({
-      db: this.db,
+      db: tx,
       userIds: wedding.memberships.map((membership) => membership.user.id),
     });
     const [paid, failures] = await Promise.all([
-      this.db.payment.count({ where: { weddingId, paidAt: { not: null } } }),
-      recentFailedChecks({ db: this.db, weddingId, now }),
+      tx.payment.count({ where: { weddingId, paidAt: { not: null } } }),
+      recentFailedChecks({ db: tx, weddingId, now }),
     ]);
     let block: AdminWeddingGeneral['block'] = null;
     if (wedding.blockedAt) {
       const [blockedBy, log] = await Promise.all([
         wedding.blockedByUserId
-          ? this.db.user.findUnique({
+          ? tx.user.findUnique({
               where: { id: wedding.blockedByUserId },
               select: { id: true, name: true },
             })
           : null,
-        this.db.applicationLog.findFirst({
+        tx.applicationLog.findFirst({
           where: { weddingId, action: 'wedding.blocked' },
           orderBy: { createdAt: 'desc' },
           select: { data: true },
@@ -268,6 +290,7 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
         };
       }),
       eventStaff: await this.eventStaff({
+        tx,
         weddingId,
         eventDate: wedding.eventDate,
         timezone: wedding.timezone,
@@ -282,9 +305,9 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
       purgeAt: day(wedding.purgeAt),
       deletionScheduledFor: day(wedding.deletionScheduledFor),
       deletionHold:
-        (
-          await deletionHoldsOf({ client: this.db, weddingIds: [weddingId], now, backoffice: true })
-        ).get(weddingId) ?? null,
+        (await deletionHoldsOf({ client: tx, weddingIds: [weddingId], now, backoffice: true })).get(
+          weddingId,
+        ) ?? null,
       pendingPayment: pending
         ? {
             paymentId: pending.id,
@@ -301,17 +324,17 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
 
   /** Os removidos e os que caíram não aparecem: ficam no Log (Equipe do evento RN15). */
   private async eventStaff({
+    tx,
     weddingId,
     eventDate,
     timezone,
     now,
-  }: {
-    weddingId: string;
+  }: WeddingRead & {
     eventDate: Date | null;
     timezone: string | null;
     now: Date;
   }): Promise<AdminWeddingGeneral['eventStaff']> {
-    const rows = await this.db.eventStaffAccess.findMany({
+    const rows = await tx.eventStaffAccess.findMany({
       where: { weddingId, revokedAt: null },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: {
@@ -343,8 +366,8 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
   }
 
   /** O primeiro pagamento da publicação, o mesmo que trava o Reatribuir (RN07). */
-  private async publicationPaidAt(weddingId: string): Promise<Date | null> {
-    const payment = await this.db.payment.findFirst({
+  private async publicationPaidAt({ tx, weddingId }: WeddingRead): Promise<Date | null> {
+    const payment = await tx.payment.findFirst({
       where: { weddingId, kind: 'publication', paidAt: { not: null } },
       orderBy: { paidAt: 'asc' },
       select: { paidAt: true },
@@ -353,8 +376,11 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
   }
 
   /** Do log `wedding.referrer_reassigned`: a mais recente e o nome de quem era antes. */
-  private async lastReassignment(weddingId: string): Promise<AdminWeddingGeneral['reassignment']> {
-    const log = await this.db.applicationLog.findFirst({
+  private async lastReassignment({
+    tx,
+    weddingId,
+  }: WeddingRead): Promise<AdminWeddingGeneral['reassignment']> {
+    const log = await tx.applicationLog.findFirst({
       where: { weddingId, action: 'wedding.referrer_reassigned' },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { createdAt: true, data: true },
@@ -363,7 +389,7 @@ export class PrismaAdminWeddingsReader implements AdminWeddingsReader {
     const fromId = (log.data as { fromReferrerId?: unknown } | null)?.fromReferrerId;
     const previous =
       typeof fromId === 'string'
-        ? await this.db.referrer.findUnique({
+        ? await tx.referrer.findUnique({
             where: { id: fromId },
             select: ROW_SELECT.referrer.select,
           })
