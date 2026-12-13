@@ -171,8 +171,37 @@ describe('Gateway de pagamento e webhook (Publicar e pagar RN09, RN14 e RN15; ba
     });
 
     it('RN09 - corpo que não se entende, com a assinatura certa: 400', async () => {
-      const response = await webhook({ id: 'x', type: 'payment.weird' }).expect(400);
+      const response = await webhook({ id: 'x' }).expect(400);
       expect(response.body).toMatchObject({ error: 'MALFORMED_EVENT' });
+    });
+
+    it('Decisão 514 - evento usado sem id: 200, nada gravado e um alerta aberto por vez, só com o nome', async () => {
+      const where = { type: 'webhook_failure', entityType: 'gateway', status: 'open' } as const;
+      await db.alert.deleteMany({ where });
+      try {
+        const body = { ...eventBody({ payerName: 'Ana Beatriz Moreira' }), id: undefined };
+        await webhook(body, 'segredo-errado').expect(401);
+        expect(await db.alert.count({ where })).toBe(0);
+        await webhook(body).expect(200, { received: true });
+        await webhook(body).expect(200, { received: true });
+        const alerts = await db.alert.findMany({ where });
+        expect(alerts).toHaveLength(1);
+        expect(alerts[0]).toMatchObject({
+          weddingId: null,
+          entityId: 'local',
+          data: { reason: 'incomplete_event', eventType: 'charge.confirmed' },
+        });
+        expect(JSON.stringify(alerts)).not.toContain('Ana Beatriz');
+      } finally {
+        await db.alert.deleteMany({ where });
+      }
+    });
+
+    it('RN09 - evento que o Kore não usa: 200 sem gravar com o segredo certo, 401 com o errado', async () => {
+      const body = eventBody({ type: 'payment.weird' });
+      await webhook(body, 'segredo-errado').expect(401);
+      await webhook(body).expect(200, { received: true });
+      expect(await db.gatewayEvent.count({ where: { gatewayEventId: body.id } })).toBe(0);
     });
 
     it('RN09 - grava o evento uma vez só, mesmo repetido, e responde 200', async () => {

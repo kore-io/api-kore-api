@@ -93,10 +93,16 @@ export interface GatewayWebhookEvent {
   netCents: number | null;
 }
 
-/** O webhook conferido: assinatura inválida, corpo que não se entende, ou o evento. */
+/**
+ * O webhook conferido: assinatura inválida, corpo que não se entende, evento
+ * autenticado que o Kore não usa (decisão 511(4)) ou que usa e veio sem o id ou
+ * sem a cobrança (decisão 514), ou o evento.
+ */
 export type WebhookVerification =
   | { kind: 'invalid_signature' }
   | { kind: 'malformed' }
+  | { kind: 'ignored'; eventType: string }
+  | { kind: 'incomplete'; eventType: string }
   | { kind: 'event'; event: GatewayWebhookEvent };
 
 /** O gateway não respondeu (timeout, rede, 5xx): quem chama decide tentar de novo. */
