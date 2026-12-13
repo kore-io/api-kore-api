@@ -8,6 +8,7 @@ import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import { createTestApp } from '../support/harness/create-test-app';
 import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
+import { textWithoutIds } from '../support/harness/text-without-ids';
 
 const APP_ORIGIN = 'http://localhost:5173';
 const MINUTE = 60_000;
@@ -215,7 +216,7 @@ describe('Presentes informados: o casal (banco real)', () => {
     expect(response.body.data).toHaveLength(1);
     expect(Object.keys(response.body.data[0] as Row).sort()).toEqual(BASIC_KEYS);
     for (const secret of ['50000', 'carinho', 'Bruno'])
-      expect(JSON.stringify(response.body)).not.toContain(secret);
+      expect(textWithoutIds(response.body)).not.toContain(secret);
     // As opções saem dos avisos da visão: o oculto não aparece.
     expect(response.body.giftOptions).toEqual([
       expect.objectContaining({ title: 'Jogo de panelas' }),
@@ -405,7 +406,7 @@ describe('Presentes informados: o casal (banco real)', () => {
     const basic = await list(weddingId, support).expect(200);
     expect((basic.body.data as Row[]).map((row) => Object.keys(row).sort())).toEqual([BASIC_KEYS]);
     for (const secret of ['50000', 'carinho', 'Bruno', 'Oculto'])
-      expect(JSON.stringify(basic.body)).not.toContain(secret);
+      expect(textWithoutIds(basic.body)).not.toContain(secret);
     await list(weddingId, support, { hidden: 'true' }).expect(403);
 
     const admin = await view('admin');

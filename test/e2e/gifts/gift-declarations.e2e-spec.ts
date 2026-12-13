@@ -18,6 +18,7 @@ import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
 import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
+import { textWithoutIds } from '../support/harness/text-without-ids';
 
 const APP_ORIGIN = 'http://localhost:5173';
 const SITE_ORIGIN = process.env.SITE_URL ?? 'http://localhost:5174';
@@ -322,7 +323,7 @@ describe('Presentes informados pelo grupo (banco real)', () => {
     expect(await mineOf(scenario, planner)).toBeNull();
     const view = await list(slug, planner).expect(200);
     expect(view.body.signers).toHaveLength(2);
-    expect(JSON.stringify(view.body)).not.toContain('50000');
+    expect(textWithoutIds(view.body)).not.toContain('50000');
 
     for (const cookie of [owner, planner]) {
       const asPreview = { ...rocha, cookie: `${cookie}; ${rocha.cookie}` };

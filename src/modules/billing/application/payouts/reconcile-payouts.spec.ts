@@ -91,6 +91,38 @@ describe('ReconcilePayouts (Repasse, casos de borda; decisão 515(3))', () => {
     ]);
   });
 
+  it('517(3) - o repasse concluído pelo webhook com a rodada parada não ganha erro nem alerta', async () => {
+    const now = new Date('2026-12-13T07:00:00Z');
+    const alertedWith = async (status: string) => {
+      const ledger = {
+        processingPayoutIds: jest.fn().mockResolvedValue(['r1', 'r2']),
+        // O r1 para a rodada. O r2 estava em processamento quando a lista foi lida.
+        lock: jest.fn(({ payoutId }: { payoutId: string }) =>
+          Promise.resolve({
+            id: payoutId,
+            status: payoutId === 'r1' ? 'processing' : status,
+            externalRef: payoutId,
+            lastError: null,
+            transferAcceptedAt: payoutId === 'r1' ? null : new Date('2026-12-01T07:00:00Z'),
+          }),
+        ),
+        markStuck: jest.fn(),
+        openFailedAlert: jest.fn(),
+      };
+      await new ReconcilePayouts(
+        { run: (work: () => Promise<unknown>) => work() } as unknown as BackofficeTransaction,
+        ledger as unknown as PayoutLedger,
+        {
+          getPixTransfer: jest.fn().mockRejectedValue(new GatewayRateLimitedError()),
+        } as unknown as PaymentGateway,
+        {} as SyncPayout,
+      ).execute({ now });
+      return [ledger.markStuck.mock.calls.length, ledger.openFailedAlert.mock.calls.length];
+    };
+    expect(await alertedWith('processing')).toEqual([1, 1]);
+    expect(await alertedWith('paid')).toEqual([0, 0]);
+  });
+
   it('a recusa é resposta: não conta como gateway fora', async () => {
     const refused = Array.from({ length: 5 }, () => new GatewayRefusedError([]));
     const { tally } = await run(...refused);

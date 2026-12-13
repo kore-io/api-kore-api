@@ -17,6 +17,7 @@ import { signedInUser, staffUser } from '../support/harness/sessions';
 import { writeBetweenReads } from '../support/harness/write-between-reads';
 import { seedWedding } from '../support/factories/weddings';
 import { markAccountDeleted } from '../support/factories/deleted-accounts';
+import { textWithoutIds } from '../support/harness/text-without-ids';
 
 const ORIGIN = process.env.ALLOWED_ORIGINS?.split(',')[0] ?? 'http://localhost:5173';
 const DAY_MS = 86_400_000;
@@ -265,14 +266,16 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
       201,
     );
     const paymentId = created.body.paymentId as string;
-    const now = new Date();
+    expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200);
+    // Um mês futuro e sorteado: o de hoje mudaria com outra suíte ao lado, e num antigo o
+    // pagamento já contaria, porque a Receita do mês soma tudo desde o começo dele.
+    const now = new Date(Date.UTC(2100 + randomInt(700), 4 + randomInt(5), 15, 15));
     const read = () => reader.overview({ role: 'admin', now });
 
     const before = await read();
     const during = await writeBetweenReads({
       before: /to_char\(m.*amount_cents/s,
-      write: async () =>
-        expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200),
+      write: () => db.payment.update({ where: { id: paymentId }, data: { appliedAt: now } }),
       read,
     });
     expect(during).toEqual(before);
@@ -611,14 +614,14 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     });
 
     const asAdmin = await get(admin.cookie, '/logs', { weddingId }).expect(200);
-    expect(JSON.stringify(asAdmin.body.items)).toContain('6123');
+    expect(textWithoutIds(asAdmin.body.items)).toContain('6123');
 
     for (const action of [undefined, 'payout.released', 'settings.referral_updated']) {
       const asSupport = await get(support.cookie, '/logs', {
         weddingId,
         ...(action ? { action } : {}),
       }).expect(200);
-      const body = JSON.stringify(asSupport.body.items);
+      const body = textWithoutIds(asSupport.body.items);
       for (const value of ['5123', '4123', '6123', 'Cents', 'cents'])
         expect(body).not.toContain(value);
     }
