@@ -139,11 +139,6 @@
       "exceljs>unzipper": "^0.12.4",
       "rimraf@5>glob": "^14.0.2",
       "cross-spawn": "^7.1.0"
-    },
-    "auditConfig": {
-      "ignoreGhsas": [
-        "GHSA-fc5q-39xc-vjpf"
-      ]
     }
   }
 }
