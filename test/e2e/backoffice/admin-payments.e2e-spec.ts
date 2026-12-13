@@ -132,6 +132,34 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
     },
   );
 
+  it('RN04 - a extensão confirmada no meio do detalhe do pagamento: o pagamento e o Reembolsar são do mesmo instante', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const { ana, weddingId } = await paid();
+    const created = expectStatus(
+      await payForExtension({
+        app,
+        cookie: ana.cookie,
+        weddingId,
+        endDate: addMonths({ day: endDate, months: 2 }),
+        method: 'card',
+      }),
+      201,
+    );
+    const paymentId = created.body.paymentId as string;
+    const read = async () =>
+      (await get(admin.cookie, `/payments/${paymentId}`).expect(200)).body as unknown;
+
+    const before = await read();
+    const during = await writeBetweenReads({
+      before: /"timezone".*"weddings"/s,
+      write: async () =>
+        expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200),
+      read,
+    });
+    expect(during).toEqual(before);
+    expect(await read()).not.toEqual(before);
+  });
+
   it('RN05 - o Admin reembolsa a qualquer momento: integral, o site volta a rascunho, o motivo no log e o estorno pelo job', async () => {
     const admin = await staffUser({ app, role: 'admin' });
     const support = await staffUser({ app, role: 'support' });

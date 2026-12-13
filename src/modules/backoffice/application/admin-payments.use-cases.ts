@@ -46,12 +46,12 @@ export class AdminPayments {
     paymentId: string;
     now: Date;
   }): Promise<AdminPaymentDetailView> {
-    const payment = await this.reader.detail({ paymentId });
-    if (!payment) throw new PaymentNotFoundError();
-    const wedding = await this.reader.refundState({ weddingId: payment.weddingId });
+    const found = await this.reader.detail({ paymentId });
+    if (!found) throw new PaymentNotFoundError();
+    const { payment, refundState } = found;
     return {
       ...payment,
-      ...refundSituation({ paymentId, wedding }),
+      ...refundSituation({ paymentId, wedding: refundState }),
       pastGatewayWindow: pastGatewayWindow({
         method: payment.method as 'pix' | 'card',
         paidAt: payment.paidAt,

@@ -111,8 +111,23 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
     };
   }
 
-  async detail({ paymentId }: { paymentId: string }): Promise<AdminPaymentDetail | null> {
-    const payment = await this.db.payment.findUnique({
+  detail({ paymentId }: { paymentId: string }): ReturnType<AdminPaymentsReader['detail']> {
+    return this.snapshot(async (tx) => {
+      const payment = await this.detailIn({ tx, paymentId });
+      if (!payment) return null;
+      const refundState = await this.refundStateIn({ tx, weddingId: payment.weddingId });
+      return { payment, refundState };
+    });
+  }
+
+  private async detailIn({
+    tx,
+    paymentId,
+  }: {
+    tx: Prisma.TransactionClient;
+    paymentId: string;
+  }): Promise<AdminPaymentDetail | null> {
+    const payment = await tx.payment.findUnique({
       where: { id: paymentId },
       select: {
         ...ROW_SELECT,
@@ -172,7 +187,7 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       payment.refundOrigin === 'admin' || payment.refundOrigin === 'manual'
         ? ((
             (
-              await this.db.applicationLog.findFirst({
+              await tx.applicationLog.findFirst({
                 where: {
                   entityType: 'payment',
                   entityId: paymentId,
@@ -223,10 +238,6 @@ export class PrismaAdminPaymentsReader implements AdminPaymentsReader {
       },
       dispute: { disputedAt: payment.disputedAt, deadline: day(payment.disputeDeadline) },
     };
-  }
-
-  refundState({ weddingId }: { weddingId: string }): Promise<WeddingRefundState> {
-    return this.snapshot((tx) => this.refundStateIn({ tx, weddingId }));
   }
 
   /** As consultas de `work` veem o mesmo instante: o pagamento e a data são gravados juntos. */
