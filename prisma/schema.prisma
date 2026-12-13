@@ -96,6 +96,10 @@ model User {
   // RN04): da pessoa, não do casamento; fica no expurgo.
   eventStaffTermsVersion    String?      @map("event_staff_terms_version")
   eventStaffTermsAcceptedAt DateTime?    @map("event_staff_terms_accepted_at") @db.Timestamptz(3)
+  // O e-mail atual devolveu de vez ou reclamou (ADR-35; decisão 509): param os
+  // resumos e avisos de rotina. Um gatilho tira a marca quando o e-mail muda.
+  emailIssue                EmailIssue?  @map("email_issue")
+  emailIssueAt              DateTime?    @map("email_issue_at") @db.Timestamptz(3)
 
   authIdentities            AuthIdentity[]
   sessions                  Session[]
@@ -157,6 +161,13 @@ enum PlatformRole {
   support
 
   @@map("platform_role")
+}
+
+enum EmailIssue {
+  bounce
+  complaint
+
+  @@map("email_issue")
 }
 
 enum UserStatus {

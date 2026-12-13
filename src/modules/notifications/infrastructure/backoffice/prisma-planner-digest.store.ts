@@ -76,10 +76,13 @@ export class PrismaPlannerDigestStore implements PlannerDigestStore {
           FROM notification_digest_states WHERE user_id = ${userId}::uuid FOR UPDATE`;
         const user = await tx.user.findUniqueOrThrow({
           where: { id: userId },
-          select: { email: true, name: true, status: true },
+          select: { email: true, name: true, status: true, emailIssue: true },
         });
         // A conta excluída não recebe e-mail, nem esperando a lápide (Conta RN10).
         if (user.status === 'deleted') return;
+        // O e-mail devolveu ou reclamou (decisão 509(4)): o cursor não anda, e o envio
+        // retoma quando a marca sai.
+        if (user.emailIssue) return;
         const preferences = await tx.notificationPreference.findMany({
           where: { userId, weddingId: null, type: { in: ['rsvp', 'wedding_published'] } },
           select: { type: true, email: true },

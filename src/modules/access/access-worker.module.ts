@@ -1,6 +1,10 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { LogsWorkerModule } from '@/modules/logs/logs-worker.module';
+import { MarkEmailIssue } from './application/account/mark-email-issue.use-case';
+import { EMAIL_ISSUES } from './application/ports/email-issues.port';
+import { PrismaEmailIssues } from './infrastructure/backoffice/prisma-email-issues';
+import { sesFeedbackConsumerProvider } from './infrastructure/jobs/ses-feedback.provider';
 import { ACCESS_CLEANUP } from './application/ports/access-cleanup.port';
 import { PurgeEndedAccess } from './application/members/purge-ended-access.use-case';
 import {
@@ -63,6 +67,9 @@ import {
     RevertExpiredCoupleInvitations,
     CoupleInvitationExpiryProcessor,
     CoupleInvitationExpiryScheduler,
+    { provide: EMAIL_ISSUES, useClass: PrismaEmailIssues },
+    MarkEmailIssue,
+    sesFeedbackConsumerProvider,
   ],
 })
 export class AccessWorkerModule {}

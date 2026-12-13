@@ -107,7 +107,16 @@ export class PrismaUserAccounts implements UserAccounts {
     });
   }
 
-  async recordLogin({ userId, now }: { userId: string; now: Date }): Promise<void> {
+  async recordLogin({
+    userId,
+    now,
+    emailProven,
+  }: Parameters<UserAccounts['recordLogin']>[0]): Promise<void> {
     await this.prisma.user.update({ where: { id: userId }, data: { lastLoginAt: now } });
+    if (!emailProven) return;
+    await this.prisma.user.updateMany({
+      where: { id: userId, emailIssue: 'bounce' },
+      data: { emailIssue: null, emailIssueAt: null },
+    });
   }
 }

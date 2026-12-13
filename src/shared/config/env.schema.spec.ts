@@ -131,6 +131,8 @@ describe('validateEnv', () => {
       SMTP_HOST: undefined,
       SMTP_PORT: undefined,
       SES_REGION: 'sa-east-1',
+      SES_CONFIGURATION_SET: 'kore-teste',
+      SES_FEEDBACK_QUEUE_URL: 'https://sqs.sa-east-1.amazonaws.com/111122223333/kore-teste',
       AWS_ACCESS_KEY_ID: 'AKIAEXEMPLO',
       AWS_SECRET_ACCESS_KEY: 'segredo-de-teste',
     };
@@ -142,14 +144,33 @@ describe('validateEnv', () => {
       });
     });
 
-    it.each(['SES_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'])(
-      'com ses e sem %s, recusa e diz qual falta',
-      (key) => {
-        expect(() => validateEnv({ config: { ...sesConfig, [key]: undefined } })).toThrow(
-          `${key}: obrigatória com EMAIL_PROVIDER=ses`,
-        );
-      },
-    );
+    it.each(['homolog', 'production'])('com APP_ENV %s, recusa o SMTP e aceita o SES', (appEnv) => {
+      expect(() => validateEnv({ config: { ...validConfig, APP_ENV: appEnv } })).toThrow(
+        /EMAIL_PROVIDER: o SMTP só é aceito/,
+      );
+      expect(() => validateEnv({ config: { ...sesConfig, APP_ENV: appEnv } })).toThrow(
+        expect.objectContaining({
+          message: expect.not.stringMatching(/EMAIL_|SMTP_|SES_|AWS_/) as string,
+        }),
+      );
+    });
+
+    it('recusa uma fila fora do SQS', () => {
+      const config = { ...sesConfig, SES_FEEDBACK_QUEUE_URL: 'https://fila.example/1/kore' };
+      expect(() => validateEnv({ config })).toThrow(/SES_FEEDBACK_QUEUE_URL: precisa ser a URL/);
+    });
+
+    it.each([
+      'SES_REGION',
+      'SES_CONFIGURATION_SET',
+      'SES_FEEDBACK_QUEUE_URL',
+      'AWS_ACCESS_KEY_ID',
+      'AWS_SECRET_ACCESS_KEY',
+    ])('com ses e sem %s, recusa e diz qual falta', (key) => {
+      expect(() => validateEnv({ config: { ...sesConfig, [key]: undefined } })).toThrow(
+        `${key}: obrigatória com EMAIL_PROVIDER=ses`,
+      );
+    });
 
     it.each(['SMTP_HOST', 'SMTP_PORT'])('com smtp e sem %s, recusa', (key) => {
       expect(() => validateEnv({ config: { ...validConfig, [key]: undefined } })).toThrow(

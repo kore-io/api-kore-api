@@ -58,11 +58,23 @@ export class SesEmailSender implements EmailSender, OnModuleDestroy {
   private readonly client: SESv2Client;
   private readonly from: string;
   private readonly replyTo: string;
+  private readonly configurationSet: string;
 
-  constructor({ client, from, replyTo }: { client: SESv2Client; from: string; replyTo: string }) {
+  constructor({
+    client,
+    from,
+    replyTo,
+    configurationSet,
+  }: {
+    client: SESv2Client;
+    from: string;
+    replyTo: string;
+    configurationSet: string;
+  }) {
     this.client = client;
     this.from = from;
     this.replyTo = replyTo;
+    this.configurationSet = configurationSet;
   }
 
   async send({ message }: { message: EmailMessage }): Promise<void> {
@@ -72,6 +84,7 @@ export class SesEmailSender implements EmailSender, OnModuleDestroy {
         new SendEmailCommand({
           FromEmailAddress: this.from,
           ReplyToAddresses: [this.replyTo],
+          ConfigurationSetName: this.configurationSet,
           Destination: { ToAddresses: [message.to] },
           Content: {
             Simple: {
