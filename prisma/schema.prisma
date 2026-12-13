@@ -100,6 +100,9 @@ model User {
   // resumos e avisos de rotina. Um gatilho tira a marca quando o e-mail muda.
   emailIssue                EmailIssue?  @map("email_issue")
   emailIssueAt              DateTime?    @map("email_issue_at") @db.Timestamptz(3)
+  // O último login com o código recebido no e-mail atual: a devolução anterior a
+  // ele não marca. Sai com a marca quando o e-mail muda.
+  lastEmailLoginAt          DateTime?    @map("last_email_login_at") @db.Timestamptz(3)
 
   authIdentities            AuthIdentity[]
   sessions                  Session[]

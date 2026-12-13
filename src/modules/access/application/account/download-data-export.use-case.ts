@@ -78,6 +78,7 @@ export class DownloadDataExport {
         ...content.account,
         createdAt: content.account.createdAt.toISOString(),
         lastLoginAt: content.account.lastLoginAt?.toISOString() ?? null,
+        lastEmailLoginAt: content.account.lastEmailLoginAt?.toISOString() ?? null,
         emailIssueAt: content.account.emailIssueAt?.toISOString() ?? null,
         termsAcceptedAt: content.account.termsAcceptedAt?.toISOString() ?? null,
         eventStaffTermsAcceptedAt: content.account.eventStaffTermsAcceptedAt?.toISOString() ?? null,

@@ -89,9 +89,10 @@ describe('Conta: exportar os dados (Conta RN20 e RN21; banco real)', () => {
 
     // A marca do e-mail entra no arquivo (decisão 509(6)).
     const emailIssueAt = new Date();
+    const lastEmailLoginAt = new Date(emailIssueAt.getTime() - HOUR);
     await db.user.update({
       where: { id: ana.userId },
-      data: { emailIssue: 'bounce', emailIssueAt },
+      data: { emailIssue: 'bounce', emailIssueAt, lastEmailLoginAt },
     });
 
     const asked = await ask(ana.cookie).expect(202);
@@ -116,6 +117,7 @@ describe('Conta: exportar os dados (Conta RN20 e RN21; banco real)', () => {
       name: 'Ana Beatriz Moreira',
       emailIssue: 'bounce',
       emailIssueAt: emailIssueAt.toISOString(),
+      lastEmailLoginAt: lastEmailLoginAt.toISOString(),
     });
     expect(opened.body.weddings).toEqual([
       expect.objectContaining({

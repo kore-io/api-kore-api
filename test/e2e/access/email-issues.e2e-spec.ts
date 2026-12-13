@@ -4,6 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { CompleteLogin } from '@/modules/access/application/login/complete-login.use-case';
 import { MarkEmailIssue } from '@/modules/access/application/account/mark-email-issue.use-case';
 import type { EmailIssue } from '@/modules/access/application/ports/email-issues.port';
+import {
+  USER_ACCOUNTS,
+  type UserAccounts,
+} from '@/modules/access/application/ports/user-accounts.port';
+import { PrismaEmailIssues } from '@/modules/access/infrastructure/backoffice/prisma-email-issues';
+import type { Prisma } from '@/generated/prisma/client';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { createTestApp } from '../support/harness/create-test-app';
 import { createTestWorker } from '../support/harness/create-test-worker';
@@ -100,11 +106,15 @@ describe('Devoluções e reclamações de e-mail (decisão 509)', () => {
     expect(await issueOf(ana.userId)).toBe('complaint');
   });
 
-  it('509(5) - a devolução atrasada, anterior ao login com código, não marca; a do Google não conta', async () => {
+  it('509(5) - a devolução atrasada, anterior ao login com código, não marca, mesmo sem a sessão; a do Google não conta', async () => {
     const before = new Date(Date.now() - MINUTE);
-    const ana = await signedInUser({ app }); // Sessão aberta com o código.
+    const ana = await signedInUser({ app });
+    await login(ana.email, 'email');
+    await db.session.deleteMany({ where: { userId: ana.userId } });
     await mark(ana.email, 'bounce', before);
     expect(await issueOf(ana.userId)).toBeNull();
+    await mark(ana.email, 'bounce');
+    expect(await issueOf(ana.userId)).toBe('bounce');
 
     const email = `bia.${randomUUID()}@kore.local`;
     const { user } = await login(email, 'google');
@@ -112,8 +122,60 @@ describe('Devoluções e reclamações de e-mail (decisão 509)', () => {
     expect(await issueOf(user.id)).toBe('bounce');
   });
 
+  it('509(5) - a devolução atrasada tratada antes de a sessão abrir não marca', async () => {
+    const ana = await signedInUser({ app });
+    await mark(ana.email, 'bounce');
+    await app
+      .get<UserAccounts>(USER_ACCOUNTS)
+      .recordLogin({ userId: ana.userId, now: new Date(), provenEmail: ana.email });
+
+    await mark(ana.email, 'bounce', new Date(Date.now() - MINUTE));
+
+    expect(await issueOf(ana.userId)).toBeNull();
+  });
+
+  it('509(5) - o código recebido no endereço antigo não prova o novo', async () => {
+    const ana = await signedInUser({ app });
+    const email = `nova.${randomUUID()}@kore.local`;
+    await db.user.update({ where: { id: ana.userId }, data: { email } });
+    await mark(email, 'bounce');
+
+    await app
+      .get<UserAccounts>(USER_ACCOUNTS)
+      .recordLogin({ userId: ana.userId, now: new Date(), provenEmail: ana.email });
+
+    expect(await db.user.findUniqueOrThrow({ where: { id: ana.userId } })).toMatchObject({
+      emailIssue: 'bounce',
+      lastEmailLoginAt: null,
+    });
+  });
+
+  it('509(3) - se o log falha, a marca não fica; a nova tentativa grava os dois', async () => {
+    const ana = await signedInUser({ app });
+    const failing = {
+      $transaction: (work: (tx: Prisma.TransactionClient) => Promise<void>) =>
+        db.$transaction((tx) =>
+          work({
+            $queryRaw: tx.$queryRaw.bind(tx),
+            applicationLog: { createMany: () => Promise.reject(new Error('log fora')) },
+          } as unknown as Prisma.TransactionClient),
+        ),
+    } as unknown as BackofficePrismaService;
+    const occurredAt = later();
+
+    await expect(
+      new PrismaEmailIssues(failing).mark({ email: ana.email, issue: 'bounce', occurredAt }),
+    ).rejects.toThrow('log fora');
+    expect(await issueOf(ana.userId)).toBeNull();
+
+    await mark(ana.email, 'bounce', occurredAt);
+    expect(await issueOf(ana.userId)).toBe('bounce');
+    expect(await logs(ana.userId)).toEqual([{ data: { issue: 'bounce' } }]);
+  });
+
   it('509(5) - a troca do e-mail tira a marca; gravar o mesmo e-mail não', async () => {
     const ana = await signedInUser({ app });
+    await login(ana.email, 'email');
     await mark(ana.email, 'complaint');
 
     await db.user.update({ where: { id: ana.userId }, data: { email: ana.email } });
@@ -123,6 +185,9 @@ describe('Devoluções e reclamações de e-mail (decisão 509)', () => {
       where: { id: ana.userId },
       data: { email: `nova.${randomUUID()}@kore.local` },
     });
-    expect(await issueOf(ana.userId)).toBeNull();
+    expect(await db.user.findUniqueOrThrow({ where: { id: ana.userId } })).toMatchObject({
+      emailIssue: null,
+      lastEmailLoginAt: null,
+    });
   });
 });
