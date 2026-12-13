@@ -267,8 +267,9 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     );
     const paymentId = created.body.paymentId as string;
     expectStatus(await devPaymentEvent({ app, paymentId, event: 'confirm' }), 200);
-    // Um mês antigo e sorteado: o de hoje mudaria com outra suíte ao lado.
-    const now = new Date(Date.UTC(1980 + randomInt(30), 4 + randomInt(5), 15, 15));
+    // Um mês futuro e sorteado: o de hoje mudaria com outra suíte ao lado, e num antigo o
+    // pagamento já contaria, porque a Receita do mês soma tudo desde o começo dele.
+    const now = new Date(Date.UTC(2100 + randomInt(700), 4 + randomInt(5), 15, 15));
     const read = () => reader.overview({ role: 'admin', now });
 
     const before = await read();
