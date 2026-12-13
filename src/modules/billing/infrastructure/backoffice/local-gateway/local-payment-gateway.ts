@@ -169,7 +169,8 @@ export class LocalPaymentGateway implements PaymentGateway {
     }
     if (typeof body.type !== 'string') return { kind: 'malformed' };
     if (!GATEWAY_EVENT_TYPES.includes(body.type)) return { kind: 'ignored', eventType: body.type };
-    if (typeof body.id !== 'string' || body.id.length === 0) return { kind: 'malformed' };
+    if (typeof body.id !== 'string' || body.id.length === 0)
+      return { kind: 'incomplete', eventType: body.type };
     return {
       kind: 'event',
       event: {

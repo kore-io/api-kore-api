@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
 import type { SyncPayout } from '@/modules/billing/application/payouts/payout-transfers.use-cases';
 import type { PayoutLedger } from '@/modules/billing/application/ports/payout-ledger.port';
@@ -42,6 +43,11 @@ function storeMock(overrides: Partial<GatewayEventStore> = {}): jest.Mocked<Gate
   } as jest.Mocked<GatewayEventStore>;
 }
 
+const ledgerMock = () => ({ openAlert: jest.fn().mockResolvedValue(undefined) });
+const transaction = {
+  run: (work: () => Promise<unknown>) => work(),
+} as unknown as BackofficeTransaction;
+
 const input = { gateway: 'local', headers: {}, rawBody: Buffer.from('{}'), now };
 
 /** O repasse (Repasse RN05) não entra nos eventos de cobrança destes casos. */
@@ -60,6 +66,8 @@ describe('ReceiveGatewayWebhook (Publicar e pagar RN09)', () => {
       gatewayReturning({ kind: 'invalid_signature' }),
       store,
       queue,
+      ledgerMock(),
+      transaction,
     );
     expect(await receive.execute(input)).toEqual({ kind: 'invalid_signature' });
     expect(store.record).not.toHaveBeenCalled();
@@ -73,17 +81,74 @@ describe('ReceiveGatewayWebhook (Publicar e pagar RN09)', () => {
       gatewayReturning({ kind: 'ignored', eventType: 'PAYMENT_CREATED' }),
       store,
       queue,
+      ledgerMock(),
+      transaction,
     );
     expect(await receive.execute(input)).toEqual({ kind: 'ignored' });
     expect(store.record).not.toHaveBeenCalled();
     expect(queue.enqueue).not.toHaveBeenCalled();
   });
 
+  it('Decisão 514 - evento usado e incompleto: só o alerta, sem gravar; se o alerta falha, o erro sobe', async () => {
+    const store = storeMock();
+    const queue = { enqueue: jest.fn() };
+    const ledger = ledgerMock();
+    const receive = new ReceiveGatewayWebhook(
+      gatewayReturning({ kind: 'incomplete', eventType: 'PAYMENT_RECEIVED' }),
+      store,
+      queue,
+      ledger,
+      transaction,
+    );
+    expect(await receive.execute(input)).toEqual({ kind: 'incomplete' });
+    expect(ledger.openAlert).toHaveBeenCalledWith({
+      type: 'webhook_failure',
+      weddingId: null,
+      entityType: 'gateway',
+      entityId: 'local',
+      data: { reason: 'incomplete_event', eventType: 'PAYMENT_RECEIVED' },
+    });
+    expect(store.record).not.toHaveBeenCalled();
+    expect(queue.enqueue).not.toHaveBeenCalled();
+
+    ledger.openAlert.mockRejectedValue(new Error('db'));
+    await expect(receive.execute(input)).rejects.toThrow('db');
+  });
+
+  it('RN09 - o log leva só um nome de evento, e o do corpo ilegível não leva nada dele', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const receive = (verification: WebhookVerification) =>
+      new ReceiveGatewayWebhook(
+        gatewayReturning(verification),
+        storeMock(),
+        { enqueue: jest.fn() },
+        ledgerMock(),
+        transaction,
+      ).execute(input);
+    try {
+      await receive({ kind: 'ignored', eventType: 'PAYMENT_CREATED' });
+      await receive({ kind: 'ignored', eventType: 'Ana 529.982.247-25\nforjado' });
+      await receive({ kind: 'malformed' });
+      const lines = warn.mock.calls.map(([line]) => String(line));
+      expect(lines).toHaveLength(3);
+      expect(lines[0]).toContain('PAYMENT_CREATED');
+      expect(lines.join()).not.toMatch(/529|forjado|Ana/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('RN14 - outro gateway na rota: 404, sem conferir nada', async () => {
     const store = storeMock();
-    const receive = new ReceiveGatewayWebhook(gatewayReturning({ kind: 'event', event }), store, {
-      enqueue: jest.fn(),
-    });
+    const receive = new ReceiveGatewayWebhook(
+      gatewayReturning({ kind: 'event', event }),
+      store,
+      {
+        enqueue: jest.fn(),
+      },
+      ledgerMock(),
+      transaction,
+    );
     expect(await receive.execute({ ...input, gateway: 'asaas' })).toEqual({
       kind: 'unknown_gateway',
     });
@@ -108,6 +173,8 @@ describe('ReceiveGatewayWebhook (Publicar e pagar RN09)', () => {
       gatewayReturning({ kind: 'event', event }),
       store,
       queue,
+      ledgerMock(),
+      transaction,
     );
     expect(await receive.execute(input)).toEqual({
       kind: 'recorded',
@@ -128,6 +195,8 @@ describe('ReceiveGatewayWebhook (Publicar e pagar RN09)', () => {
       gatewayReturning({ kind: 'event', event }),
       storeMock({ record: jest.fn().mockRejectedValue(new Error('db')) }),
       queue,
+      ledgerMock(),
+      transaction,
     );
     await expect(receive.execute(input)).rejects.toThrow('db');
     expect(queue.enqueue).not.toHaveBeenCalled();
@@ -140,6 +209,8 @@ describe('ReceiveGatewayWebhook (Publicar e pagar RN09)', () => {
       {
         enqueue: jest.fn().mockRejectedValue(new Error('redis')),
       },
+      ledgerMock(),
+      transaction,
     );
     expect(await receive.execute(input)).toMatchObject({ kind: 'recorded' });
   });
@@ -152,6 +223,8 @@ describe('ReceiveGatewayWebhook (Publicar e pagar RN09)', () => {
         record: jest.fn().mockResolvedValue({ id: 'e1', created: false, processedAt: null }),
       }),
       queue,
+      ledgerMock(),
+      transaction,
     );
     expect(await pending.execute(input)).toEqual({
       kind: 'recorded',
@@ -166,6 +239,8 @@ describe('ReceiveGatewayWebhook (Publicar e pagar RN09)', () => {
         record: jest.fn().mockResolvedValue({ id: 'e1', created: false, processedAt: now }),
       }),
       queue,
+      ledgerMock(),
+      transaction,
     );
     await done.execute(input);
     expect(queue.enqueue).toHaveBeenCalledTimes(1);

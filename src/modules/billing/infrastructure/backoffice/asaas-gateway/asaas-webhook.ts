@@ -58,7 +58,8 @@ export function verifyAsaasWebhook({
   const payment = asObject(body.payment);
   const gatewayEventId = textOrNull(body.id);
   const gatewayPaymentId = textOrNull(payment?.id);
-  if (!payment || !gatewayEventId || !gatewayPaymentId) return { kind: 'malformed' };
+  if (!payment || !gatewayEventId || !gatewayPaymentId)
+    return { kind: 'incomplete', eventType: body.event };
   return {
     kind: 'event',
     event: {

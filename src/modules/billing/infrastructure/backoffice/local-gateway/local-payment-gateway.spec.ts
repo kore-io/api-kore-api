@@ -39,9 +39,12 @@ describe('LocalPaymentGateway (Publicar e pagar RN14 e RN16)', () => {
       expect(verify(undefined)).toEqual({ kind: 'invalid_signature' });
     });
 
-    it('RN09 - corpo ilegível ou sem id: malformado', () => {
+    it('RN09 - corpo ilegível: malformado; sem id: incompleto (decisão 514)', () => {
       expect(verify(secret, '{')).toEqual({ kind: 'malformed' });
-      expect(verify(secret, JSON.stringify({ ...body, id: '' }))).toEqual({ kind: 'malformed' });
+      expect(verify(secret, JSON.stringify({ ...body, id: '' }))).toEqual({
+        kind: 'incomplete',
+        eventType: 'charge.confirmed',
+      });
     });
 
     it('RN09 - tipo desconhecido: ignorado com o segredo certo, recusado com o errado', () => {

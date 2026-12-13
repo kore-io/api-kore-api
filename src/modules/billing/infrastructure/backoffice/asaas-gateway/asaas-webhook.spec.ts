@@ -59,6 +59,19 @@ describe('verifyAsaasWebhook (Publicar e pagar RN09)', () => {
     });
   });
 
+  it('RN12 - centavos inteiros, mesmo quando o decimal não é exato', () => {
+    const payment = { ...body.payment, value: 19.99, netValue: 18 };
+    expect(verify({ ...body, payment })).toMatchObject({
+      event: { chargedCents: 1999, feeCents: 199, netCents: 1800 },
+    });
+  });
+
+  it('RN09 - evento que não é de pagamento não leva valor', () => {
+    expect(verify({ ...body, event: 'PAYMENT_OVERDUE' })).toMatchObject({
+      event: { chargedCents: null, feeCents: null, netCents: null },
+    });
+  });
+
   it('B2-7 - a parcela nunca entra como total: os valores vão nulos', () => {
     const payment = { ...body.payment, installment: '2765d086-c7c5-5cca-898a-4262d212587c' };
     expect(verify({ ...body, payment })).toMatchObject({
@@ -90,18 +103,18 @@ describe('verifyAsaasWebhook (Publicar e pagar RN09)', () => {
     },
   );
 
-  it('RN09 - corpo ilegível ou evento usado sem id ou sem cobrança: malformado', () => {
+  it('RN09 - corpo ilegível ou sem o nome do evento: malformado', () => {
+    for (const raw of ['{', 'null', '[]', {}, { ...body, event: 1 }])
+      expect(verify(raw)).toEqual({ kind: 'malformed' });
+  });
+
+  it('Decisão 514 - evento usado sem id ou sem cobrança: incompleto, só com o nome do evento', () => {
     for (const raw of [
-      '{',
-      'null',
-      '[]',
-      {},
-      { ...body, event: 1 },
       { ...body, id: undefined },
       { ...body, payment: undefined },
       { ...body, payment: { ...body.payment, id: null } },
     ]) {
-      expect(verify(raw)).toEqual({ kind: 'malformed' });
+      expect(verify(raw)).toEqual({ kind: 'incomplete', eventType: 'PAYMENT_RECEIVED' });
     }
   });
 });
