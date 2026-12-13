@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# A versão do rollback precisa ser um commit desta branch, e os digests, do formato certo.
-# Uso: validate-rollback.sh <sha completo> <digest da API> <digest da migrate>
+# A versão precisa ser um commit da branch, e os dois digests, das imagens desse commit.
+# Uso: validate-version.sh <sha completo> <digest da API> <digest da migrate> [branch]
 set -euo pipefail
 version="${1:-}"
 [[ "$version" =~ ^[0-9a-f]{40}$ ]] || { echo "versão inválida: precisa ser o sha completo, com 40 caracteres" >&2; exit 2; }
-git merge-base --is-ancestor "$version" HEAD 2>/dev/null || { echo "o commit $version não está nesta branch" >&2; exit 1; }
+git merge-base --is-ancestor "$version" "${4:-HEAD}" 2>/dev/null || { echo "o commit $version não está na branch" >&2; exit 1; }
 registry="${KORE_REGISTRY:-ghcr.io/kore-io}"
 check() {
   local image="$registry/$1@$2" revision

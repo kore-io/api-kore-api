@@ -140,14 +140,14 @@ jobs:
       # O globalSetup cria o banco do .env.test, aplica as migrations e os usuários.
       - run: pnpm test:e2e
 
-  # Com tudo verde, e só se o PO ligou o ambiente: sem a variável da conta, nem a imagem é
+  # Com tudo verde, e só se o PO ligou o ambiente: sem a variável que liga, nem a imagem é
   # publicada (README, "Deploy").
   images:
     name: Imagens
     if: >-
       github.event_name == 'push' &&
-      ((github.ref == 'refs/heads/homolog' && vars.HOMOLOG_ACCOUNT_ID != '') ||
-      (github.ref == 'refs/heads/production' && vars.PRODUCTION_ACCOUNT_ID != ''))
+      ((github.ref == 'refs/heads/homolog' && vars.HOMOLOG_DEPLOY_ENABLED == 'true') ||
+      (github.ref == 'refs/heads/production' && vars.PRODUCTION_IMAGES_ENABLED == 'true'))
     needs: [commitlint, security, check, e2e]
     permissions:
       contents: read
@@ -161,7 +161,7 @@ jobs:
   # traria a branch padrão.
   deploy-homolog:
     name: Deploy
-    if: github.ref == 'refs/heads/homolog' && vars.HOMOLOG_ACCOUNT_ID != ''
+    if: github.ref == 'refs/heads/homolog' && vars.HOMOLOG_DEPLOY_ENABLED == 'true'
     needs: images
     permissions:
       contents: read
@@ -171,4 +171,5 @@ jobs:
       version: ${{ github.sha }}
       api_digest: ${{ needs.images.outputs.api_digest }}
       migrate_digest: ${{ needs.images.outputs.migrate_digest }}
-      account_id: ${{ vars.HOMOLOG_ACCOUNT_ID }}
+    secrets:
+      account_id: ${{ secrets.HOMOLOG_ACCOUNT_ID }}

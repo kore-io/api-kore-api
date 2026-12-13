@@ -24,7 +24,7 @@ permissions: {}
 jobs:
   validate:
     name: Conferir a versão
-    if: github.ref == 'refs/heads/homolog' && vars.HOMOLOG_ACCOUNT_ID != ''
+    if: github.ref == 'refs/heads/homolog' && vars.HOMOLOG_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -38,7 +38,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           API_DIGEST: ${{ inputs.api_digest }}
           MIGRATE_DIGEST: ${{ inputs.migrate_digest }}
-        run: scripts/deploy/validate-rollback.sh "$VERSION" "$API_DIGEST" "$MIGRATE_DIGEST"
+        run: scripts/deploy/validate-version.sh "$VERSION" "$API_DIGEST" "$MIGRATE_DIGEST"
 
   rollback:
     name: Voltar a versão
@@ -51,4 +51,5 @@ jobs:
       version: ${{ inputs.version }}
       api_digest: ${{ inputs.api_digest }}
       migrate_digest: ${{ inputs.migrate_digest }}
-      account_id: ${{ vars.HOMOLOG_ACCOUNT_ID }}
+    secrets:
+      account_id: ${{ secrets.HOMOLOG_ACCOUNT_ID }}

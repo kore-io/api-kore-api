@@ -5,6 +5,9 @@
 set -euo pipefail
 [[ $# -eq 3 ]] || { sed -n '2,4p' "$0" >&2; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
+# Pega o digest trocado ou de outra versão antes de pedir o MFA. Precisa de Docker.
+git -C "$here" fetch --quiet origin production
+(cd "$here" && ./validate-version.sh "$@" origin/production)
 echo "PRODUÇÃO vai para o commit $1"
 echo "  API:     $2"
 echo "  migrate: $3"
