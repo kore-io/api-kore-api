@@ -88,7 +88,7 @@ export class CompleteLogin {
     await this.accounts.recordLogin({
       userId: account.id,
       now,
-      emailProven: method === 'email',
+      provenEmail: method === 'email' ? email : null,
     });
     const session = await this.startSession.execute({
       userId: account.id,

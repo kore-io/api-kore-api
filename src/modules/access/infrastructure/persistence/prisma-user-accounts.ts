@@ -110,12 +110,17 @@ export class PrismaUserAccounts implements UserAccounts {
   async recordLogin({
     userId,
     now,
-    emailProven,
+    provenEmail,
   }: Parameters<UserAccounts['recordLogin']>[0]): Promise<void> {
     await this.prisma.user.update({ where: { id: userId }, data: { lastLoginAt: now } });
-    if (!emailProven) return;
+    if (provenEmail === null) return;
+    // A data antes da marca: entre as duas, a devolução atrasada já não marca.
     await this.prisma.user.updateMany({
-      where: { id: userId, emailIssue: 'bounce' },
+      where: { id: userId, email: provenEmail },
+      data: { lastEmailLoginAt: now },
+    });
+    await this.prisma.user.updateMany({
+      where: { id: userId, email: provenEmail, emailIssue: 'bounce' },
       data: { emailIssue: null, emailIssueAt: null },
     });
   }
