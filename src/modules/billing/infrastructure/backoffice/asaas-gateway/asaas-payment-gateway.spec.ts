@@ -138,6 +138,23 @@ describe('AsaasPaymentGateway (Publicar e pagar RN14; decisão 511)', () => {
       expect(posts(asaas)).toBe(1);
     });
 
+    it.each([408, 409, 500])(
+      'HTTP %s na criação não é recusa certa: segura a trava e não cria a segunda',
+      async (status) => {
+        const { asaas } = build();
+        const { gateway, chargeLock } = build({
+          fetch: async (url, init) => {
+            const response = await asaas.fetch(url, init);
+            return init.method === 'POST' ? new Response('{}', { status }) : response;
+          },
+        });
+        await expect(gateway.chargePix(pix)).rejects.toThrow(GatewayUnavailableError);
+        expect(chargeLock.held.size).toBe(1);
+        await expect(gateway.chargePix(pix)).rejects.toThrow(GatewayUnavailableError);
+        expect(posts(asaas)).toBe(1);
+      },
+    );
+
     it('o pedido recusado pelo Asaas solta a trava, e o erro só leva o código', async () => {
       const { gateway, chargeLock } = build({
         fetch: (_url, init) =>
@@ -257,6 +274,23 @@ describe('AsaasPaymentGateway (Publicar e pagar RN14; decisão 511)', () => {
       expect(await gateway.cancelCharge({ gatewayPaymentId: id })).toEqual({ result: 'canceled' });
       expect(asaas.payments.every(({ deleted }) => deleted)).toBe(true);
       expect(await gateway.cancelCharge({ gatewayPaymentId: id })).toEqual({ result: 'canceled' });
+    });
+
+    it('513 - a devolvida inteira não segura a duplicada em aberto', async () => {
+      const { asaas, gateway } = build();
+      asaas.add({
+        externalReference: 'pay-1',
+        status: 'REFUNDED',
+        refunds: [{ status: 'DONE', value: 337.1 }],
+      });
+      const open = asaas.add({ externalReference: 'pay-1' });
+      expect(await gateway.cancelCharge({ gatewayPaymentId: open.id })).toEqual({
+        result: 'canceled',
+      });
+      expect(open.deleted).toBe(true);
+      expect(await gateway.getCharge({ externalReference: 'pay-1' })).toMatchObject({
+        status: 'refunded',
+      });
     });
 
     it.each(['RECEIVED', 'CONFIRMED', 'ESTADO_NOVO'])(

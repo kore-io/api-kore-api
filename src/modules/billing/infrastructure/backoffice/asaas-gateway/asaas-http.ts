@@ -27,8 +27,8 @@ export class AsaasRequestError extends Error {
  * As chamadas HTTP ao Asaas. O corpo do erro pode trazer CPF ou nome: só o
  * status e os códigos saem daqui, nunca a descrição, a chave ou o corpo.
  *
- * Rede, prazo, 5xx, 429, 401 e 403 viram GatewayUnavailableError, e quem chama
- * decide. O cliente nunca repete sozinho: o Asaas não tem chave de
+ * Só o 400 e o 404 são recusa certa. Rede, prazo e qualquer outro status viram
+ * GatewayUnavailableError, e quem chama decide. O cliente nunca repete sozinho: o Asaas não tem chave de
  * idempotência, e o prazo esgotado não diz se a operação foi feita.
  */
 export class AsaasHttp {
@@ -96,7 +96,9 @@ export class AsaasHttp {
       this.logger.error(`O Asaas recusou o acesso (HTTP ${status}).`);
       throw new GatewayUnavailableError();
     }
-    if (status === 429 || status >= 500 || status < 400) {
+    // Só o 400 e o 404 dizem que nada foi feito. Um 408, por exemplo, pode
+    // chegar com a cobrança criada.
+    if (status !== 400 && status !== 404) {
       this.logger.warn(`O Asaas não atendeu ${method} (HTTP ${status}).`);
       throw new GatewayUnavailableError();
     }

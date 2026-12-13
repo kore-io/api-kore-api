@@ -132,7 +132,9 @@ export class AsaasPaymentGateway implements PaymentGateway {
       ? await this.byReference({ externalReference: payment.externalReference })
       : [];
     const all = [payment, ...siblings.filter((sibling) => sibling.id !== payment.id)];
-    if (all.some((charge) => !isOpen(charge) && chargeStatusOf(charge) !== 'canceled'))
+    // A devolvida inteira não segura a outra em aberto (decisão 513).
+    const over = ['canceled', 'refunded'];
+    if (all.some((charge) => !isOpen(charge) && !over.includes(chargeStatusOf(charge))))
       return { result: 'already_paid' as const };
     for (const charge of all.filter(isOpen)) {
       const result = await this.remove({ id: charge.id });
