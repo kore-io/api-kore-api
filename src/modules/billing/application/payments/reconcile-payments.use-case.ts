@@ -53,6 +53,8 @@ export interface ReconciliationTally extends GatewayRound {
   changed: number;
   alerts: number;
   errors: number;
+  /** Na diária: alguma consulta ao gateway, a lista ou um pagamento, deu certo. */
+  answered?: boolean;
 }
 
 /** Os resultados que a reconciliação não resolve num pagamento já pago (RN11). */
@@ -81,8 +83,9 @@ const UNRESOLVED: SyncResult[] = ['unchanged', 'not_handled', 'no_payment'];
  * - `webhooks` (a cada 10 minutos): a fila de webhooks parada vira alerta.
  *
  * A cota do gateway, ou cinco consultas seguidas sem resposta, param a rodada e
- * abrem um alerta (decisão 515(3)). A diária
- * seguinte continua de onde parou, dá a volta e inclui os dias que faltaram.
+ * abrem um alerta (decisão 515(3)). A diária em que nenhuma consulta deu certo
+ * também não conta, mesmo com poucos pagamentos (519(2)). A seguinte continua de
+ * onde parou, dá a volta e inclui os dias que faltaram.
  */
 @Injectable()
 export class ReconcilePayments {
@@ -181,19 +184,22 @@ export class ReconcilePayments {
         add(tally, await this.gatewayList({ now }));
       });
 
-    let afterId = state?.afterId ?? null;
+    const start = state?.afterId ?? null;
+    let afterId = start;
     if (!tally.stopped) {
       const settled = await this.settled({
         now,
-        afterId,
+        afterId: start,
         monthDays: reconciliationMonthDays({ completedDay, today }),
         unanswered: tally.unanswered,
       });
       add(tally, settled);
       afterId = settled.afterId;
     }
-    if (tally.stopped) {
-      await this.progress.save({ completedDay, afterId });
+    // Basta uma consulta certa, e a lista conta: um pagamento que falha sempre não
+    // prende a conciliação (decisão 519(2)).
+    if (tally.stopped || !tally.answered) {
+      await this.progress.save({ completedDay, afterId: tally.answered ? afterId : start });
       await this.stoppedAlert({ round: 'daily', tally });
     } else await this.progress.save({ completedDay: today, afterId: null });
     return tally;
@@ -264,6 +270,7 @@ export class ReconcilePayments {
     tally.checked++;
     await this.guarded(tally, payment.id, async () => {
       const charge = await this.gateway.getCharge({ externalReference: payment.id });
+      tally.answered = true;
       if (!charge) {
         await this.alert(tally, payment, {
           reason: 'charge_not_found',
@@ -349,6 +356,7 @@ export class ReconcilePayments {
       from: new Date(now.getTime() - GATEWAY_LIST_WINDOW_MS),
       to: now,
     });
+    tally.answered = true;
     const known = new Map(
       (
         await this.payments.byReferences({
@@ -442,7 +450,7 @@ export class ReconcilePayments {
     if (recorded) tally.changed++;
   }
 
-  /** A rodada não terminou, sem cota ou sem resposta: um alerta aberto por vez (515(3)). */
+  /** A rodada parou, ou nenhuma consulta deu certo: um alerta aberto por vez (515(3) e 519(2)). */
   private async stoppedAlert({
     round,
     tally,
@@ -451,7 +459,7 @@ export class ReconcilePayments {
     tally: ReconciliationTally;
   }): Promise<void> {
     logger.error(
-      `Gateway sem cota ou sem resposta: rodada parada com ${tally.checked} conferidos.`,
+      `Gateway sem cota ou sem resposta: rodada incompleta, ${tally.checked} consultados.`,
     );
     await this.transaction.run(() =>
       this.ledger.openAlert({
@@ -529,6 +537,7 @@ function add(total: ReconciliationTally, part: ReconciliationTally): void {
   total.errors += part.errors;
   total.unanswered = part.unanswered;
   if (part.stopped) total.stopped = true;
+  if (part.answered) total.answered = true;
 }
 
 /** O Pix venceu? Sem o passo 3 da RN03, o vencimento conta da criação. */

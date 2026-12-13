@@ -2,6 +2,7 @@ import type { BackofficeTransaction } from '@/shared/database/backoffice-transac
 import {
   type GatewayCharge,
   GatewayRateLimitedError,
+  GatewayRefusedError,
   GatewayUnavailableError,
   type PaymentGateway,
 } from '@/modules/billing/application/ports/payment-gateway.port';
@@ -523,6 +524,105 @@ describe('ReconcilePayments (Publicar e pagar RN11)', () => {
         expect(progress.save).toHaveBeenCalledWith({ completedDay: '2026-08-11', afterId: null });
         expect(ledger.openAlert).not.toHaveBeenCalled();
       });
+    });
+
+    describe('poucos pagamentos (decisão 519(2))', () => {
+      const state = { completedDay: '2026-08-09', afterId: 'p0' };
+      const open = state;
+      const closed = { completedDay: '2026-08-11', afterId: null };
+      const daily = async ({
+        payments,
+        answering = [],
+        listWorks = false,
+        error = new GatewayUnavailableError(),
+      }: {
+        payments: number;
+        /** Os que o gateway responde; os outros falham. */
+        answering?: string[];
+        listWorks?: boolean;
+        error?: Error;
+      }) => {
+        // Depois do ponto guardado (p0); na volta até ele, nenhum.
+        const ids = Array.from({ length: payments }, (_, index) => `p${index + 1}`);
+        const getCharge = jest.fn(({ externalReference: id }: { externalReference: string }) =>
+          answering.includes(id) ? Promise.resolve(charge(id, 'confirmed')) : Promise.reject(error),
+        );
+        const built = build({
+          payments: {
+            byReferences: jest.fn().mockResolvedValue([]),
+            settled: jest.fn(({ afterId }: { afterId: string | null }) =>
+              Promise.resolve(afterId ? ids.map((id) => pending(id, { status: 'paid' })) : []),
+            ),
+          },
+          gateway: {
+            getCharge,
+            listCharges: listWorks
+              ? jest.fn().mockResolvedValue([])
+              : jest.fn().mockRejectedValue(error),
+          },
+          state,
+        });
+        built.sync.execute.mockResolvedValue('already_confirmed');
+        await built.useCase.daily({ now });
+        return { ...built, getCharge };
+      };
+
+      // Com a lista, a quarta falha de pagamento é a quinta seguida (515(3)).
+      it.each([
+        [0, 0],
+        [1, 1],
+        [3, 3],
+        [4, 4],
+        [5, 4],
+      ])(
+        'nada responde, com %s pagamentos: %s consultados, o dia fica aberto no mesmo ponto, com um alerta',
+        async (payments, consulted) => {
+          const { getCharge, progress, ledger } = await daily({ payments });
+          expect(getCharge).toHaveBeenCalledTimes(consulted);
+          expect(progress.save).toHaveBeenCalledTimes(1);
+          expect(progress.save).toHaveBeenCalledWith(open);
+          expect(ledger.openAlert).toHaveBeenCalledTimes(1);
+          expect(ledger.openAlert).toHaveBeenCalledWith(
+            expect.objectContaining({
+              entityType: 'gateway_reconciliation',
+              data: { reason: 'reconciliation_incomplete', round: 'daily', checked: consulted },
+            }),
+          );
+        },
+      );
+
+      it('o gateway recusa todas: a recusa não é consulta certa, e o ponto não anda', async () => {
+        const { progress, ledger } = await daily({
+          payments: 5,
+          error: new GatewayRefusedError(['invalid_environment']),
+        });
+        expect(progress.save).toHaveBeenCalledWith(open);
+        expect(ledger.openAlert).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([0, 1, 4])(
+        'a lista responde e os %s pagamentos falham: o dia fecha, e o que falha sempre não prende a conciliação',
+        async (payments) => {
+          const { progress, ledger } = await daily({ payments, listWorks: true });
+          expect(progress.save).toHaveBeenCalledWith(closed);
+          expect(ledger.openAlert).not.toHaveBeenCalled();
+        },
+      );
+
+      it('a lista responde e cinco pagamentos falham: para, como na 515(3)', async () => {
+        const { progress, ledger } = await daily({ payments: 5, listWorks: true });
+        expect(progress.save).toHaveBeenCalledWith(open);
+        expect(ledger.openAlert).toHaveBeenCalledTimes(1);
+      });
+
+      it.each(['p1', 'p2', 'p4'])(
+        'a lista falha e só o %s de quatro responde: o dia fecha',
+        async (id) => {
+          const { progress, ledger } = await daily({ payments: 4, answering: [id] });
+          expect(progress.save).toHaveBeenCalledWith(closed);
+          expect(ledger.openAlert).not.toHaveBeenCalled();
+        },
+      );
     });
 
     it('a rodada dos pendentes também para e alerta', async () => {
