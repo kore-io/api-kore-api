@@ -242,9 +242,11 @@ A infraestrutura, as contas e os papéis estão no `tool-kore-infra`. Aqui ficam
 - **Vem desligado.** Sem a variável que liga o ambiente, nada é publicado nem enviado.
 - A imagem é identificada pelo **digest**, não pela etiqueta, que pode ser regravada. Os digests de cada versão ficam no resumo do CI dela: guarde-os para o rollback.
 - O log é público: mostra só a situação. O detalhe fica na máquina e no SSM.
-- `scripts/deploy/check-image.sh` barra imagem com `.env`, chave, fonte ou arquivo fora do previsto.
+- `scripts/deploy/check-image.sh` confere a imagem inteira e barra `.env`, chave, credencial, mapa de código ou arquivo fora do previsto em `/app`.
 
 **Ligar, em ordem (PO):**
+
+> Não crie `HOMOLOG_DEPLOY_ENABLED` nem `PRODUCTION_IMAGES_ENABLED` antes de a conferência da imagem inteira (`chore/54-conferencia-imagem`) estar na branch do ambiente. Os pacotes são públicos, e a conferência anterior não via arquivos em `/root` nem em `/opt`.
 
 1. Aplicar a infraestrutura do ambiente e gravar os segredos (README do `tool-kore-infra`).
 2. Neste repositório, criar o **segredo** `HOMOLOG_ACCOUNT_ID`, com o número da conta (segredo porque o log é público), e depois a **variável** `HOMOLOG_DEPLOY_ENABLED` com `true`.
