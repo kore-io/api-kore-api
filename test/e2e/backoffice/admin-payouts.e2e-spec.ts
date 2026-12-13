@@ -15,6 +15,7 @@ import { waitForInbox } from '../support/harness/mailpit';
 import { publishByPayment } from '../support/factories/payments';
 import { seedReferrer } from '../support/factories/referrers';
 import { openSession, signedInUser, staffUser } from '../support/harness/sessions';
+import { writeBetweenReads } from '../support/harness/write-between-reads';
 import { seedWedding } from '../support/factories/weddings';
 import { markAccountDeleted } from '../support/factories/deleted-accounts';
 
@@ -446,6 +447,28 @@ describe('Backoffice: fila de Repasses (Backoffice - cobrança RN09; banco real)
       .set('Idempotency-Key', randomUUID())
       .send({ expectedAmountCents: person.total })
       .expect(201);
+  });
+
+  it('RN09 - o repasse recusado no meio da fila: o total e as linhas são do mesmo instante', async () => {
+    const admin = await staffUser({ app, role: 'admin' });
+    const person = await fabiana();
+    const read = async () =>
+      (await list(admin.cookie, 'requested', person.referrerId).expect(200)).body as {
+        total: number;
+      };
+
+    const before = await read();
+    expect(before.total).toBe(1);
+    const during = await writeBetweenReads({
+      before: /"payouts"."requested_at"/,
+      write: () =>
+        post(admin.cookie, `/${person.payoutId}/reject`, {
+          reason: 'Chave Pix não confere.',
+        }).expect(200),
+      read,
+    });
+    expect(during).toEqual(before);
+    expect(await read()).toMatchObject({ total: 0, items: [] });
   });
 
   it('RN09 - Retido pela comissão estornada: o Liberar recalcula sem ela; abaixo do mínimo, 409 PAYOUT_BELOW_MINIMUM', async () => {

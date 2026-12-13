@@ -9,22 +9,18 @@ import { ADMIN_LOG_WRITER } from './admin-weddings.use-cases';
 import {
   ADMIN_REFERRERS_READER,
   type AdminReferrerListQuery,
-  type AdminReferrerPayout,
-  type AdminReferrerPixKey,
   type AdminReferrerProfile,
   type AdminReferrerRow,
   type AdminReferrersReader,
-  type AdminReferrerStatementEntry,
+  type AdminReferrerTab,
+  type AdminReferrerTabContent,
 } from '@/modules/backoffice/application/ports/admin-referrers.reader.port';
-import type {
-  AdminWeddingRow,
-  Page,
-} from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
+import type { Page } from '@/modules/backoffice/application/ports/admin-weddings.reader.port';
 
 /** O mesmo contexto da cifra do Dados para receber (Repasse RN02). */
 const TAX_ID_CONTEXT = { table: 'referrers', column: 'tax_id_encrypted' };
 
-export type AdminReferrerTab = 'weddings' | 'commissions' | 'payouts';
+export type { AdminReferrerTab };
 export const ADMIN_REFERRER_TABS: readonly AdminReferrerTab[] = [
   'weddings',
   'commissions',
@@ -38,11 +34,7 @@ export type AdminReferrerHeader = Omit<AdminReferrerProfile, 'taxIdEncrypted'> &
   rateIsDefault: boolean;
 };
 
-export type AdminReferrerDetail = { referrer: AdminReferrerHeader } & (
-  | { tab: 'weddings'; weddings: Page<AdminWeddingRow> }
-  | { tab: 'commissions'; statement: Page<AdminReferrerStatementEntry> }
-  | { tab: 'payouts'; payouts: Page<AdminReferrerPayout>; pixKeyHistory: AdminReferrerPixKey[] }
-);
+export type AdminReferrerDetail = { referrer: AdminReferrerHeader } & AdminReferrerTabContent;
 
 /**
  * A leitura das Cerimonialistas (Backoffice - cobrança RN08; Penpot 11): o
@@ -90,8 +82,9 @@ export class AdminReferrers {
     now: Date;
   }): Promise<AdminReferrerDetail> {
     if (tab === 'payouts' && staff.role !== 'admin') throw new WeddingActionForbiddenError();
-    const profile = await this.reader.profile({ referrerId, role: staff.role, now });
-    if (!profile) throw new ReferrerNotFoundError();
+    const found = await this.reader.detail({ referrerId, role: staff.role, tab, page, now });
+    if (!found) throw new ReferrerNotFoundError();
+    const { profile, content } = found;
     const { taxIdEncrypted, ...rest } = profile;
     const referrer: AdminReferrerHeader = {
       ...rest,
@@ -121,19 +114,6 @@ export class AdminReferrers {
         ...(ip ? { ip } : {}),
       },
     });
-    switch (tab) {
-      case 'weddings':
-        return { referrer, tab, weddings: await this.reader.weddings({ referrerId, page }) };
-      case 'commissions':
-        return { referrer, tab, statement: await this.reader.statement({ referrerId, page }) };
-      case 'payouts':
-        // Só o Admin chega aqui, como o histórico pede (decisão 424(5)).
-        return {
-          referrer,
-          tab,
-          payouts: await this.reader.payouts({ referrerId, page }),
-          pixKeyHistory: await this.reader.pixKeyHistory({ referrerId }),
-        };
-    }
+    return { referrer, ...content };
   }
 }
