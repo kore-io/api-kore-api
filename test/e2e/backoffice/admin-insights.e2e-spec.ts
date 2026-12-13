@@ -16,6 +16,7 @@ import { seedReferrer } from '../support/factories/referrers';
 import { signedInUser, staffUser } from '../support/harness/sessions';
 import { seedWedding } from '../support/factories/weddings';
 import { markAccountDeleted } from '../support/factories/deleted-accounts';
+import { textWithoutIds } from '../support/harness/text-without-ids';
 
 const ORIGIN = process.env.ALLOWED_ORIGINS?.split(',')[0] ?? 'http://localhost:5173';
 const DAY_MS = 86_400_000;
@@ -574,14 +575,14 @@ describe('Backoffice: visão geral, busca, log e alertas (Backoffice - acesso RN
     });
 
     const asAdmin = await get(admin.cookie, '/logs', { weddingId }).expect(200);
-    expect(JSON.stringify(asAdmin.body.items)).toContain('6123');
+    expect(textWithoutIds(asAdmin.body.items)).toContain('6123');
 
     for (const action of [undefined, 'payout.released', 'settings.referral_updated']) {
       const asSupport = await get(support.cookie, '/logs', {
         weddingId,
         ...(action ? { action } : {}),
       }).expect(200);
-      const body = JSON.stringify(asSupport.body.items);
+      const body = textWithoutIds(asSupport.body.items);
       for (const value of ['5123', '4123', '6123', 'Cents', 'cents'])
         expect(body).not.toContain(value);
     }

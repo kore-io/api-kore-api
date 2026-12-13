@@ -224,6 +224,13 @@ describe('Conta: trocar o e-mail (Conta RN01 a RN07; banco real)', () => {
       const refused = await confirm(ana.cookie, '123456').expect(422);
       expect(refused.body).toMatchObject({ error: 'INVALID_CODE', attemptsLeft: 4 });
       expect(await emailOf(ana.userId)).toBe(ana.email);
+      // Nem o código certo serviria: o pedido nasce com um hash que nenhum código tem.
+      expect(
+        await db.emailChangeRequest.findMany({
+          where: { userId: ana.userId },
+          select: { codeHash: true },
+        }),
+      ).toEqual([{ codeHash: '-' }]);
     });
   });
 
@@ -267,6 +274,25 @@ describe('Conta: trocar o e-mail (Conta RN01 a RN07; banco real)', () => {
       await age(ana.userId, DAY);
       await ask(ana.cookie, newAddress()).expect(202);
       expect(await emailOf(ana.userId)).toBe(email);
+    });
+
+    it('(470(1)) - a troca que entrou depois do pedido também conta: o código certo é recusado', async () => {
+      const ana = await signedInUser({ app });
+      const email = newAddress();
+      await ask(ana.cookie, email).expect(202);
+      const code = await codeFor(email);
+      const changedAgo = (ms: number) =>
+        owner.query(
+          `INSERT INTO email_changes (id, user_id, old_email, new_email, cancel_token_hash,
+             changed_at, cancel_expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $6::timestamptz + interval '7 days')`,
+          [uuidV7(), ana.userId, newAddress(), ana.email, randomUUID(), ago(ms)],
+        );
+      await changedAgo(6 * DAY);
+
+      const refused = await confirm(ana.cookie, code).expect(409);
+      expect(refused.body).toMatchObject({ error: 'EMAIL_CHANGE_TOO_SOON' });
+      expect(await emailOf(ana.userId)).toBe(ana.email);
     });
   });
 
