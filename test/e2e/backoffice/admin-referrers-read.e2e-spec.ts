@@ -457,6 +457,25 @@ describe('Backoffice: lista e detalhe das cerimonialistas (Backoffice - cobranç
     expect((await read()).total).toBe(2);
   });
 
+  it('RN08 - o ajuste gravado entre o cabeçalho e a aba Comissões: os saldos e as linhas são do mesmo instante', async () => {
+    const { referrerId } = await juliana();
+    const read = async () => {
+      const { body } = await get(admin.cookie, `/referrers/${referrerId}?tab=commissions`).expect(
+        200,
+      );
+      return [body.referrer.balances.availableCents, body.statement.total] as number[];
+    };
+
+    expect(await read()).toEqual([0, 1]);
+    const during = await writeBetweenReads({
+      before: /SELECT count\(\*\) AS total FROM \(/,
+      write: () => adjust(referrerId),
+      read,
+    });
+    expect(during).toEqual([0, 1]);
+    expect(await read()).toEqual([-300, 2]);
+  });
+
   it('RN08 - o repasse pedido no meio da aba Repasses: o total e as linhas são do mesmo instante', async () => {
     const person = await juliana({ payout: true });
     // O recusado não conta para os 30 dias: ela pede de novo no meio da leitura.

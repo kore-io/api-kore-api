@@ -9,11 +9,14 @@ import type {
   AdminReferrerBalances,
   AdminReferrerListQuery,
   AdminReferrerPayout,
+  AdminReferrerPixKey,
   AdminReferrerProfile,
   AdminReferrerRow,
   AdminReferrersReader,
   AdminReferrerStatementEntry,
   AdminReferrerStatus,
+  AdminReferrerTab,
+  AdminReferrerTabContent,
 } from '@/modules/backoffice/application/ports/admin-referrers.reader.port';
 import type {
   AdminWeddingRow,
@@ -169,6 +172,12 @@ async function closingOf({
   };
 }
 
+interface TabRead {
+  tx: Prisma.TransactionClient;
+  referrerId: string;
+  page: number;
+}
+
 /** Pela conexão do backoffice (decisão 180(5)): fora da RLS por casamento. */
 @Injectable()
 export class PrismaAdminReferrersReader implements AdminReferrersReader {
@@ -209,15 +218,43 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
     };
   }
 
-  profile(query: {
+  detail({
+    tab,
+    page,
+    ...query
+  }: {
     referrerId: string;
     role: StaffRole;
+    tab: AdminReferrerTab;
+    page: number;
     now: Date;
-  }): Promise<AdminReferrerProfile | null> {
-    return this.db.readSnapshot((tx) => this.profileIn({ tx, ...query }));
+  }) {
+    return this.db.readSnapshot(async (tx) => {
+      const profile = await this.profile({ tx, ...query });
+      if (!profile) return null;
+      return { profile, content: await this.tabContent({ tx, ...query, tab, page }) };
+    });
   }
 
-  private async profileIn({
+  private async tabContent({
+    tab,
+    ...query
+  }: TabRead & { tab: AdminReferrerTab }): Promise<AdminReferrerTabContent> {
+    switch (tab) {
+      case 'weddings':
+        return { tab, weddings: await this.weddings(query) };
+      case 'commissions':
+        return { tab, statement: await this.statement(query) };
+      case 'payouts':
+        return {
+          tab,
+          payouts: await this.payouts(query),
+          pixKeyHistory: await this.pixKeyHistory(query),
+        };
+    }
+  }
+
+  private async profile({
     tx,
     referrerId,
     role,
@@ -311,17 +348,11 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
     };
   }
 
-  async weddings({
-    referrerId,
-    page,
-  }: {
-    referrerId: string;
-    page: number;
-  }): Promise<Page<AdminWeddingRow>> {
+  private async weddings({ tx, referrerId, page }: TabRead): Promise<Page<AdminWeddingRow>> {
     const where = { referrerId, status: { not: 'purged' as const } };
     const [total, weddings] = await Promise.all([
-      this.db.wedding.count({ where }),
-      this.db.wedding.findMany({
+      tx.wedding.count({ where }),
+      tx.wedding.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * ADMIN_PAGE_SIZE,
@@ -333,22 +364,11 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
   }
 
   /** O extrato (aba Comissões): as comissões e os ajustes, do mais novo ao mais velho. */
-  statement(query: {
-    referrerId: string;
-    page: number;
-  }): Promise<Page<AdminReferrerStatementEntry>> {
-    return this.db.readSnapshot((tx) => this.statementIn({ tx, ...query }));
-  }
-
-  private async statementIn({
+  private async statement({
     tx,
     referrerId,
     page,
-  }: {
-    tx: Prisma.TransactionClient;
-    referrerId: string;
-    page: number;
-  }): Promise<Page<AdminReferrerStatementEntry>> {
+  }: TabRead): Promise<Page<AdminReferrerStatementEntry>> {
     // Uma linha por pagamento, e não por parte; os ajustes do estorno das partes já pagas também
     // se juntam, um por repasse em que entraram (decisão 524).
     const entries = Prisma.sql`
@@ -477,19 +497,7 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
     };
   }
 
-  payouts(query: { referrerId: string; page: number }): Promise<Page<AdminReferrerPayout>> {
-    return this.db.readSnapshot((tx) => this.payoutsIn({ tx, ...query }));
-  }
-
-  private async payoutsIn({
-    tx,
-    referrerId,
-    page,
-  }: {
-    tx: Prisma.TransactionClient;
-    referrerId: string;
-    page: number;
-  }): Promise<Page<AdminReferrerPayout>> {
+  private async payouts({ tx, referrerId, page }: TabRead): Promise<Page<AdminReferrerPayout>> {
     const where = { referrerId };
     const [total, payouts] = await Promise.all([
       tx.payout.count({ where }),
@@ -531,8 +539,11 @@ export class PrismaAdminReferrersReader implements AdminReferrersReader {
    * substitui a que estava ativa); as não confirmadas, as que esperam e as
    * canceladas ficam de fora (decisão 424(5)).
    */
-  async pixKeyHistory({ referrerId }: { referrerId: string }) {
-    const keys = await this.db.referrerPixKey.findMany({
+  private async pixKeyHistory({
+    tx,
+    referrerId,
+  }: Pick<TabRead, 'tx' | 'referrerId'>): Promise<AdminReferrerPixKey[]> {
+    const keys = await tx.referrerPixKey.findMany({
       where: { referrerId, status: { in: ['active', 'replaced'] } },
       orderBy: [{ activeFrom: 'desc' }, { id: 'desc' }],
       select: { keyMasked: true, keyType: true, activeFrom: true, replacedAt: true },
