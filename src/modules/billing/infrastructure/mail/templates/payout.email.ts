@@ -70,32 +70,32 @@ export function payoutPaidEmail({
 export function closingPayoutPaidEmail({
   to,
   firstName,
-  lastToCome,
+  moreToCome,
 }: {
   to: string;
   firstName: string | null;
-  /** O primeiro de dois: o último sai depois da última parcela do cartão (524(4)). */
-  lastToCome: boolean;
+  /** Ainda sai outro repasse: o texto final só vai no último (529). */
+  moreToCome: boolean;
 }): EmailMessage {
   return message({
     to,
-    subject: lastToCome
-      ? 'Pagamos o primeiro repasse da sua conta do Kore'
+    subject: moreToCome
+      ? 'Pagamos um repasse da sua conta do Kore'
       : 'Pagamos o saldo da sua conta do Kore',
     preheader: 'O Pix foi enviado para sua chave.',
     blocks: [
       { kind: 'paragraph', text: hello(firstName) },
       {
         kind: 'paragraph',
-        text: lastToCome
+        text: moreToCome
           ? 'Enviamos por Pix o saldo que já estava disponível na sua conta, que foi encerrada. Confira no extrato do banco.'
           : 'Enviamos por Pix o saldo de comissões da sua conta, que foi encerrada. Confira no extrato do banco.',
       },
-      ...(lastToCome
+      ...(moreToCome
         ? [
             {
               kind: 'paragraph' as const,
-              text: 'Falta um repasse. Ele sai depois que a última parte das suas comissões entrar.',
+              text: 'O que ainda for liberado das suas comissões também vai por Pix, e avisamos você por e-mail.',
             },
           ]
         : []),

@@ -198,6 +198,7 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
     const [sums] = await db.$queryRaw<
       {
         available: bigint | null;
+        available_today: bigint | null;
         pending: bigint | null;
         installments: bigint | null;
         last_release: Date | null;
@@ -211,6 +212,10 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
                     AND count(*) OVER (PARTITION BY payment_id) > 1 AS awaits
         FROM referrer_commissions())
       SELECT sum(amount_cents) FILTER (WHERE status = 'available' AND payout_id IS NULL) AS available,
+             sum(amount_cents) FILTER (
+               WHERE status = 'available' AND payout_id IS NULL
+                 AND (available_at AT TIME ZONE 'America/Sao_Paulo')::date
+                     <= (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date) AS available_today,
              sum(amount_cents) FILTER (WHERE status = 'pending') AS pending,
              sum(amount_cents) FILTER (WHERE awaits) AS installments,
              max(available_at) FILTER (WHERE status = 'pending') AS last_release,
@@ -232,9 +237,14 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
       where: { payoutId: null },
       _sum: { amountCents: true },
     });
-    const available = Number(sums?.available ?? 0) + (adjustments._sum.amountCents ?? 0);
+    const adjusted = adjustments._sum.amountCents ?? 0;
+    const available = Number(sums?.available ?? 0) + adjusted;
     const pending = Number(sums?.pending ?? 0);
     const installments = Number(sums?.installments ?? 0);
+    // A regra de `referrer_closing_state`, como se a saída fosse hoje: o primeiro repasse existe
+    // com o que já estava disponível no dia, e só se o saldo, com os ajustes, for positivo.
+    const twoPayouts =
+      installments > 0 && available > 0 && Number(sums?.available_today ?? 0) + adjusted > 0;
     const processing = (await db.payout.count({ where: { status: 'processing' } })) > 0;
     const hasPixKey = (await db.referrerPixKey.count({ where: { status: 'active' } })) > 0;
     const hasBalance = available + pending !== 0;
@@ -247,8 +257,8 @@ export class PrismaAccountDeletionPreviewReader implements AccountDeletionPrevie
             expectedDate: noDateReason ? null : (sums?.last_release ?? null),
             noDateReason,
             installmentsCents: installments,
-            twoPayouts: available > 0 && installments > 0,
-            firstPayoutWaits: available > 0 && installments > 0 && (sums?.others_open ?? false),
+            twoPayouts,
+            firstPayoutWaits: twoPayouts && (sums?.others_open ?? false),
             hasTaxId: referrer.taxIdType !== null,
             hasPixKey,
           }

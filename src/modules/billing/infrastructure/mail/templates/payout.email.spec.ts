@@ -33,7 +33,7 @@ describe('Os e-mails do repasse (Repasse RN07 e RN08; textos da Pena, decisão 3
     const message = closingPayoutPaidEmail({
       to: 'j@kore.local',
       firstName: 'Juliana',
-      lastToCome: false,
+      moreToCome: false,
     });
     expect(message.subject).toBe('Pagamos o saldo da sua conta do Kore');
     expect(message.html).toContain('>O Pix foi enviado para sua chave.<');
@@ -48,20 +48,20 @@ describe('Os e-mails do repasse (Repasse RN07 e RN08; textos da Pena, decisão 3
     );
     for (const line of message.text.split('\n\n')) expect(message.html).toContain(line);
     expect(
-      closingPayoutPaidEmail({ to: 'j@kore.local', firstName: null, lastToCome: false }).text,
+      closingPayoutPaidEmail({ to: 'j@kore.local', firstName: null, moreToCome: false }).text,
     ).toMatch(/^Olá!\n/);
   });
 
-  it('524(4) - o e-mail 12 do primeiro de dois repasses diz que falta um', () => {
+  it('529 - o e-mail 12, com comissão ainda a receber, diz que o resto também vai por Pix', () => {
     const message = closingPayoutPaidEmail({
       to: 'j@kore.local',
       firstName: 'Juliana',
-      lastToCome: true,
+      moreToCome: true,
     });
-    expect(message.subject).toBe('Pagamos o primeiro repasse da sua conta do Kore');
+    expect(message.subject).toBe('Pagamos um repasse da sua conta do Kore');
     expect(message.text.split('\n\n').slice(1, 3)).toEqual([
       'Enviamos por Pix o saldo que já estava disponível na sua conta, que foi encerrada. Confira no extrato do banco.',
-      'Falta um repasse. Ele sai depois que a última parte das suas comissões entrar.',
+      'O que ainda for liberado das suas comissões também vai por Pix, e avisamos você por e-mail.',
     ]);
   });
 

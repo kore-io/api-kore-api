@@ -61,7 +61,11 @@ describe('A comissão em 12 partes em cada leitura (decisão 524; banco real)', 
       paymentId,
       parts: Array.from({ length: 12 }, (_, index) =>
         index < 2
-          ? { status: reversed ? 'paid' : 'available', receivedAt: new Date(now - DAY) }
+          ? {
+              status: reversed ? 'paid' : 'available',
+              receivedAt: new Date(now - DAY),
+              availableAt: new Date(now - DAY),
+            }
           : {
               status: reversed ? 'reversed' : 'pending',
               receivedAt: null,
@@ -170,6 +174,34 @@ describe('A comissão em 12 partes em cada leitura (decisão 524; banco real)', 
       noDateReason: 'blocked',
       twoPayouts: true,
       firstPayoutWaits: true,
+    });
+  });
+
+  it('excluir a conta: a prévia só promete o primeiro repasse que a função do encerramento cria', async () => {
+    const { cookie, referrerId, total, each, parts } = await scene();
+    const payout = async () =>
+      (await read(cookie, '/me/deletion-preview')).payout as Record<string, unknown>;
+    // A disponível de amanhã, pelo dia de Brasília, ainda não conta para o primeiro repasse.
+    const first = { where: { id: { in: [parts[0].id, parts[1].id] } } };
+    await db.commission.updateMany({
+      ...first,
+      data: { availableAt: new Date(Date.now() + DAY) },
+    });
+    expect(await payout()).toMatchObject({ balanceCents: total, twoPayouts: false });
+    await db.commission.updateMany({
+      ...first,
+      data: { availableAt: new Date(Date.now() - DAY) },
+    });
+    expect(await payout()).toMatchObject({ balanceCents: total, twoPayouts: true });
+    // O desconto que consome o disponível: um repasse só, no fim.
+    await db.commissionAdjustment.create({
+      data: { referrerId, amountCents: -2 * each, reason: 'manual' },
+    });
+    expect(await payout()).toMatchObject({
+      balanceCents: total - 2 * each,
+      installmentsCents: total - 2 * each,
+      twoPayouts: false,
+      firstPayoutWaits: false,
     });
   });
 

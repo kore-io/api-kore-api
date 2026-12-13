@@ -89,14 +89,10 @@ export interface PayoutLedger {
     accountClosed: boolean;
   }>;
   /**
-   * Depois do pago de quem já saiu: falta só o último repasse do encerramento, o que espera as
-   * parcelas do cartão (524(4)).
+   * Depois do pago de quem já saiu: ainda sai outro repasse, porque há comissão por vir ou
+   * saldo já liberado que este não levou (524(4) e 528).
    */
-  lastClosingPayoutToCome(input: {
-    referrerId: string;
-    isClosing: boolean;
-    now: Date;
-  }): Promise<boolean>;
+  closingPayoutToCome(input: { referrerId: string; now: Date }): Promise<boolean>;
 }
 
 export const PAYOUT_LEDGER = Symbol('PayoutLedger');

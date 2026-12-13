@@ -144,9 +144,8 @@ export class SyncPayout {
             ? closingPayoutPaidEmail({
                 to,
                 firstName,
-                lastToCome: await this.ledger.lastClosingPayoutToCome({
+                moreToCome: await this.ledger.closingPayoutToCome({
                   referrerId: payout.referrerId,
-                  isClosing: payout.isClosing,
                   now,
                 }),
               })

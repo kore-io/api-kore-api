@@ -384,20 +384,19 @@ export class PrismaPayoutLedger implements PayoutLedger {
     };
   }
 
-  async lastClosingPayoutToCome({
+  async closingPayoutToCome({
     referrerId,
-    isClosing,
     now,
   }: {
     referrerId: string;
-    isClosing: boolean;
     now: Date;
   }): Promise<boolean> {
-    const [row] = await this.db().$queryRaw<{ state: string }[]>`
-      SELECT state FROM referrer_closing_state(${referrerId}::uuid, ${now}::timestamptz)`;
-    // Uma parte retida ou bloqueada depois do primeiro repasse também deixa só o último.
+    const [row] = await this.db().$queryRaw<{ state: string; balance: number }[]>`
+      SELECT state, balance_cents AS balance
+      FROM referrer_closing_state(${referrerId}::uuid, ${now}::timestamptz)`;
+    // O saldo positivo é o das partes que entraram entre a criação deste repasse e o Pix dele.
     return (
-      row.state === 'waiting_installments' || (isClosing && row.state === 'waiting_commissions')
+      row.state === 'waiting_installments' || row.state === 'waiting_commissions' || row.balance > 0
     );
   }
 }

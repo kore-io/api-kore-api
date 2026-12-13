@@ -60,12 +60,15 @@ CREATE OR REPLACE FUNCTION referrer_closing_state(p_referrer uuid, p_now timesta
     END IF;
     -- Só faltam parcelas do cartão. O primeiro repasse leva o que já estava disponível quando a
     -- pessoa saiu; sem isso, ou depois dele, tudo espera a última parcela (524(4)). O saldo
-    -- negativo também: as partes por vir o abatem.
+    -- negativo também: as partes por vir o abatem. A comissão conta pelo dia de Brasília, como a
+    -- liberação: a saída pode atrasar para depois dela no mesmo dia.
     IF EXISTS (SELECT 1 FROM public.commissions c
                WHERE c.referrer_id = p_referrer AND public.commission_awaits_installment(c)) THEN
       SELECT COALESCE((SELECT sum(c.amount_cents) FROM public.commissions c
                        WHERE c.referrer_id = p_referrer AND c.status = 'available'
-                         AND c.payout_id IS NULL AND c.available_at <= v_ref.deactivated_at), 0)
+                         AND c.payout_id IS NULL
+                         AND (c.available_at AT TIME ZONE 'America/Sao_Paulo')::date
+                             <= (v_ref.deactivated_at AT TIME ZONE 'America/Sao_Paulo')::date), 0)
            + COALESCE((SELECT sum(a.amount_cents) FROM public.commission_adjustments a
                        WHERE a.referrer_id = p_referrer AND a.payout_id IS NULL
                          AND a.created_at <= v_ref.deactivated_at), 0) > 0
