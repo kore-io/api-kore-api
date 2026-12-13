@@ -175,8 +175,9 @@ export class PayPayout {
 /**
  * O job do Pix de saída: consulta pela referência antes de mandar (o mesmo
  * repasse nunca manda dois Pix), manda para a chave do pedido e aplica o
- * resultado. Sem resposta (timeout, rede, 5xx): fica em processamento, com o
- * erro e o alerta payout_failed, e só o Admin tenta de novo (B7-2).
+ * resultado. Sem resposta (timeout, rede, 5xx), ou sem decifrar a chave (o KMS
+ * fora): fica em processamento, com o erro e o alerta payout_failed, e só o
+ * Admin tenta de novo (B7-2).
  */
 @Injectable()
 export class SendPayoutTransfer {
@@ -192,30 +193,69 @@ export class SendPayoutTransfer {
     const payout = await this.transaction.run(() => this.ledger.lock({ payoutId }));
     if (!payout) return 'not_found';
     if (payout.status !== 'processing') return 'unchanged';
-    let transfer: GatewayTransfer;
+    let transfer: GatewayTransfer | null;
     try {
-      const existing = await this.gateway.getPixTransfer({ externalReference: payout.externalRef });
-      transfer =
-        existing ??
-        (await this.gateway.sendPixTransfer({
+      transfer = await this.gateway.getPixTransfer({ externalReference: payout.externalRef });
+    } catch (error) {
+      return this.unanswered({ payoutId, error, now });
+    }
+    if (!transfer) {
+      let pixKey: string;
+      try {
+        pixKey = await this.cipher.decrypt({
+          ciphertext: payout.pixKey.encrypted,
+          context: PIX_KEY_CONTEXT,
+        });
+      } catch (error) {
+        // Nenhum Pix saiu desta vez: a consulta não achou, e o envio vem depois.
+        logger.warn(`Chave do repasse não decifrada (${(error as Error).name}).`);
+        return this.stuck({ payoutId, reason: 'pix_key_unavailable', now });
+      }
+      try {
+        transfer = await this.gateway.sendPixTransfer({
           externalReference: payout.externalRef,
           amountCents: payout.amountCents,
-          pixKey: await this.cipher.decrypt({
-            ciphertext: payout.pixKey.encrypted,
-            context: PIX_KEY_CONTEXT,
-          }),
+          pixKey,
           pixKeyType: payout.pixKey.type,
-        }));
-    } catch (error) {
-      if (!(error instanceof GatewayUnavailableError)) throw error;
-      logger.warn(`Pix de saída sem resposta (${error.name}).`);
-      await this.transaction.run(async () => {
-        await this.ledger.markStuck({ payoutId, error: 'gateway_unavailable', now });
-        await this.ledger.openFailedAlert({ payoutId, reason: 'gateway_unavailable' });
-      });
-      return 'pending';
+        });
+      } catch (error) {
+        return this.unanswered({ payoutId, error, now });
+      }
     }
     return this.sync.execute({ payoutId, transfer, now });
+  }
+
+  private async unanswered({
+    payoutId,
+    error,
+    now,
+  }: {
+    payoutId: string;
+    error: unknown;
+    now: Date;
+  }): Promise<PayoutSyncResult> {
+    if (!(error instanceof GatewayUnavailableError)) throw error;
+    logger.warn(`Pix de saída sem resposta (${error.name}).`);
+    return this.stuck({ payoutId, reason: 'gateway_unavailable', now });
+  }
+
+  /** Só o repasse ainda em processamento: o webhook pode tê-lo concluído nesse meio-tempo. */
+  private async stuck({
+    payoutId,
+    reason,
+    now,
+  }: {
+    payoutId: string;
+    reason: 'gateway_unavailable' | 'pix_key_unavailable';
+    now: Date;
+  }): Promise<PayoutSyncResult> {
+    return this.transaction.run(async () => {
+      const payout = await this.ledger.lock({ payoutId });
+      if (payout?.status !== 'processing') return 'unchanged';
+      await this.ledger.markStuck({ payoutId, error: reason, now });
+      await this.ledger.openFailedAlert({ payoutId, reason });
+      return 'pending';
+    });
   }
 }
 
