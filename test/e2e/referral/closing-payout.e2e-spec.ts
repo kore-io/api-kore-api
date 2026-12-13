@@ -454,6 +454,32 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       expect(await payoutsOf(person.referrerId)).toMatchObject([{ amountCents: 3000 }]);
     });
 
+    it('a parte vencida que a rodada deixou para amanhã segura o repasse: nada sai sem ela', async () => {
+      const person = await leavingWithParts();
+      // A parcela entrou, e o casamento estava ocupado na hora de liberar.
+      const left = (id: string, status: 'pending' | 'available') =>
+        db.commission.update({
+          where: { id },
+          data: { status, receivedAt: new Date(), availableAt: new Date() },
+        });
+      await left(person.parts[0].id, 'pending');
+      expect(await run(person.referrerId)).toMatchObject({ created: 0 });
+      expect(await stateOf(person.referrerId)).toMatchObject({ state: 'waiting_commissions' });
+      await left(person.parts[0].id, 'available');
+      expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+      await pay((await payoutsOf(person.referrerId))[0]);
+
+      // No segundo repasse, o mesmo: a última parte não fica para trás.
+      await receive(person.parts[1].id);
+      await left(person.parts[2].id, 'pending');
+      expect(await run(person.referrerId)).toMatchObject({ created: 0 });
+      await left(person.parts[2].id, 'available');
+      expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+      const payouts = await payoutsOf(person.referrerId);
+      expect(payouts).toHaveLength(2);
+      expect(payouts[0].amountCents + payouts[1].amountCents).toBe(6100);
+    });
+
     it('526(3) - outra comissão bloqueada segura também o primeiro repasse', async () => {
       const person = await leavingWithParts({ amounts: [3100, 500] });
       const other = { where: { id: person.commissions[1].id } };
