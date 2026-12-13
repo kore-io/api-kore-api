@@ -122,7 +122,7 @@ migrations rodam com o dono do schema (`DATABASE_MIGRATION_URL`).
 | Porta (`application/`) | Adaptador local (`infrastructure/`)                                            | Depois, com a infra |
 | ---------------------- | ------------------------------------------------------------------------------ | ------------------- |
 | `EmailOutbox`          | fila BullMQ (`emails-login`, prioritária, e `emails`); sem Redis, envio direto | —                   |
-| `EmailSender`          | SMTP no Mailpit (usado pelo worker)                                            | Amazon SES          |
+| `EmailSender`          | SMTP no Mailpit (usado pelo worker)                                            | Amazon SES (pronto) |
 | `KeyManagement`        | chave mestra local (só `local`/`test`)                                         | AWS KMS (pronto)    |
 | `FieldCipher`          | envelope AES-256-GCM sobre o `KeyManagement`                                   | —                   |
 
@@ -154,6 +154,15 @@ aws kms generate-data-key-without-plaintext --key-id "$KMS_KEY_ARN" --key-spec A
   --encryption-context app=kore,env=homolog,purpose=tax-id-hash \
   --query CiphertextBlob --output text
 ```
+
+### E-mail no Amazon SES
+
+Com `EMAIL_PROVIDER=ses` (homolog e production; ADR-35), o envio sai pelo SES na
+`SES_REGION`, com o mesmo usuário da AWS do KMS. Ele precisa de `ses:SendEmail` na
+identidade do Kore e de `ses:GetAccount` (o Testar conexão do Backoffice).
+
+O SDK não repete o envio: sem resposta, o SES pode já ter aceitado o e-mail. Quem
+repete é a fila, até 5 vezes, como no SMTP.
 
 ## Worker e rotinas
 

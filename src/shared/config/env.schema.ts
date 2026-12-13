@@ -85,12 +85,18 @@ export const envSchema = z
     // Quantos proxies confiáveis estão na frente da API, para o IP do rate
     // limit e do log ser o do cliente (X-Forwarded-For). 0 no local.
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
-    // E-mail aos usuários. Só SMTP por enquanto (Mailpit no local); o SES entra
-    // com a infraestrutura.
-    EMAIL_PROVIDER: z.enum(['smtp']),
+    // E-mail aos usuários (ADR-35): SMTP no local (Mailpit) e Amazon SES em
+    // homolog e production.
+    EMAIL_PROVIDER: z.enum(['smtp', 'ses']),
     EMAIL_FROM: z.string().min(1),
-    SMTP_HOST: z.string().min(1),
-    SMTP_PORT: z.coerce.number().int().min(1).max(65535),
+    SMTP_HOST: z.string().min(1).optional(),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+    // Só no SES: a região da identidade e para onde vão as respostas.
+    SES_REGION: z
+      .string()
+      .regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'precisa ser uma região da AWS, como sa-east-1')
+      .optional(),
+    EMAIL_REPLY_TO: z.email().default('suporte@kore.com.br'),
     // Chave mestra da criptografia de envelope (ADR-32). No local e nos testes,
     // uma chave de desenvolvimento; em homolog e production, o AWS KMS.
     KMS_PROVIDER: z.enum(['local', 'aws']),
@@ -99,7 +105,8 @@ export const envSchema = z
       .string()
       .regex(AWS_KMS_KEY_ARN, 'precisa ser o ARN completo da chave (arn:aws:kms:…:key/…)')
       .optional(),
-    // Credencial do usuário da AWS de acesso mínimo, um por ambiente (ADR-32).
+    // Credencial do usuário da AWS de acesso mínimo, um por ambiente, do KMS e do
+    // SES (ADR-32 e ADR-35).
     AWS_ACCESS_KEY_ID: z.string().min(1).optional(),
     AWS_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     // Chave do HMAC do IP no log da aplicação (o IP real fica só no log de IP real).
@@ -304,6 +311,19 @@ export const envSchema = z
             message: 'obrigatória com GOOGLE_PROVIDER=google',
           });
         }
+      }
+    }
+    const emailKeys =
+      env.EMAIL_PROVIDER === 'ses'
+        ? (['SES_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'] as const)
+        : (['SMTP_HOST', 'SMTP_PORT'] as const);
+    for (const key of emailKeys) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `obrigatória com EMAIL_PROVIDER=${env.EMAIL_PROVIDER}`,
+        });
       }
     }
     if (env.KMS_PROVIDER === 'aws') {

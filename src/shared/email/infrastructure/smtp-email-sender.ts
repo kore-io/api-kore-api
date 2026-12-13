@@ -3,7 +3,7 @@ import { createTransport, Transporter } from 'nodemailer';
 import { AppConfigService } from '@/shared/config/app-config.service';
 import { EmailMessage, EmailSender } from '@/shared/email/application/email-sender.port';
 
-/** Adaptador SMTP: Mailpit no ambiente local; o SES entra com a infraestrutura. */
+/** Adaptador SMTP: o Mailpit no ambiente local. */
 @Injectable()
 export class SmtpEmailSender implements EmailSender, OnModuleDestroy {
   private readonly transporter: Transporter;

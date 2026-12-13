@@ -22,7 +22,7 @@ const ENQUEUE_WAIT_MS = 2_000;
 
 /**
  * Entrega o e-mail para a fila do BullMQ. Se o Redis não responder, envia
- * direto pelo SMTP e avisa no log: o login não para por causa do Redis
+ * direto e avisa no log: o login não para por causa do Redis
  * (mesmo espírito da decisão 97, item 3).
  */
 @Injectable()

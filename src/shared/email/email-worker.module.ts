@@ -6,17 +6,17 @@ import {
   DefaultEmailProcessor,
   LoginEmailProcessor,
 } from './infrastructure/email-delivery.processors';
-import { SmtpEmailSender } from './infrastructure/smtp-email-sender';
+import { emailSenderProvider } from './infrastructure/email-sender.provider';
 
 /**
- * Consome as filas de e-mail e envia pelo SMTP, do lado do worker. Global para
+ * Consome as filas de e-mail e envia (SMTP ou SES), do lado do worker. Global para
  * os módulos do worker se registrarem nas desistências (EmailDeliveryFailures).
  */
 @Global()
 @Module({
   imports: [EmailQueuesModule],
   providers: [
-    { provide: EMAIL_SENDER, useClass: SmtpEmailSender },
+    emailSenderProvider,
     LoginEmailProcessor,
     DefaultEmailProcessor,
     EmailDeliveryFailures,

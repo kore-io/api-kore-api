@@ -12,7 +12,7 @@ import { DEFAULT_EMAIL_QUEUE, LOGIN_EMAIL_QUEUE } from './email-queues';
 
 const logger = new Logger('EmailDelivery');
 
-/** Envia pelo SMTP o e-mail que entrou na fila. */
+/** Envia o e-mail que entrou na fila. */
 abstract class EmailDeliveryProcessor extends WorkerHost {
   constructor(
     @Inject(EMAIL_SENDER) private readonly sender: EmailSender,
@@ -33,7 +33,7 @@ abstract class EmailDeliveryProcessor extends WorkerHost {
     }
   }
 
-  // Só o tipo do erro: a mensagem do SMTP pode trazer o e-mail do destinatário.
+  // Só o tipo do erro: a mensagem do serviço pode trazer o e-mail do destinatário.
   @OnWorkerEvent('failed')
   async onFailed(job: Job<{ tag?: EmailTag }> | undefined, error: Error): Promise<void> {
     logger.warn(
