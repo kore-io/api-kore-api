@@ -115,22 +115,56 @@ describe('ReconcilePayments (Publicar e pagar RN11)', () => {
     );
   });
 
-  it('RN11 - a cobrança some depois do cancelamento: nada muda nesta rodada', async () => {
-    const getCharge = jest
-      .fn()
-      .mockResolvedValueOnce(charge('p1', 'overdue'))
-      .mockResolvedValueOnce(null);
-    const { useCase, sync } = build({
-      payments: {
-        stalePending: jest.fn().mockResolvedValue([pending('p1')]),
-      },
-      gateway: { getCharge, cancelCharge: jest.fn().mockResolvedValue({ result: 'canceled' }) },
-    });
-    const tally = await useCase.pending({ now });
-    expect(tally).toMatchObject({ checked: 1, changed: 0, errors: 0 });
-    expect(sync.execute).not.toHaveBeenCalled();
-    expect(sync.cancelWithoutCharge).not.toHaveBeenCalled();
-  });
+  it.each([
+    ['canceled', true],
+    ['already_paid', false],
+  ] as const)(
+    'RN11 - a cobrança some da consulta depois do cancelamento (%s): vira cancelada: %s',
+    async (result, canceled) => {
+      const getCharge = jest
+        .fn()
+        .mockResolvedValueOnce(charge('p1', 'overdue'))
+        .mockResolvedValueOnce(null);
+      const { useCase, sync } = build({
+        payments: { stalePending: jest.fn().mockResolvedValue([pending('p1')]) },
+        gateway: { getCharge, cancelCharge: jest.fn().mockResolvedValue({ result }) },
+      });
+      const tally = await useCase.pending({ now });
+      expect(tally).toMatchObject({ checked: 1, changed: canceled ? 1 : 0, errors: 0 });
+      if (canceled)
+        expect(sync.execute).toHaveBeenCalledWith({
+          paymentId: 'p1',
+          charge: charge('p1', 'canceled'),
+          now,
+          cancelReason: 'pix_expired',
+        });
+      else expect(sync.execute).not.toHaveBeenCalled();
+      expect(sync.cancelWithoutCharge).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['under_review', '2026-08-10T18:20:00Z', 0],
+    ['under_review', '2026-08-07T18:00:00Z', 1],
+    ['unknown', '2026-08-10T18:20:00Z', 1],
+  ] as const)(
+    'Decisões 511(3) e 513 - Pix vencido em %s, criado em %s: não cancela nem muda; alertas: %s',
+    async (status, createdAt, alerts) => {
+      const cancelCharge = jest.fn();
+      const { useCase, sync, ledger } = build({
+        payments: {
+          stalePending: jest
+            .fn()
+            .mockResolvedValue([pending('p1', { createdAt: new Date(createdAt) })]),
+        },
+        gateway: { getCharge: jest.fn().mockResolvedValue(charge('p1', status)), cancelCharge },
+      });
+      sync.execute.mockResolvedValue('unchanged');
+      expect(await useCase.pending({ now })).toMatchObject({ changed: 0, alerts, errors: 0 });
+      expect(cancelCharge).not.toHaveBeenCalled();
+      expect(ledger.openAlert).toHaveBeenCalledTimes(alerts);
+    },
+  );
 
   it('RN11 - o Pix ainda no prazo não é cancelado no gateway', async () => {
     const cancelCharge = jest.fn();

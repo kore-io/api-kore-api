@@ -130,6 +130,14 @@ export class LocalPaymentGateway implements PaymentGateway {
     return charge ? this.toCharge(charge) : null;
   }
 
+  async getPixCode({ gatewayPaymentId }: { gatewayPaymentId: string }) {
+    const charge = await this.store.chargeById({ id: gatewayPaymentId });
+    await this.call(charge?.external_reference);
+    return charge?.pix_copy_paste
+      ? { pixCopyPaste: charge.pix_copy_paste, expiresAt: charge.due_at }
+      : null;
+  }
+
   async listCharges({ from, to }: { from: Date; to: Date }): Promise<GatewayCharge[]> {
     await this.call();
     return (await this.store.chargesCreatedBetween({ from, to })).map((row) => this.toCharge(row));

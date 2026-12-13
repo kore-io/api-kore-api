@@ -79,6 +79,16 @@ export interface PaymentLedger {
   }): Promise<void>;
   markApplied(input: { paymentId: string; now: Date }): Promise<void>;
   markFailed(input: { paymentId: string; reason: string; gatewayPaymentId: string }): Promise<void>;
+  /**
+   * O copia e cola que não veio na criação (RN03, passo 3), com o id do
+   * gateway: só no Pix pendente e ainda sem código; false se já não está.
+   */
+  recordPixCode(input: {
+    paymentId: string;
+    gatewayPaymentId: string;
+    pixCopyPaste: string;
+    dueAt: Date | null;
+  }): Promise<boolean>;
   markCanceled(input: { paymentId: string; now: Date }): Promise<void>;
   /**
    * A extensão paga (Data de saída do ar RN04): endDate e paidThrough na nova

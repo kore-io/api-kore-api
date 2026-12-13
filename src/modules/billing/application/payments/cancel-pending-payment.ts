@@ -34,10 +34,17 @@ export class CancelPendingPayment {
       return result === 'canceled' ? 'canceled' : 'unchanged';
     }
     if (charge.status === 'pending' || charge.status === 'overdue') {
-      await this.gateway.cancelCharge({ gatewayPaymentId: charge.gatewayPaymentId });
+      const before = charge;
+      const { result } = await this.gateway.cancelCharge({
+        gatewayPaymentId: charge.gatewayPaymentId,
+      });
       // O estado depois do cancelamento: cancelado, ou pago no meio do caminho.
       charge = await this.gateway.getCharge({ externalReference: paymentId });
-      if (!charge) return 'unchanged';
+      if (!charge) {
+        if (result !== 'canceled') return 'unchanged';
+        // Removida, ela pode sumir da consulta do gateway.
+        charge = { ...before, status: 'canceled' };
+      }
     }
     const result = await this.sync.execute({ paymentId, charge, now, cancelReason: reason });
     if (charge.status === 'confirmed') return 'paid';

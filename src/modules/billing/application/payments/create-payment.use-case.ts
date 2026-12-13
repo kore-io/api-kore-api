@@ -1,6 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { TAX_ID_HASHER, type TaxIdHasher } from '@/shared/crypto/application/tax-id-hasher.port';
+import { BackofficeTransaction } from '@/shared/database/backoffice-transaction';
 import { uuidV7 } from '@/shared/kernel/ids/uuid-v7';
 import { WeddingScope } from '@/modules/access/application/services/wedding-scope.service';
 import { WeddingAuthorization } from '@/modules/access/application/services/wedding-authorization.service';
@@ -34,16 +35,24 @@ import {
 } from '@/modules/billing/application/ports/payment-request.store.port';
 import {
   type ChargeResult,
+  GatewayRefusedError,
   GatewayUnavailableError,
   type NextAction,
   PAYMENT_GATEWAY,
   type PaymentGateway,
+  PixCodeUnavailableError,
 } from '@/modules/billing/application/ports/payment-gateway.port';
 import {
   QUOTE_TARGET_READER,
   type QuoteTargetReader,
 } from '@/modules/billing/application/ports/quote-target.reader.port';
+import {
+  PAYMENT_LEDGER,
+  type PaymentLedger,
+} from '@/modules/billing/application/ports/payment-ledger.port';
 import { CancelPendingPayment } from './cancel-pending-payment';
+
+const logger = new Logger('CreatePayment');
 
 /** O Pix vale 24 horas (decisão 41). */
 const PIX_VALIDITY_MS = 24 * 60 * 60 * 1000;
@@ -92,6 +101,9 @@ export interface PaymentCreated {
  * Idempotency-Key com o mesmo corpo devolve o mesmo Payment (e retoma o
  * passo 2 se ele não terminou); com outro corpo, 422.
  *
+ * Se a cobrança Pix saiu e só o copia e cola faltou, o id é gravado mesmo assim
+ * e o pedido recebe 503: repetido, ele busca o código sem cobrar de novo.
+ *
  * Trocar o pendente (RN07; B2-4: Gerar novo Pix, trocar o Pix pelo cartão):
  * antes do passo 1, cancela o anterior no gateway, fora de transação, e
  * aplica o estado que a consulta devolve. Se o gateway diz que já foi pago, o
@@ -109,6 +121,9 @@ export class CreatePayment {
     @Inject(TAX_ID_HASHER) private readonly taxIds: TaxIdHasher,
     @Inject(APPLICATION_LOG_WRITER) private readonly log: ApplicationLogWriter,
     private readonly cancelPending: CancelPendingPayment,
+    @Inject(PAYMENT_LEDGER)
+    private readonly ledger: Pick<PaymentLedger, 'openAlert' | 'recordPixCode'>,
+    private readonly backoffice: BackofficeTransaction,
   ) {}
 
   async execute(input: CreatePaymentInput): Promise<PaymentCreated> {
@@ -124,13 +139,18 @@ export class CreatePayment {
       weddingId: input.weddingId,
       work: () => this.recordPending({ input, payerName: payer.name, digest, requestHash }),
     });
-    if (payment.gatewayPaymentId || payment.status !== 'pending') return created(payment);
+    if (payment.gatewayPaymentId || payment.status !== 'pending')
+      return this.withPixCode({ payment });
 
     // Passo 2, fora de transação (RN19).
     let charge: ChargeResult;
     try {
       charge = await this.charge({ input, payer, paymentId: payment.id });
     } catch (error) {
+      if (error instanceof PixCodeUnavailableError)
+        await this.recordWithoutCode({ input, paymentId: payment.id, charge: error.charge });
+      if (error instanceof GatewayRefusedError)
+        await this.refusedAlert({ input, paymentId: payment.id, codes: error.codes });
       // O Payment pendente sem id do gateway fica para a reconciliação (RN11).
       if (error instanceof GatewayUnavailableError)
         throw new PaymentGatewayUnavailableError(payment.id);
@@ -172,6 +192,86 @@ export class CreatePayment {
         return { ...created(saved), nextAction: charge.nextAction };
       },
     });
+  }
+
+  /**
+   * O pendente com a cobrança gravada e sem o copia e cola: busca só o código e
+   * o grava, porque a tela do Pix lê do GET billing. A função do passo 3 só
+   * escreve uma vez, então vai pela transação do backoffice.
+   */
+  private async withPixCode({ payment }: { payment: OwnedPayment }): Promise<PaymentCreated> {
+    const { gatewayPaymentId } = payment;
+    if (
+      payment.status !== 'pending' ||
+      payment.method !== 'pix' ||
+      payment.pixCopyPaste ||
+      !gatewayPaymentId
+    )
+      return created(payment);
+    const code = await this.gateway.getPixCode({ gatewayPaymentId }).catch((error: unknown) => {
+      if (error instanceof GatewayUnavailableError) return null;
+      throw error;
+    });
+    if (!code) throw new PaymentGatewayUnavailableError(payment.id);
+    const { expiresAt } = code;
+    const dueAt =
+      expiresAt && (!payment.dueAt || expiresAt < payment.dueAt) ? expiresAt : payment.dueAt;
+    const { pixCopyPaste } = code;
+    await this.backoffice.run(() =>
+      this.ledger.recordPixCode({ paymentId: payment.id, gatewayPaymentId, pixCopyPaste, dueAt }),
+    );
+    return { ...created(payment), pixCopyPaste, dueAt };
+  }
+
+  /** O id do gateway antes do código: com ele gravado, ninguém cobra de novo. */
+  private async recordWithoutCode({
+    input,
+    paymentId,
+    charge,
+  }: {
+    input: CreatePaymentInput;
+    paymentId: string;
+    charge: { gatewayPaymentId: string; dueAt: Date };
+  }): Promise<void> {
+    await this.scope.run({
+      userId: input.userId,
+      weddingId: input.weddingId,
+      work: () =>
+        this.payments.recordCharge({
+          paymentId,
+          ...charge,
+          refused: false,
+          pixCopyPaste: null,
+          cardLast4: null,
+          failureReason: null,
+        }),
+    });
+  }
+
+  /** O gateway recusou o pedido: o casal recebe 503, e o Admin, o alerta. */
+  private async refusedAlert({
+    input,
+    paymentId,
+    codes,
+  }: {
+    input: CreatePaymentInput;
+    paymentId: string;
+    codes: string[];
+  }): Promise<void> {
+    logger.error(`O gateway recusou a cobrança ${paymentId}: ${codes.join(', ') || 'sem código'}.`);
+    try {
+      await this.backoffice.run(() =>
+        this.ledger.openAlert({
+          type: 'webhook_failure',
+          weddingId: input.weddingId,
+          entityType: 'payment',
+          entityId: paymentId,
+          data: { reason: 'charge_refused', paymentStatus: 'pending', codes },
+        }),
+      );
+    } catch (error) {
+      logger.error(`O alerta da recusa não foi gravado (${(error as Error).name}).`);
+    }
   }
 
   /**

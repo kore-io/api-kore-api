@@ -202,11 +202,14 @@ export const envSchema = z
     STORAGE_PUBLIC_BUCKET: z.string().min(3),
     // Base pública das versões servidas (o domínio do CDN; no local, o MinIO).
     STORAGE_PUBLIC_URL: z.url({ protocol: /^https?$/ }),
-    // Gateway de pagamento (Publicar e pagar RN14 e RN16; decisão 230, D11): só o
-    // adaptador local por enquanto, com o estado no Postgres; o Asaas entra com o
-    // card 65. O local é recusado em homolog e production, então a API não sobe
-    // lá até o card 65 (B2-18): nenhum site vai ao ar sem pagamento.
-    PAYMENT_GATEWAY_PROVIDER: z.enum(['local']),
+    // Gateway de pagamento (Publicar e pagar RN14 e RN16; decisão 230, D11): o
+    // local é recusado em homolog e production. O asaas só é aceito em homolog,
+    // com a chave do sandbox (decisão 511(6)). Nenhum dos dois serve a
+    // production, então a API não sobe lá (B2-18): nenhum site vai ao ar sem
+    // pagamento.
+    PAYMENT_GATEWAY_PROVIDER: z.enum(['local', 'asaas']),
+    // Chave da API do Asaas. Só com PAYMENT_GATEWAY_PROVIDER=asaas.
+    ASAAS_API_KEY: z.string().min(1).optional(),
     // Segredo do webhook do gateway, comparado em tempo constante (RN09).
     PAYMENT_WEBHOOK_SECRET: z.string().min(32),
     // Chave do HMAC do CPF e do CNPJ (porta TaxIdHasher; Publicar e pagar RN02;
@@ -285,6 +288,28 @@ export const envSchema = z
         message:
           'o gateway local só é aceito com APP_ENV local ou test (Publicar e pagar RN16; decisão 230, D11)',
       });
+    }
+    if (env.PAYMENT_GATEWAY_PROVIDER === 'asaas') {
+      const issue = (path: string, message: string) =>
+        ctx.addIssue({ code: 'custom', path: [path], message });
+      if (env.APP_ENV !== 'homolog') {
+        issue(
+          'PAYMENT_GATEWAY_PROVIDER',
+          'o Asaas só é aceito com APP_ENV homolog, até o estorno e a contestação entrarem (decisão 511(6))',
+        );
+      }
+      if (env.ASAAS_API_KEY === undefined) {
+        issue('ASAAS_API_KEY', 'obrigatória com PAYMENT_GATEWAY_PROVIDER=asaas');
+      } else if (!env.ASAAS_API_KEY.startsWith('$aact_hmlg_')) {
+        issue('ASAAS_API_KEY', 'só a chave do sandbox é aceita (decisão 511(6))');
+      }
+      // As regras do Asaas para o authToken do webhook.
+      if (env.PAYMENT_WEBHOOK_SECRET.length > 255 || /\s/.test(env.PAYMENT_WEBHOOK_SECRET)) {
+        issue('PAYMENT_WEBHOOK_SECRET', 'com o Asaas, vai até 255 caracteres, sem espaços');
+      }
+      if (env.PAYMENT_WEBHOOK_SECRET === env.ASAAS_API_KEY) {
+        issue('PAYMENT_WEBHOOK_SECRET', 'não pode ser a chave da API do Asaas');
+      }
     }
     if (!LOCAL_KEY_ENVS.includes(env.APP_ENV)) {
       for (const key of ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'] as const) {

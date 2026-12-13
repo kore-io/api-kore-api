@@ -12,8 +12,8 @@ import {
 
 /**
  * O Testar conexão pelas portas que já existem (decisão 267(1)): o gateway
- * pelo testConnection e o e-mail pelo ping. O Asaas entra com o card 65; até lá,
- * o gateway responde como local.
+ * pelo testConnection e o e-mail pelo ping. Com o gateway
+ * local, o Asaas aparece como local.
  */
 export const integrationProbesProvider: Provider = {
   provide: INTEGRATION_PROBES,

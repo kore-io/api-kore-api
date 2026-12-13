@@ -57,6 +57,7 @@ export type CancelReason =
   | 'pix_expired'
   | 'replaced'
   | 'no_gateway_charge'
+  | 'refunded_before_confirmation'
   | 'publication_refunded'
   | 'end_date_changed'
   | 'wedding_blocked'
@@ -126,6 +127,8 @@ export class SyncPaymentWithGateway {
       switch (charge.status) {
         case 'pending':
         case 'overdue':
+        case 'under_review':
+        case 'unknown':
           return 'unchanged';
         case 'refused':
           if (payment.status !== 'pending') return 'unchanged';
@@ -152,6 +155,12 @@ export class SyncPaymentWithGateway {
           // O mesmo estorno de novo não faz nada; o pago que o gateway diz
           // estornado sem pedido é diferença (a reconciliação diária alerta).
           if (payment.status === 'refunded') return 'unchanged';
+          // O Pix retido que o banco devolveu inteiro antes de o Kore confirmar
+          // (decisão 513): nunca foi pago, então não há estorno a registrar.
+          if (payment.status === 'pending') {
+            await this.cancel({ wedding, payment, now, reason: 'refunded_before_confirmation' });
+            return 'canceled';
+          }
           if (payment.status !== 'refund_requested') return 'not_handled';
           await this.refunded({ wedding, payment, now });
           return 'refunded';

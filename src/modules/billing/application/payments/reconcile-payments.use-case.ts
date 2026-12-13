@@ -28,6 +28,8 @@ export const PENDING_STALE_AFTER_MS = 5 * 60_000;
 const PIX_VALIDITY_MS = 24 * 60 * 60_000;
 /** A lista do gateway: as últimas 48 h, com folga sobre a rodada diária anterior. */
 export const GATEWAY_LIST_WINDOW_MS = 48 * 60 * 60_000;
+/** O Pix retido em análise leva até 72 h no Asaas, contadas de um pagamento feito até o vencimento. */
+export const REVIEW_STALE_AFTER_MS = PIX_VALIDITY_MS + 72 * 60 * 60_000;
 const BATCH = 200;
 /**
  * O estorno que o gateway aceitou e não concluiu em 7 dias vira alerta (a
@@ -93,7 +95,7 @@ export class ReconcilePayments {
     for (const payment of stale) {
       tally.checked++;
       await this.guarded(tally, payment.id, async () => {
-        const result = await this.reconcilePending({ payment, now });
+        const result = await this.reconcilePending({ tally, payment, now });
         if (result !== 'unchanged') tally.changed++;
       });
     }
@@ -228,22 +230,39 @@ export class ReconcilePayments {
   }
 
   private async reconcilePending({
+    tally,
     payment,
     now,
   }: {
+    tally: ReconciliationTally;
     payment: ReconcilingPayment;
     now: Date;
   }): Promise<SyncResult> {
     let charge = await this.gateway.getCharge({ externalReference: payment.id });
     if (!charge) return this.sync.cancelWithoutCharge({ paymentId: payment.id, now });
+    if (unresolvedReview({ charge, payment, now })) {
+      await this.alert(tally, payment, {
+        reason: 'state_mismatch',
+        paymentStatus: payment.status,
+        gatewayStatus: charge.status,
+      });
+      return 'unchanged';
+    }
     const waiting = charge.status === 'pending' || charge.status === 'overdue';
     if (!waiting || !pixExpired({ payment, now }))
       return this.sync.execute({ paymentId: payment.id, charge, now });
 
     // Pix vencido e não pago na consulta: cancela no gateway e aplica o que ele diz depois.
-    await this.gateway.cancelCharge({ gatewayPaymentId: charge.gatewayPaymentId });
+    const before = charge;
+    const { result } = await this.gateway.cancelCharge({
+      gatewayPaymentId: charge.gatewayPaymentId,
+    });
     charge = await this.gateway.getCharge({ externalReference: payment.id });
-    if (!charge) return 'unchanged';
+    if (!charge) {
+      if (result !== 'canceled') return 'unchanged';
+      // Removida, ela pode sumir da consulta do gateway.
+      charge = { ...before, status: 'canceled' };
+    }
     return this.sync.execute({ paymentId: payment.id, charge, now, cancelReason: 'pix_expired' });
   }
 
@@ -307,6 +326,23 @@ function pixExpired({ payment, now }: { payment: ReconcilingPayment; now: Date }
   if (payment.method !== 'pix') return false;
   const dueAt = payment.dueAt ?? new Date(payment.createdAt.getTime() + PIX_VALIDITY_MS);
   return dueAt.getTime() <= now.getTime();
+}
+
+/** Um estado que ninguém resolve sozinho: o desconhecido, ou a análise que passou do prazo. */
+function unresolvedReview({
+  charge,
+  payment,
+  now,
+}: {
+  charge: GatewayCharge;
+  payment: ReconcilingPayment;
+  now: Date;
+}): boolean {
+  if (charge.status === 'unknown') return true;
+  return (
+    charge.status === 'under_review' &&
+    now.getTime() - payment.createdAt.getTime() > REVIEW_STALE_AFTER_MS
+  );
 }
 
 /** O estorno pedido há mais de 7 dias, sem desistência registrada, que o gateway ainda não fez. */
