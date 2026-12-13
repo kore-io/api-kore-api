@@ -12,6 +12,23 @@ export type AppEnv = (typeof APP_ENVS)[number];
 
 export const LOCAL_KEY_ENVS: readonly AppEnv[] = ['local', 'test'];
 
+// ARN completo da chave, nunca apelido nem ID solto: fixa a conta, a região e a
+// chave, e a resposta do KMS é conferida com ele.
+const AWS_KMS_KEY_ARN = /^arn:aws:kms:([a-z]{2}(?:-[a-z]+)+-\d):\d{12}:key\/[A-Za-z0-9-]+$/;
+
+/** A região do ARN da chave do AWS KMS. */
+export function awsKmsKeyRegion({ keyArn }: { keyArn: string }): string {
+  const region = AWS_KMS_KEY_ARN.exec(keyArn)?.[1];
+  if (!region) throw new Error('KMS_KEY_ARN: não é o ARN de uma chave do AWS KMS.');
+  return region;
+}
+
+/**
+ * O tamanho exato da chave de dados cifrada pela chave local (iv, tag e 32
+ * bytes). A cifrada pelo AWS KMS é sempre maior: leva os dados da chave mestra.
+ */
+export const LOCAL_ENCRYPTED_KEY_BYTES = 12 + 16 + 32;
+
 const postgresUrl = z
   .url({ protocol: /^postgres(ql)?$/ })
   .describe('URL de conexão do Postgres (postgresql://usuario:senha@host:porta/banco)');
@@ -74,10 +91,17 @@ export const envSchema = z
     EMAIL_FROM: z.string().min(1),
     SMTP_HOST: z.string().min(1),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535),
-    // Chave mestra da criptografia de envelope. No local e nos testes, uma chave
-    // de desenvolvimento; o AWS KMS entra com a infraestrutura.
-    KMS_PROVIDER: z.enum(['local']),
+    // Chave mestra da criptografia de envelope (ADR-32). No local e nos testes,
+    // uma chave de desenvolvimento; em homolog e production, o AWS KMS.
+    KMS_PROVIDER: z.enum(['local', 'aws']),
     KMS_LOCAL_MASTER_KEY: base64Key32.optional(),
+    KMS_KEY_ARN: z
+      .string()
+      .regex(AWS_KMS_KEY_ARN, 'precisa ser o ARN completo da chave (arn:aws:kms:…:key/…)')
+      .optional(),
+    // Credencial do usuário da AWS de acesso mínimo, um por ambiente (ADR-32).
+    AWS_ACCESS_KEY_ID: z.string().min(1).optional(),
+    AWS_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     // Chave do HMAC do IP no log da aplicação (o IP real fica só no log de IP real).
     IP_HASH_KEY: base64Key32,
     // Chave do HMAC que pseudonimiza o casamento nos eventos de produto (decisão 135).
@@ -282,7 +306,34 @@ export const envSchema = z
         }
       }
     }
-    if (env.KMS_PROVIDER !== 'local') return;
+    if (env.KMS_PROVIDER === 'aws') {
+      for (const key of ['KMS_KEY_ARN', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'] as const) {
+        if (!env[key]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'obrigatória com KMS_PROVIDER=aws',
+          });
+        }
+      }
+      if (env.KMS_LOCAL_MASTER_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['KMS_LOCAL_MASTER_KEY'],
+          message: 'não pode existir com KMS_PROVIDER=aws (a chave local não é reserva do KMS)',
+        });
+      }
+      if (
+        Buffer.from(env.TAX_ID_HASH_KEY_ENCRYPTED, 'base64').length <= LOCAL_ENCRYPTED_KEY_BYTES
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TAX_ID_HASH_KEY_ENCRYPTED'],
+          message: 'não foi cifrada pelo AWS KMS; gere outra com a chave do KMS_KEY_ARN',
+        });
+      }
+      return;
+    }
     // Decisão 97, item 4: a chave de desenvolvimento só vale em local ou test.
     if (!LOCAL_KEY_ENVS.includes(env.APP_ENV)) {
       ctx.addIssue({

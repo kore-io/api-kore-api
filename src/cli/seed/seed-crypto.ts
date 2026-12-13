@@ -20,8 +20,8 @@ export interface SeedCrypto {
  * Monta o cifrador e os HMACs do seed a partir do ambiente, com as mesmas
  * peças do CryptoModule (KMS local e a chave do HMAC cifrada por ele): o CPF e
  * a chave de exemplo se leem e se comparam como os de verdade. Fora de local e
- * test não há KMS local (decisão 97, item 4) e o adaptador do AWS KMS ainda não
- * existe: devolve nulo, e o seed pula a cobrança e o repasse de exemplo.
+ * test não há KMS local (decisão 97, item 4), e o seed não usa o AWS KMS: devolve
+ * nulo, e o seed pula a cobrança e o repasse de exemplo (Deploy & Infra).
  */
 export async function seedCryptoFromEnv({
   env,

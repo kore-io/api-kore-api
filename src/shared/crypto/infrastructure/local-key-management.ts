@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { AppEnv, LOCAL_KEY_ENVS } from '@/shared/config/env.schema';
+import { AppEnv, LOCAL_ENCRYPTED_KEY_BYTES, LOCAL_KEY_ENVS } from '@/shared/config/env.schema';
 import { aesGcmDecrypt, aesGcmEncrypt } from './aes-gcm';
 import { DataKey, KeyManagement } from '@/shared/crypto/application/key-management.port';
 
@@ -11,6 +11,7 @@ const DATA_KEY_BYTES = 32;
  * mestra fica no AWS KMS e nunca em variável.
  */
 export class LocalKeyManagement implements KeyManagement {
+  readonly provider = 'local';
   private readonly masterKey: Buffer;
 
   constructor({ appEnv, masterKeyBase64 }: { appEnv: AppEnv; masterKeyBase64: string }) {
@@ -30,7 +31,12 @@ export class LocalKeyManagement implements KeyManagement {
     return Promise.resolve({ plaintext, encrypted });
   }
 
-  decryptDataKey({ encrypted }: { encrypted: Buffer }): Promise<Buffer> {
-    return Promise.resolve(aesGcmDecrypt({ key: this.masterKey, payload: encrypted }));
+  // Assíncrona para o erro sair sempre como promessa rejeitada.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async decryptDataKey({ encrypted }: { encrypted: Buffer }): Promise<Buffer> {
+    if (encrypted.length !== LOCAL_ENCRYPTED_KEY_BYTES) {
+      throw new Error('KMS local: a chave não foi cifrada pela chave local.');
+    }
+    return aesGcmDecrypt({ key: this.masterKey, payload: encrypted });
   }
 }

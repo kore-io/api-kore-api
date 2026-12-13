@@ -123,6 +123,63 @@ describe('validateEnv', () => {
     ).toThrow(/KMS_LOCAL_MASTER_KEY: obrigatória/);
   });
 
+  describe('KMS_PROVIDER=aws (ADR-32)', () => {
+    const awsConfig = {
+      ...validConfig,
+      KMS_PROVIDER: 'aws',
+      KMS_LOCAL_MASTER_KEY: undefined,
+      KMS_KEY_ARN: 'arn:aws:kms:sa-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab',
+      AWS_ACCESS_KEY_ID: 'AKIAEXEMPLO',
+      AWS_SECRET_ACCESS_KEY: 'segredo-de-teste',
+      // O tamanho de uma chave cifrada pelo AWS KMS; a da chave local tem 60 bytes.
+      TAX_ID_HASH_KEY_ENCRYPTED: randomBytes(184).toString('base64'),
+    };
+
+    it('com tudo preenchido, valida', () => {
+      expect(validateEnv({ config: awsConfig }).KMS_PROVIDER).toBe('aws');
+    });
+
+    it.each(['homolog', 'production'])('com APP_ENV %s, o KMS não é recusado', (appEnv) => {
+      expect(() => validateEnv({ config: { ...awsConfig, APP_ENV: appEnv } })).toThrow(
+        expect.objectContaining({ message: expect.not.stringContaining('KMS_') as string }),
+      );
+    });
+
+    it.each(['KMS_KEY_ARN', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'])(
+      'sem %s, recusa e diz qual falta',
+      (key) => {
+        expect(() => validateEnv({ config: { ...awsConfig, [key]: undefined } })).toThrow(
+          `${key}: obrigatória com KMS_PROVIDER=aws`,
+        );
+      },
+    );
+
+    it.each([
+      'alias/kore',
+      '1234abcd-12ab-34cd-56ef-1234567890ab',
+      'arn:aws:kms:sa-east-1:111122223333:alias/kore',
+    ])('recusa %s no lugar do ARN da chave', (arn) => {
+      expect(() => validateEnv({ config: { ...awsConfig, KMS_KEY_ARN: arn } })).toThrow(
+        /KMS_KEY_ARN: precisa ser o ARN completo/,
+      );
+    });
+
+    it('recusa a chave local junto: ela não é reserva do KMS', () => {
+      const config = { ...awsConfig, KMS_LOCAL_MASTER_KEY: validConfig.KMS_LOCAL_MASTER_KEY };
+      expect(() => validateEnv({ config })).toThrow(/KMS_LOCAL_MASTER_KEY: não pode existir/);
+    });
+
+    it('recusa a chave do HMAC cifrada pela chave local', () => {
+      const config = {
+        ...awsConfig,
+        TAX_ID_HASH_KEY_ENCRYPTED: validConfig.TAX_ID_HASH_KEY_ENCRYPTED,
+      };
+      expect(() => validateEnv({ config })).toThrow(
+        /TAX_ID_HASH_KEY_ENCRYPTED: não foi cifrada pelo AWS KMS/,
+      );
+    });
+  });
+
   it('dada uma origem com caminho, quando valida, então recusa', () => {
     expect(() =>
       validateEnv({ config: { ...validConfig, ALLOWED_ORIGINS: 'https://app.kore.com.br/app' } }),

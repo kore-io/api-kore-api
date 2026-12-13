@@ -90,7 +90,7 @@ export async function seedSampleData({
   confidentialityVersion: string;
   /**
    * O cifrador e os HMACs do CPF e da chave Pix de exemplo (Repasse RN02 e RN03).
-   * Nulo onde não há KMS (fora de local e test, por enquanto): a cobrança, o
+   * Nulo onde não há KMS local (fora de local e test): a cobrança, o
    * repasse e a chave Pix do casal de exemplo não são gravados.
    */
   crypto: SeedCrypto | null;
@@ -127,7 +127,7 @@ export async function seedSampleData({
       if (crypto) await upsertCommerce({ tx, users, weddings, crypto, now });
       else
         console.warn(
-          'Sem KMS neste ambiente: a cobrança, o repasse e a chave Pix de exemplo não foram gravados.',
+          'O seed só cifra com o KMS local: a cobrança, o repasse e a chave Pix de exemplo não foram gravados.',
         );
       const accountLinks = await upsertAccountCases({
         tx,
