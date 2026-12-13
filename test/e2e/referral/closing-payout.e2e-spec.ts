@@ -454,26 +454,42 @@ describe('Conta: repasse de encerramento (Conta RN15 e RN16; banco real)', () =>
       expect(await payoutsOf(person.referrerId)).toMatchObject([{ amountCents: 3000 }]);
     });
 
+    it('528 - a parte liberada entre a saída e a criação vai no primeiro repasse, com todo o saldo da hora', async () => {
+      const person = await leavingWithParts();
+      await receive(person.parts[0].id);
+      expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+      expect(await payoutsOf(person.referrerId)).toMatchObject([{ amountCents: 4100 }]);
+      for (const part of person.parts.slice(1)) await receive(part.id);
+      await pay((await payoutsOf(person.referrerId))[0]);
+      expect(await run(person.referrerId)).toMatchObject({ created: 1 });
+      expect(await payoutsOf(person.referrerId)).toMatchObject([
+        { amountCents: 4100 },
+        { amountCents: 2000 },
+      ]);
+    });
+
     it('a parte vencida que a rodada deixou para amanhã segura o repasse: nada sai sem ela', async () => {
       const person = await leavingWithParts();
       // A parcela entrou, e o casamento estava ocupado na hora de liberar.
-      const left = (id: string, status: 'pending' | 'available') =>
+      const skipped = (id: string) =>
         db.commission.update({
           where: { id },
-          data: { status, receivedAt: new Date(), availableAt: new Date() },
+          data: { receivedAt: new Date(), availableAt: new Date() },
         });
-      await left(person.parts[0].id, 'pending');
+      const released = (id: string) =>
+        db.commission.update({ where: { id }, data: { status: 'available' } });
+      await skipped(person.parts[0].id);
       expect(await run(person.referrerId)).toMatchObject({ created: 0 });
       expect(await stateOf(person.referrerId)).toMatchObject({ state: 'waiting_commissions' });
-      await left(person.parts[0].id, 'available');
+      await released(person.parts[0].id);
       expect(await run(person.referrerId)).toMatchObject({ created: 1 });
       await pay((await payoutsOf(person.referrerId))[0]);
 
       // No segundo repasse, o mesmo: a última parte não fica para trás.
       await receive(person.parts[1].id);
-      await left(person.parts[2].id, 'pending');
+      await skipped(person.parts[2].id);
       expect(await run(person.referrerId)).toMatchObject({ created: 0 });
-      await left(person.parts[2].id, 'available');
+      await released(person.parts[2].id);
       expect(await run(person.referrerId)).toMatchObject({ created: 1 });
       const payouts = await payoutsOf(person.referrerId);
       expect(payouts).toHaveLength(2);
