@@ -32218,6 +32218,11 @@
               "type": "string"
             }
           },
+          "total": {
+            "type": "number",
+            "description": "Em quantas partes a comissão do pagamento é liberada (decisão 524(5)): mais de uma, o\n`amountCents` é o da primeira. Ausente nos avisos de antes da divisão, que são de uma só.",
+            "example": 12
+          },
           "at": {
             "type": "string",
             "description": "Quando a comissão ficou disponível.",
@@ -32228,6 +32233,31 @@
           "commissionId",
           "amountCents",
           "partnerNames",
+          "at"
+        ]
+      },
+      "PayoutMinimumEntryResponse": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "payout_minimum"
+            ]
+          },
+          "amountCents": {
+            "type": "number",
+            "description": "O saldo disponível na hora do aviso.",
+            "example": 5240
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "kind",
+          "amountCents",
           "at"
         ]
       },
@@ -32416,7 +32446,7 @@
           },
           "payload": {
             "type": "array",
-            "description": "O formato de cada item depende do `type` (decisões 275 e 316(13)):\n- rsvp: `NotificationEntryResponse`, por grupo, sem restrição, música nem\n  nome de convidado (Central RN04);\n- wedding_published e membership_removed: `CoupleEntryResponse` (C8-3);\n- commission: `CommissionEntryResponse` (Comissões do indicador RN09);\n- referrer_reassigned: `ReferrerReassignedEntryResponse` (Backoffice - acesso RN07);\n- billing: `BillingEntryResponse`, um item por aviso, com o valor só no\n  detalhe (Publicar e pagar RN13);\n- gift: `GiftEntryResponse`, um item por aviso, do mais antigo para o mais\n  novo; `count` é o número de avisos (Presentes informados RN10).",
+            "description": "O formato de cada item depende do `type` (decisões 275 e 316(13)):\n- rsvp: `NotificationEntryResponse`, por grupo, sem restrição, música nem\n  nome de convidado (Central RN04);\n- wedding_published e membership_removed: `CoupleEntryResponse` (C8-3);\n- commission: `CommissionEntryResponse` (Comissões do indicador RN09), ou\n  `PayoutMinimumEntryResponse` quando o item tem `kind` (decisão 524(5));\n- referrer_reassigned: `ReferrerReassignedEntryResponse` (Backoffice - acesso RN07);\n- billing: `BillingEntryResponse`, um item por aviso, com o valor só no\n  detalhe (Publicar e pagar RN13);\n- gift: `GiftEntryResponse`, um item por aviso, do mais antigo para o mais\n  novo; `count` é o número de avisos (Presentes informados RN10).",
             "items": {
               "oneOf": [
                 {
@@ -32427,6 +32457,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/CommissionEntryResponse"
+                },
+                {
+                  "$ref": "#/components/schemas/PayoutMinimumEntryResponse"
                 },
                 {
                   "$ref": "#/components/schemas/ReferrerReassignedEntryResponse"

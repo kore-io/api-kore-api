@@ -33,6 +33,8 @@ export interface ImmediateEmailJob extends EmailJob {
  */
 export interface PushJob extends EmailJob {
   type?: 'rsvp' | 'gift' | 'billing' | 'commission';
+  /** O aviso exato: a comissão pode ter dois no mesmo casamento (decisão 524(5)). */
+  groupKey?: string;
 }
 
 /** O e-mail "Na hora" da comissão de uma pessoa, depois da rodada da liberação (decisão 242). */

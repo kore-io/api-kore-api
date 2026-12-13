@@ -199,4 +199,59 @@ describe('A comissão em 12 partes em cada leitura (decisão 524; banco real)', 
       ]),
     );
   });
+
+  it('524 - partes estornadas em repasses diferentes: um ajuste por repasse, e os manuais não se juntam', async () => {
+    const { cookie, referrerId, each, parts } = await scene({ reversed: true });
+    const pixKey = await db.referrerPixKey.create({
+      data: {
+        id: uuidV7(),
+        referrerId,
+        keyType: 'email',
+        keyEncrypted: 'x',
+        keyHash: `hash-${uuidV7()}`,
+        keyMasked: 'jul***@kore.local',
+        status: 'active',
+      },
+    });
+    const payout = await db.payout.create({
+      data: {
+        id: uuidV7(),
+        referrerId,
+        amountCents: 5000,
+        status: 'paid',
+        pixKeyId: pixKey.id,
+        pixKeyMasked: pixKey.keyMasked,
+        externalRef: uuidV7(),
+        idempotencyKey: uuidV7(),
+        requestedAt: new Date(),
+        paidAt: new Date(),
+      },
+    });
+    await db.commissionAdjustment.updateMany({
+      where: { commissionId: parts[0].id },
+      data: { payoutId: payout.id },
+    });
+    await db.commissionAdjustment.createMany({
+      data: [-100, -200].map((amountCents) => ({
+        id: uuidV7(),
+        referrerId,
+        amountCents,
+        reason: 'manual' as const,
+      })),
+    });
+    const amounts = (items: unknown) =>
+      (items as { kind: string; amountCents: number }[])
+        .filter(({ kind }) => kind === 'adjustment')
+        .map(({ amountCents }) => amountCents)
+        .sort((a, b) => a - b);
+    const expected = [-each, -each, -200, -100].sort((a, b) => a - b);
+
+    expect(amounts((await read(cookie, '/me/referrer/commissions')).items)).toEqual(expected);
+    const admin = await staffUser({ app, role: 'admin' });
+    const { statement } = await read(
+      admin.cookie,
+      `/admin/referrers/${referrerId}?tab=commissions`,
+    );
+    expect(amounts((statement as { items: unknown }).items)).toEqual(expected);
+  });
 });

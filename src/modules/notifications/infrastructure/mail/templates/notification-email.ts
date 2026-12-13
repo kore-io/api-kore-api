@@ -1,3 +1,4 @@
+import type { CommissionEmailContent } from '@/modules/notifications/application/ports/commission-email-store.port';
 import type { EmailMessage } from '@/shared/email/application/email-sender.port';
 import {
   renderEmailHtml,
@@ -472,6 +473,48 @@ export function plannerDigestEmail({
   };
 }
 
+/** Os textos da Pena para cada aviso de comissão (decisões 524(5) e 526(4) e (5)). */
+function commissionEmailCopy({ content }: { content: CommissionEmailContent }): {
+  subject: string;
+  preheader: string;
+  body: string[];
+} {
+  const subject = 'Você tem comissão disponível';
+  switch (content.kind) {
+    case 'payout_minimum':
+      return {
+        subject: 'Seu saldo chegou ao mínimo do repasse',
+        preheader: 'Veja o saldo e o que falta para pedir.',
+        body: [
+          'Seu saldo disponível chegou ao valor mínimo do repasse.',
+          'Antes de pedir, confira em Comissões se falta cadastrar o CPF ou CNPJ e a chave Pix, ou se já há um repasse em andamento.',
+        ],
+      };
+    case 'part':
+      return {
+        subject,
+        preheader: 'As próximas partes aparecem em Comissões.',
+        body: [
+          `Uma das ${content.total} partes da comissão de ${content.couple} ficou disponível. As outras aparecem em Comissões conforme são liberadas.`,
+        ],
+      };
+    case 'several_with_parts':
+      return {
+        subject,
+        preheader: 'Veja os valores em Comissões.',
+        body: [
+          'Você tem comissões novas disponíveis. No cartão parcelado, cada comissão é liberada em partes. Veja os valores no Kore.',
+        ],
+      };
+    case 'single_parts':
+      return {
+        subject,
+        preheader: 'Ela já pode entrar no seu próximo repasse.',
+        body: ['Uma comissão ficou disponível. Veja o valor no Kore.'],
+      };
+  }
+}
+
 /**
  * "Você tem comissão disponível" (Comissões do indicador RN09; decisão 242;
  * textos da Pena): sem valor, um por rodada (Na hora) ou por dia (Resumo
@@ -481,21 +524,21 @@ export function commissionAvailableEmail({
   to,
   firstName,
   mode,
+  content,
   commissionsUrl,
   settingsUrl,
 }: {
   to: string;
   firstName: string | null;
   mode: 'immediate' | 'daily';
+  content: CommissionEmailContent;
   commissionsUrl: string;
   settingsUrl: string;
 }): EmailMessage {
+  const copy = commissionEmailCopy({ content });
   const blocks: EmailBlock[] = [
     { kind: 'paragraph', text: firstName ? `Olá, ${firstName}.` : 'Olá!' },
-    {
-      kind: 'paragraph',
-      text: 'Uma comissão ficou disponível. Veja o valor e peça o repasse no Kore.',
-    },
+    ...copy.body.map((text): EmailBlock => ({ kind: 'paragraph', text })),
     { kind: 'button', text: 'Ver comissões', href: commissionsUrl },
   ];
   const why =
@@ -503,10 +546,9 @@ export function commissionAvailableEmail({
       ? 'Você recebe este e-mail porque escolheu receber os avisos de comissão na hora.'
       : 'Você recebe este e-mail porque escolheu o resumo diário.';
   const footer = `${why} Para mudar, abra Configurações › Notificações no Kore. ${settingsUrl}`;
-  const preheader = 'Ela já pode entrar no seu próximo repasse.';
   return {
     to,
-    subject: 'Você tem comissão disponível',
+    subject: copy.subject,
     text: [
       ...blocks.map((block) =>
         block.kind === 'button' ? `${block.text}: ${block.href ?? ''}` : block.text,
@@ -514,6 +556,6 @@ export function commissionAvailableEmail({
       SUPPORT_LINE,
       footer,
     ].join('\n\n'),
-    html: renderEmailHtml({ preheader, blocks, footer }),
+    html: renderEmailHtml({ preheader: copy.preheader, blocks, footer }),
   };
 }

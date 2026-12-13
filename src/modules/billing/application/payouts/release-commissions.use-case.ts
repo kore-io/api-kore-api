@@ -31,12 +31,10 @@ export class ReleaseCommissions {
     now: Date;
     referrerId?: string;
   }): Promise<{ released: number }> {
-    const released = await this.store.release({ now, referrerId });
-    if (released.length > 0) {
+    const { released, notices } = await this.store.release({ now, referrerId });
+    if (notices.length > 0) {
       try {
-        await this.notices.released({
-          items: released.map((row) => ({ userId: row.referrerUserId, weddingId: row.weddingId })),
-        });
+        await this.notices.released({ items: notices });
       } catch (error) {
         logger.warn(`Avisos da comissão não enfileirados: ${(error as Error).name}`);
       }

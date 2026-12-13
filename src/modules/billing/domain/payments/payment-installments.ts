@@ -5,6 +5,9 @@ export interface PaymentInstallment {
   receivedAt: Date | null;
 }
 
+/** O cartão parcelado entra uma parcela a cada 32 dias, a primeira 32 dias depois de pago. */
+export const CARD_INSTALLMENT_DAYS = 32;
+
 /** A parcela que passa tanto da previsão sem entrar abre alerta (decisão 524(6)). */
 export const LATE_INSTALLMENT_AFTER_MS = 5 * 24 * 60 * 60_000;
 

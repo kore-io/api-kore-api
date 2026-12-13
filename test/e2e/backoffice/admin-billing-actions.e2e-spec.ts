@@ -81,7 +81,10 @@ describe('Backoffice: ações da Cobrança (decisão 420; banco real)', () => {
   // A instância é a da API; a do worker é outra.
   const gateway = () => app.get<PaymentGateway>(PAYMENT_GATEWAY);
 
-  async function published({ referrerId }: { referrerId?: string } = {}) {
+  async function published({
+    referrerId,
+    installments,
+  }: { referrerId?: string; installments?: number } = {}) {
     const ana = await signedInUser({ app });
     const { weddingId } = await seedWedding({ db, ownerId: ana.userId });
     await db.wedding.update({
@@ -91,7 +94,13 @@ describe('Backoffice: ações da Cobrança (decisão 420; banco real)', () => {
         ...(referrerId ? { referrerId, referralSource: 'referral_link' as const } : {}),
       },
     });
-    const { paymentId } = await publishByPayment({ app, cookie: ana.cookie, weddingId, endDate });
+    const { paymentId } = await publishByPayment({
+      app,
+      cookie: ana.cookie,
+      weddingId,
+      endDate,
+      installments,
+    });
     return { ana, weddingId, paymentId };
   }
 
@@ -115,7 +124,7 @@ describe('Backoffice: ações da Cobrança (decisão 420; banco real)', () => {
 
   it('RN06 e RN11 (decisões 420(2) e (6)) - a linha da aba: parcelas, meses, o botão e o motivo, como no detalhe', async () => {
     const admin = await staffUser({ app, role: 'admin' });
-    const base = await published();
+    const base = await published({ installments: 2 });
     const secondEnd = addMonths({ day: endDate, months: 3 });
     const extension = (periodStart: string, periodEnd: string) =>
       seedPaidExtension({

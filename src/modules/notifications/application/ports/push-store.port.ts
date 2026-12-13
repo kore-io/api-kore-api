@@ -8,6 +8,9 @@ export interface StoredPushSubscription {
   sessionActive: boolean;
 }
 
+/** O que a notificação `commission` diz (decisão 524(5)). */
+export type CommissionNoticeKind = { kind: 'released'; total: number } | { kind: 'payout_minimum' };
+
 /**
  * O tipo do aviso: a resposta, o presente informado (Presentes informados
  * RN11), a cobrança (RN13) ou a comissão disponível (Comissões RN09).
@@ -21,12 +24,15 @@ export interface PushStore {
     userId,
     weddingId,
     type,
+    groupKey,
     now,
   }: {
     userId: string;
     weddingId: string;
     /** O tipo do aviso: a preferência e a notificação são as dele. */
     type: PushType;
+    /** O aviso exato; sem ele, o mais novo não lido do tipo. */
+    groupKey?: string;
     now: Date;
   }): Promise<{
     member: boolean;
@@ -39,7 +45,13 @@ export interface PushStore {
     push: boolean;
     subscriptions: StoredPushSubscription[];
     /** A notificação não lida do casamento: o que o aviso mostra. */
-    notification: { groupKey: string; count: number; firstGroupName: string | null } | null;
+    notification: {
+      groupKey: string;
+      count: number;
+      firstGroupName: string | null;
+      /** Da comissão: em quantas partes ela é, ou o aviso do saldo mínimo (524(5)). */
+      commission?: CommissionNoticeKind;
+    } | null;
   }>;
   remove({ ids }: { ids: readonly string[] }): Promise<void>;
   markSuccess({ ids, now }: { ids: readonly string[]; now: Date }): Promise<void>;

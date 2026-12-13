@@ -68,7 +68,8 @@ export interface NotificationRow {
   /**
    * rsvp: por grupo { partyId, name, confirmed, declined, at }; billing: [{ kind,
    * paymentId, endDate, amountCents, method, installments, cardLast4, at }];
-   * commission: [{ commissionId, amountCents, partnerNames, at }]; os outros:
+   * commission: [{ commissionId, amountCents, partnerNames, total?, at }] ou
+   * [{ kind: 'payout_minimum', amountCents, at }]; os outros:
    * [{ partnerNames }].
    */
   payload: unknown;

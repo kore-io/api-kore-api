@@ -1,6 +1,6 @@
 import {
   groupCommissionParts,
-  isLatePart,
+  latePartCheck,
   nextPartRelease,
   type CommissionPartsSummary,
 } from '@/modules/billing/domain/payouts/commission-parts';
@@ -112,12 +112,12 @@ export function nextReleaseAt({
   rows: readonly CommissionRow[];
   now: Date;
 }): Date | null {
-  return nextPartRelease({ parts: rows, now });
+  return nextPartRelease({ parts: rows, isLate: latePartCheck({ now }) });
 }
 
 /** Alguma parcela passou da previsão sem entrar (decisão 524(6)). */
 export function hasLatePart({ rows, now }: { rows: readonly CommissionRow[]; now: Date }): boolean {
-  return rows.some((part) => isLatePart({ part, now }));
+  return rows.some(latePartCheck({ now }));
 }
 
 export interface WeddingCommissions {
@@ -168,6 +168,7 @@ export function commissionsByWedding({
 }): WeddingCommissions[] {
   const byWedding = new Map<string, WeddingCommissions>();
   const counted = new Set<string>();
+  const isLate = latePartCheck({ now });
   for (const row of rows) {
     const entry =
       byWedding.get(row.weddingId) ??
@@ -197,7 +198,7 @@ export function commissionsByWedding({
       entry.availableCents += row.amountCents;
     if (row.status === 'pending') {
       entry.pendingCents += row.amountCents;
-      if (isLatePart({ part: row, now })) entry.late = true;
+      if (isLate(row)) entry.late = true;
       else entry.releaseDates.push(row.availableAt);
     }
   }

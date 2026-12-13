@@ -8,6 +8,7 @@ import { maskTaxId, normalizeTaxId } from '@/shared/kernel/pix/tax-id';
 import {
   CommissionNotBlockableError,
   CommissionNotFoundError,
+  type CommissionStatus,
   InvalidReferrerTaxIdError,
   isCommissionBlockable,
   isReferrerAccountClosed,
@@ -19,7 +20,15 @@ import {
   ReferrerTaxIdInUseError,
   unblockedStatus,
 } from '@/modules/backoffice/domain/referrer-admin';
-import { REFERRER_ADMIN_STORE, type ReferrerAdminStore } from './ports/referrer-admin.store.port';
+import {
+  type LockedCommission,
+  REFERRER_ADMIN_STORE,
+  type ReferrerAdminStore,
+} from './ports/referrer-admin.store.port';
+
+/** O estado que explica a recusa: o da parte que ainda não foi paga, se houver. */
+const representativeStatus = (parts: readonly LockedCommission[]): CommissionStatus =>
+  (parts.find(({ status }) => status !== 'paid') ?? parts[0]).status;
 
 const TAX_ID_CONTEXT = { table: 'referrers', column: 'tax_id_encrypted' };
 
@@ -88,7 +97,10 @@ export class ReferrerAdminActions {
     });
   }
 
-  /** B10-4: pendente ou disponível; dentro de um repasse pedido, ele fica retido. */
+  /**
+   * B10-4: pendente ou disponível; dentro de um repasse pedido, ele fica retido. Vale para todas as
+   * partes em aberto do pagamento (decisão 524(1)); as já pagas ficam como estão.
+   */
   blockCommission({
     commissionId,
     adminUserId,
@@ -101,17 +113,18 @@ export class ReferrerAdminActions {
     now: Date;
   }): Promise<{ heldPayoutId: string | null }> {
     return this.transaction.run(async () => {
-      const commission = await this.store.lockCommission({ commissionId });
-      if (!commission) throw new CommissionNotFoundError();
-      if (
-        !isCommissionBlockable({ status: commission.status, payoutStatus: commission.payoutStatus })
-      )
-        throw new CommissionNotBlockableError(commission.status);
-      return this.store.blockCommission({ commission, adminUserId, reason, now });
+      const parts = await this.store.lockCommissionParts({ commissionId });
+      if (parts.length === 0) throw new CommissionNotFoundError();
+      const open = parts.filter((part) => isCommissionBlockable(part));
+      if (open.length === 0) throw new CommissionNotBlockableError(representativeStatus(parts));
+      return this.store.blockCommission({ parts: open, adminUserId, reason, now });
     });
   }
 
-  /** Desbloquear a comissão: sessão recente; ela volta a seguir o prazo de liberação. */
+  /**
+   * Desbloquear a comissão: sessão recente; cada parte bloqueada volta a seguir o prazo dela. O
+   * estado devolvido é o da linha: com uma parte ainda a liberar, aguardando.
+   */
   unblockCommission({
     session,
     commissionId,
@@ -125,24 +138,24 @@ export class ReferrerAdminActions {
   }): Promise<{ status: 'pending' | 'available' | 'held'; weddingBlocked: boolean }> {
     requireRecentSession({ session, now });
     return this.transaction.run(async () => {
-      const commission = await this.store.lockCommission({ commissionId });
-      if (!commission) throw new CommissionNotFoundError();
-      if (commission.status !== 'blocked') throw new CommissionNotBlockableError(commission.status);
-      const status = unblockedStatus({
-        availableAt: commission.availableAt,
-        receivedAt: commission.receivedAt,
-        paymentStatus: commission.paymentStatus,
-        now,
-      });
+      const parts = await this.store.lockCommissionParts({ commissionId });
+      if (parts.length === 0) throw new CommissionNotFoundError();
+      const blocked = parts
+        .filter((part) => part.status === 'blocked')
+        .map((part) => ({ ...part, nextStatus: unblockedStatus({ ...part, now }) }));
+      if (blocked.length === 0) throw new CommissionNotBlockableError(representativeStatus(parts));
       await this.store.unblockCommission({
-        commission,
-        status,
+        parts: blocked,
         adminUserId: session.userId,
         reason,
         now,
       });
       // O modal diz "O casamento continua bloqueado." (decisão 284(3)).
-      return { status, weddingBlocked: commission.weddingBlocked };
+      const status =
+        (['held', 'pending'] as const).find((value) =>
+          blocked.some((part) => part.nextStatus === value),
+        ) ?? 'available';
+      return { status, weddingBlocked: blocked[0].weddingBlocked };
     });
   }
 

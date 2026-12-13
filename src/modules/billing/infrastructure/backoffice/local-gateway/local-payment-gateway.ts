@@ -10,7 +10,10 @@ import {
   type WebhookVerification,
 } from '@/modules/billing/application/ports/payment-gateway.port';
 import { sameSecret } from '../same-secret';
-import type { PaymentInstallment } from '@/modules/billing/domain/payments/payment-installments';
+import {
+  CARD_INSTALLMENT_DAYS,
+  type PaymentInstallment,
+} from '@/modules/billing/domain/payments/payment-installments';
 import type {
   LocalChargeRow,
   LocalGatewayStore,
@@ -275,8 +278,6 @@ export class LocalPaymentGateway implements PaymentGateway {
   }
 }
 
-/** Cada parcela do cartão cai 32 dias depois da anterior, como no Asaas. */
-export const LOCAL_INSTALLMENT_DAYS = 32;
 const DAY_MS = 24 * 60 * 60_000;
 
 /**
@@ -300,7 +301,7 @@ export function localInstallments({
   const entersAlone = ['confirmed', 'refund_failed', 'disputed'].includes(row.status);
   return Array.from({ length: row.installments }, (_, index) => {
     const number = index + 1;
-    const expectedAt = new Date(confirmedAt.getTime() + number * LOCAL_INSTALLMENT_DAYS * DAY_MS);
+    const expectedAt = new Date(confirmedAt.getTime() + number * CARD_INSTALLMENT_DAYS * DAY_MS);
     const mark = marks.find((candidate) => candidate.number === number);
     const alone = !mark && entersAlone && expectedAt <= now ? expectedAt : null;
     return { number, expectedAt, receivedAt: mark?.received_at ?? alone };

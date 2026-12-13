@@ -501,7 +501,11 @@ export class SyncPaymentWithGateway {
     await this.ledger.markDisputeLost({ paymentId: payment.id, now });
     await this.ledger.resolveLateInstallments({ paymentId: payment.id, now });
     // Comissões RN05 e RN06: só a do pagamento contestado.
-    await this.ledger.reverseCommission({ paymentId: payment.id, now, reason: 'chargeback' });
+    const { parts } = await this.ledger.reverseCommission({
+      paymentId: payment.id,
+      now,
+      reason: 'chargeback',
+    });
     await this.ledger.log({
       entry: {
         action: 'payment.dispute_lost',
@@ -516,7 +520,14 @@ export class SyncPaymentWithGateway {
       weddingId: wedding.id,
       entityType: 'payment',
       entityId: payment.id,
-      data: { shortCode: payment.shortCode, kind: payment.kind, weddingStatus: wedding.status },
+      data: {
+        shortCode: payment.shortCode,
+        kind: payment.kind,
+        weddingStatus: wedding.status,
+        // Mais de uma: a comissão inteira caiu, mesmo que a contestação seja de uma parcela
+        // (decisão 524(3)).
+        commissionParts: parts,
+      },
     });
     return 'dispute_lost';
   }

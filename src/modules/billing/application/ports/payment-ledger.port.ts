@@ -229,7 +229,9 @@ export interface PaymentLedger {
     paymentId: string;
     now: Date;
     reason: 'refund' | 'chargeback';
-  }): Promise<void>;
+  }): Promise<{
+    /** Quantas partes a comissão do pagamento tem; zero sem comissão. */ parts: number;
+  }>;
   /** Um alerta aberto por tipo e entidade (B9-7): o repetido não abre outro. */
   openAlert(input: {
     type: AlertType;

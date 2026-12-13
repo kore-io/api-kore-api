@@ -53,6 +53,7 @@ describe('Central: Cobrança (Publicar e pagar RN13; decisão 236; banco real)',
       cookie: ana.cookie,
       weddingId,
       endDate,
+      installments: 2,
     });
     return { ana, julianaCookie, weddingId, paymentId };
   }

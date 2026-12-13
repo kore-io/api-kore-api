@@ -6,6 +6,7 @@ import {
   type CommissionEmailJob,
   type PushJob,
 } from '@/modules/notifications/infrastructure/jobs/notifications-queue';
+import type { CommissionNotice } from '@/modules/billing/application/ports/commission-release.port';
 import type { CommissionNotices } from '@/modules/billing/application/ports/commission-notices.port';
 
 const RETRIES = {
@@ -20,13 +21,9 @@ const RETRIES = {
 export class BullmqCommissionNotices implements CommissionNotices {
   constructor(@InjectQueue(NOTIFICATIONS_QUEUE) private readonly queue: Queue) {}
 
-  async released({
-    items,
-  }: {
-    items: readonly { userId: string; weddingId: string }[];
-  }): Promise<void> {
-    for (const { userId, weddingId } of items) {
-      const job: PushJob = { userId, weddingId, type: 'commission' };
+  async released({ items }: { items: readonly CommissionNotice[] }): Promise<void> {
+    for (const { userId, weddingId, groupKey } of items) {
+      const job: PushJob = { userId, weddingId, type: 'commission', groupKey };
       await this.queue.add('push', job, RETRIES);
     }
     for (const userId of new Set(items.map((item) => item.userId))) {
