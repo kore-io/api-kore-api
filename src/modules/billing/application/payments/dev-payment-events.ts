@@ -17,6 +17,8 @@ export const DEV_PAYMENT_EVENTS = [
   'pix-returned',
   'pix-code-missing',
   'pix-code-arrived',
+  'installment-received',
+  'installment-delayed',
   'payout-paid',
   'payout-failed',
 ] as const;
@@ -26,7 +28,12 @@ export type DevPaymentEvent = (typeof DEV_PAYMENT_EVENTS)[number];
 export const DEV_CHARGE_EVENTS: Record<
   Exclude<
     DevPaymentEvent,
-    'payout-paid' | 'payout-failed' | 'pix-code-missing' | 'pix-code-arrived'
+    | 'payout-paid'
+    | 'payout-failed'
+    | 'pix-code-missing'
+    | 'pix-code-arrived'
+    | 'installment-received'
+    | 'installment-delayed'
   >,
   { status: GatewayChargeStatus; type: GatewayEventType }
 > = {

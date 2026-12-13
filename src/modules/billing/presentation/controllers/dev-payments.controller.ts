@@ -36,6 +36,13 @@ export class DevPaymentEventBody {
   @OptionalNotNull()
   @IsBoolean()
   failNextGatewayCall?: boolean;
+
+  /** A parcela que entra ou atrasa (decisão 524(9)); sem ela, a próxima que falta. */
+  @OptionalNotNull()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  installment?: number;
 }
 
 /**

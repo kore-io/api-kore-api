@@ -18,12 +18,23 @@ export class PrismaCommissionRelease implements CommissionRelease {
   release({ now, referrerId }: { now: Date; referrerId?: string }): Promise<ReleasedCommission[]> {
     const only = referrerId ? Prisma.sql`AND c.referrer_id = ${referrerId}::uuid` : Prisma.empty;
     return this.prisma.$transaction(async (tx) => {
+      // A comissão sem a entrada (a versão anterior grava assim, se o servidor voltar a ela)
+      // a toma do pagamento: a parte de 1 de 1 espera a última parcela. Sem parcela recebida,
+      // continua a aguardar, e não segura as outras.
+      await tx.$executeRaw`
+        UPDATE commissions c
+        SET received_at = i.received_at, updated_at = ${now}
+        FROM payments p, payment_installments i
+        WHERE c.received_at IS NULL AND p.id = c.payment_id AND i.payment_id = p.id
+          AND i.installment_number = p.installments - c.installment_count + c.installment_number
+          AND i.received_at IS NOT NULL
+          ${only}`;
       // Idempotente: só o que ainda está pending muda; a notificação, só dessas.
       const released = await tx.$queryRaw<ReleasedCommission[]>`
         UPDATE commissions c
         SET status = 'available', updated_at = ${now}
         FROM referrers r
-        WHERE r.id = c.referrer_id AND c.status = 'pending'
+        WHERE r.id = c.referrer_id AND c.status = 'pending' AND c.received_at IS NOT NULL
           AND (c.available_at AT TIME ZONE 'America/Sao_Paulo')::date
               <= (${now}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date
           ${only}

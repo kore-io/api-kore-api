@@ -48,6 +48,7 @@ function charge(id: string, status: GatewayCharge['status']): GatewayCharge {
     cardLast4: null,
     failureReason: null,
     disputeDeadline: null,
+    installments: [],
   };
 }
 

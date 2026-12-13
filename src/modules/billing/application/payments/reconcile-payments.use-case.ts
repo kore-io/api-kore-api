@@ -24,6 +24,11 @@ import {
   type ReconciliationProgress,
 } from '@/modules/billing/application/ports/reconciliation-progress.port';
 import {
+  LATE_INSTALLMENT_ENTITY,
+  lateInstallmentEntityId,
+  lateInstallments,
+} from '@/modules/billing/domain/payments/payment-installments';
+import {
   previousDay,
   reconciliationMonthDays,
 } from '@/modules/billing/domain/payments/reconciliation-days';
@@ -297,7 +302,12 @@ export class ReconcilePayments {
           gatewayStatus: charge.status,
           refundRequestedAt: payment.refundRequestedAt?.toISOString() ?? null,
         });
-      } else if (payment.status === 'paid') await this.overcharged({ tally, payment, charge });
+      } else if (payment.status === 'paid') {
+        await this.overcharged({ tally, payment, charge });
+        // O que o gateway disse já basta para não travar o pagamento em dia.
+        if (lateInstallments({ installments: charge.installments, now }).length > 0)
+          await this.lateAlerts({ tally, payment, now });
+      }
     });
   }
 
@@ -488,6 +498,42 @@ export class ReconcilePayments {
       }),
     );
     tally.alerts++;
+  }
+
+  /**
+   * A parcela que passa 5 dias da previsão sem entrar, um alerta por parcela (decisões 524(6) e
+   * 527). Com o pagamento travado e as parcelas já gravadas: a que entra junto não abre alerta.
+   */
+  private async lateAlerts({
+    tally,
+    payment,
+    now,
+  }: {
+    tally: ReconciliationTally;
+    payment: ReconcilingPayment;
+    now: Date;
+  }): Promise<void> {
+    await this.transaction.run(async () => {
+      const locked = await this.ledger.lock({ paymentId: payment.id });
+      if (locked?.payment.status !== 'paid') return;
+      const installments = await this.ledger.installments({ paymentId: payment.id });
+      for (const late of lateInstallments({ installments, now })) {
+        await this.ledger.openAlert({
+          type: 'installment_late',
+          weddingId: payment.weddingId,
+          entityType: LATE_INSTALLMENT_ENTITY,
+          entityId: lateInstallmentEntityId({ paymentId: payment.id, number: late.number }),
+          data: {
+            paymentId: payment.id,
+            shortCode: payment.shortCode,
+            installment: late.number,
+            installments: locked.payment.installments,
+            expectedOn: localDate({ at: late.expectedAt, timezone: DEFAULT_TIMEZONE }),
+          },
+        });
+        tally.alerts++;
+      }
+    });
   }
 
   private async unknownChargeAlert(tally: ReconciliationTally, charge: GatewayCharge) {
