@@ -1,0 +1,55 @@
+# Volta a homologação a uma versão anterior, à mão, da branch homolog. O sha e os digests
+# estão no resumo do CI daquela versão. O banco não volta. Na produção, o rollback é do PO:
+# scripts/deploy/deploy-production.sh.
+name: Rollback da homologação
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: sha completo (40 caracteres) da versão para onde voltar
+        type: string
+        required: true
+      api_digest:
+        description: digest da imagem da API (sha256:...)
+        type: string
+        required: true
+      migrate_digest:
+        description: digest da imagem migrate (sha256:...)
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Conferir a versão
+    if: github.ref == 'refs/heads/homolog' && vars.HOMOLOG_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          VERSION: ${{ inputs.version }}
+          API_DIGEST: ${{ inputs.api_digest }}
+          MIGRATE_DIGEST: ${{ inputs.migrate_digest }}
+        run: scripts/deploy/validate-version.sh "$VERSION" "$API_DIGEST" "$MIGRATE_DIGEST"
+
+  rollback:
+    name: Voltar a versão
+    needs: validate
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/send-deploy.yml
+    with:
+      version: ${{ inputs.version }}
+      api_digest: ${{ inputs.api_digest }}
+      migrate_digest: ${{ inputs.migrate_digest }}
+    secrets:
+      account_id: ${{ secrets.HOMOLOG_ACCOUNT_ID }}

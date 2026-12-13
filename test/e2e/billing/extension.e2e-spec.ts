@@ -2,6 +2,10 @@ import { INestApplication } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { addDays, addMonths } from '@/modules/billing/domain/payments/pricing';
+import {
+  BILLING_VIEW_READER,
+  type BillingViewReader,
+} from '@/modules/billing/application/ports/billing-view.reader.port';
 import { BackofficePrismaService } from '@/shared/database/backoffice-prisma.service';
 import { PrismaService } from '@/shared/database/prisma.service';
 import { localDate } from '@/shared/kernel/time/local-date';
@@ -99,6 +103,59 @@ describe('Extensão e data de saída do ar (Data de saída do ar RN04 e RN05; ba
       .set('Cookie', cookie)
       .set('Origin', ORIGIN)
       .send({ endDate: value });
+
+  it('RN04 - a confirmação no meio do GET billing: a data, o pendente e o pagamento são do mesmo instante', async () => {
+    const { ana, weddingId } = await published();
+    const to = addMonths({ day: endDate, months: 3 });
+    const paymentId = await extend(ana.cookie, weddingId, to);
+    const billing = async () => {
+      const { body } = expectStatus(
+        await request(app.getHttpServer())
+          .get(`/v1/weddings/${weddingId}/billing`)
+          .set('Cookie', ana.cookie),
+        200,
+      );
+      const payment = (body.payments as { id: string; status: string }[]).find(
+        (row) => row.id === paymentId,
+      );
+      return {
+        endDate: body.endDate as string,
+        pending: (body.pendingPayment?.paymentId ?? null) as string | null,
+        status: payment?.status,
+      };
+    };
+
+    // Entre a primeira e a segunda leitura, seja qual for a ordem, a confirmação grava.
+    const reader = app.get<BillingViewReader>(BILLING_VIEW_READER);
+    const lifecycle = reader.lifecycle.bind(reader);
+    const money = reader.money.bind(reader);
+    let confirmed = false;
+    const confirmOnce = async () => {
+      if (confirmed) return;
+      confirmed = true;
+      await confirm(paymentId);
+    };
+    const spies = [
+      jest.spyOn(reader, 'lifecycle').mockImplementation(async (input) => {
+        const result = await lifecycle(input);
+        await confirmOnce();
+        return result;
+      }),
+      jest.spyOn(reader, 'money').mockImplementation(async (input) => {
+        const result = await money(input);
+        await confirmOnce();
+        return result;
+      }),
+    ];
+    try {
+      const during = await billing();
+      expect(confirmed).toBe(true);
+      expect(during).toEqual({ endDate, pending: paymentId, status: 'pending' });
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+    expect(await billing()).toEqual({ endDate: to, pending: null, status: 'paid' });
+  });
 
   it('RN04 - adiar no pós-evento: a nova data e o paidThrough na confirmação, com o log e o aviso', async () => {
     const { ana, weddingId } = await published();

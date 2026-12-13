@@ -246,6 +246,7 @@ export class PaymentsController {
 
   /** O status, as datas e, para o dono, os valores (Publicar e pagar, GET …/billing). */
   @Get('billing')
+  @OwnTransactions()
   @ApiOkResponse({ type: BillingResponse })
   @ApiErrorResponses(...commonErrors({ session: true }), WeddingNotFoundErrorBody)
   async billing(

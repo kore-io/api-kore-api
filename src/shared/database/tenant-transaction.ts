@@ -97,13 +97,19 @@ export class TenantTransaction implements AfterCommit {
     private readonly support: SupportContext,
   ) {}
 
+  /**
+   * Com `snapshot`, todas as consultas veem o banco no mesmo instante (REPEATABLE
+   * READ). Só para leitura: uma escrita nela pode falhar por concorrência.
+   */
   async run<T>({
     userId,
     weddingId,
+    snapshot,
     work,
   }: {
     userId: string;
     weddingId?: string;
+    snapshot?: boolean;
     work: () => Promise<T>;
   }): Promise<T> {
     // Ver como o casal (Backoffice - acesso RN08; B9-1): no casamento da sessão
@@ -112,6 +118,7 @@ export class TenantTransaction implements AfterCommit {
     const support = weddingId ? this.support.forWedding(weddingId) : undefined;
     if (support)
       return this.transaction({
+        snapshot,
         settings: {
           'app.wedding_id': support.weddingId,
           'app.support_session_id': support.supportSessionId,
@@ -122,6 +129,7 @@ export class TenantTransaction implements AfterCommit {
         },
       });
     return this.transaction({
+      snapshot,
       settings: { 'app.user_id': userId, ...(weddingId ? { 'app.wedding_id': weddingId } : {}) },
       work: () => work(),
     });
@@ -130,18 +138,23 @@ export class TenantTransaction implements AfterCommit {
   private async transaction<T>({
     settings,
     eventStaffWeddingId,
+    snapshot = false,
     work,
   }: {
     settings: Record<string, string>;
     eventStaffWeddingId?: string;
+    snapshot?: boolean;
     work: (tx: Prisma.TransactionClient) => Promise<T>;
   }): Promise<T> {
     const afterCommit: (() => Promise<void>)[] = [];
-    const result = await this.prisma.$transaction(async (tx) => {
-      for (const [key, value] of Object.entries(settings))
-        await tx.$queryRaw`SELECT set_config(${key}, ${value}, true)`;
-      return this.current.run({ tx, afterCommit, eventStaffWeddingId }, () => work(tx));
-    });
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        for (const [key, value] of Object.entries(settings))
+          await tx.$queryRaw`SELECT set_config(${key}, ${value}, true)`;
+        return this.current.run({ tx, afterCommit, eventStaffWeddingId }, () => work(tx));
+      },
+      ...(snapshot ? [{ isolationLevel: 'RepeatableRead' as const }] : []),
+    );
     // Depois do commit: a falha de um envio não desfaz o que já foi gravado
     // nem muda a resposta; fica no log (só o tipo do erro, decisão 134).
     for (const task of afterCommit) {
