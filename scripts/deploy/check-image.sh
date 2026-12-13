@@ -15,12 +15,12 @@ found="$(run 'ls -A /app' | sort | tr '\n' ' ' | sed 's/ $//')"
 [[ "$found" == "$expected" ]] || { echo "$2: /app tem '$found', esperado '$expected'" >&2; exit 1; }
 
 # A imagem inteira, menos as dependências, que vêm do lockfile. Os de /etc e /usr são da
-# imagem base. Se o find falhar, o script para: erro não conta como limpo.
+# imagem base (o .npmrc de lá é vazio). Se o find falhar, o script para: erro não conta como limpo.
 leaks="$(run "find / \( -path /proc -o -path /sys -o -path /dev -o -path /app/node_modules \) -prune -o \
   \( -name '.env*' -o -name '.npmrc' -o -name '.netrc' -o -name '.git' -o -name '.git-credentials' -o -name '.aws' -o -name '.ssh' \
   -o -name 'id_rsa*' -o -name 'id_ed25519*' -o -name '*.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.pfx' \
   -o -path '/app/*.map' -o -path '/app/*.spec.*' \) \
-  ! -path /usr/local/lib/node_modules/npm/.npmrc ! -path /etc/ssl/cert.pem ! -path /etc/ssl1.1/cert.pem -print")"
+  ! \\( -path /usr/local/lib/node_modules/npm/.npmrc -size 0 \\) ! -path /etc/ssl/cert.pem ! -path /etc/ssl1.1/cert.pem -print")"
 [[ -z "$leaks" ]] || { echo "$2: não pode levar:" >&2; echo "$leaks" >&2; exit 1; }
 
 user="$(docker image inspect --format '{{.Config.User}}' "$image")"
