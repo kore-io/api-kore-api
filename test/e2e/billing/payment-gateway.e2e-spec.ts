@@ -171,8 +171,15 @@ describe('Gateway de pagamento e webhook (Publicar e pagar RN09, RN14 e RN15; ba
     });
 
     it('RN09 - corpo que não se entende, com a assinatura certa: 400', async () => {
-      const response = await webhook({ id: 'x', type: 'payment.weird' }).expect(400);
+      const response = await webhook({ type: 'charge.confirmed' }).expect(400);
       expect(response.body).toMatchObject({ error: 'MALFORMED_EVENT' });
+    });
+
+    it('RN09 - evento que o Kore não usa: 200 sem gravar com o segredo certo, 401 com o errado', async () => {
+      const body = eventBody({ type: 'payment.weird' });
+      await webhook(body, 'segredo-errado').expect(401);
+      await webhook(body).expect(200, { received: true });
+      expect(await db.gatewayEvent.count({ where: { gatewayEventId: body.id } })).toBe(0);
     });
 
     it('RN09 - grava o evento uma vez só, mesmo repetido, e responde 200', async () => {

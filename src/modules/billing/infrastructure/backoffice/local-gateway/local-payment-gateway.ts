@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { type AppEnv, LOCAL_KEY_ENVS } from '@/shared/config/env.schema';
 import {
   type ChargeResult,
@@ -10,6 +9,7 @@ import {
   type PaymentGateway,
   type WebhookVerification,
 } from '@/modules/billing/application/ports/payment-gateway.port';
+import { sameSecret } from '../same-secret';
 import type { LocalChargeRow, LocalGatewayStore, LocalTransferRow } from './local-gateway.store';
 
 /** O cabeçalho do segredo no webhook local. */
@@ -167,18 +167,14 @@ export class LocalPaymentGateway implements PaymentGateway {
     } catch {
       return { kind: 'malformed' };
     }
-    if (
-      typeof body.id !== 'string' ||
-      body.id.length === 0 ||
-      !GATEWAY_EVENT_TYPES.includes(body.type as GatewayEventType)
-    ) {
-      return { kind: 'malformed' };
-    }
+    if (typeof body.type !== 'string') return { kind: 'malformed' };
+    if (!GATEWAY_EVENT_TYPES.includes(body.type)) return { kind: 'ignored', eventType: body.type };
+    if (typeof body.id !== 'string' || body.id.length === 0) return { kind: 'malformed' };
     return {
       kind: 'event',
       event: {
         gatewayEventId: body.id,
-        type: body.type as GatewayEventType,
+        type: body.type,
         externalReference: stringOrNull(body.externalReference),
         gatewayPaymentId: stringOrNull(body.gatewayPaymentId),
         chargedCents: integerOrNull(body.chargedCents),
@@ -242,12 +238,6 @@ export class LocalPaymentGateway implements PaymentGateway {
       failureReason: row.failure_reason,
     };
   }
-}
-
-/** Compara os resumos, de tamanho fixo: nem o tamanho do segredo vaza. */
-function sameSecret(received: string, expected: string): boolean {
-  const digest = (value: string) => createHash('sha256').update(value).digest();
-  return timingSafeEqual(digest(received), digest(expected));
 }
 
 function stringOrNull(value: unknown): string | null {

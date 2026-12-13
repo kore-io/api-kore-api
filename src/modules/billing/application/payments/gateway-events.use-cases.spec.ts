@@ -66,6 +66,19 @@ describe('ReceiveGatewayWebhook (Publicar e pagar RN09)', () => {
     expect(queue.enqueue).not.toHaveBeenCalled();
   });
 
+  it('RN09 - evento autenticado que o Kore não usa: ignorado, sem gravar nem ir à fila', async () => {
+    const store = storeMock();
+    const queue = { enqueue: jest.fn() };
+    const receive = new ReceiveGatewayWebhook(
+      gatewayReturning({ kind: 'ignored', eventType: 'PAYMENT_CREATED' }),
+      store,
+      queue,
+    );
+    expect(await receive.execute(input)).toEqual({ kind: 'ignored' });
+    expect(store.record).not.toHaveBeenCalled();
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
   it('RN14 - outro gateway na rota: 404, sem conferir nada', async () => {
     const store = storeMock();
     const receive = new ReceiveGatewayWebhook(gatewayReturning({ kind: 'event', event }), store, {
