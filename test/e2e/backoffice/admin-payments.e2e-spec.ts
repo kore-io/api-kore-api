@@ -368,6 +368,11 @@ describe('Backoffice: Cobrança (Backoffice - cobrança RN02 a RN07 e RN11; banc
       amountCents: commission.amountCents,
       status: 'pending',
       referrerName: expect.any(String),
+      parts: expect.objectContaining({
+        total: 1,
+        received: 1,
+        pendingCents: commission.amountCents,
+      }),
       referrerNameAccountDeleted: false,
     });
 
